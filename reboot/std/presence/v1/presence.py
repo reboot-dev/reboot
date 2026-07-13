@@ -32,7 +32,6 @@ from rbt.std.presence.v1.presence_rbt import (
 from rbt.v1alpha1.errors_pb2 import AlreadyExists, FailedPrecondition, NotFound
 from reboot.aio.applications import Library
 from reboot.aio.auth.authorizers import (
-    Authorizer,
     AuthorizerRule,
     allow_if,
     has_verified_token,
@@ -73,7 +72,7 @@ class Event:
 
 # What `presence_library()` sets without `authorizer=`: the application
 # itself, or a caller with a verified token.
-DEFAULT_AUTHORIZER: Authorizer | AuthorizerRule = allow_if(
+DEFAULT_AUTHORIZER: AuthorizerRule = allow_if(
     any=[is_app_internal, has_verified_token]
 )
 
@@ -83,7 +82,7 @@ class PresenceServicer(Presence.singleton.Servicer):
     # Singleton authorizer as class variable.
     # Discussion here for singleton authorizer vs subclassing the servicer:
     # https://github.com/reboot-dev/mono/pull/5140#issuecomment-3667592432
-    _authorizer: Authorizer | AuthorizerRule = DEFAULT_AUTHORIZER
+    _authorizer: Presence.Authorizer | AuthorizerRule = DEFAULT_AUTHORIZER
 
     def authorizer(self):
         return self._authorizer
@@ -160,9 +159,8 @@ class SubscriberServicer(Subscriber.singleton.Servicer):
 
     _disconnect_events: dict[str, Event] = {}
 
-    # A class attribute, so the last `presence_library(...)` call sets
-    # it for every application in the process.
-    _authorizer: Authorizer | AuthorizerRule = DEFAULT_AUTHORIZER
+    # Singleton authorizer as class variable.
+    _authorizer: Subscriber.Authorizer | AuthorizerRule = DEFAULT_AUTHORIZER
 
     def authorizer(self):
         return self._authorizer
@@ -264,9 +262,8 @@ class SubscriberServicer(Subscriber.singleton.Servicer):
 
 class MousePositionServicer(MousePosition.singleton.Servicer):
 
-    # A class attribute, so the last `presence_library(...)` call sets
-    # it for every application in the process.
-    _authorizer: Authorizer | AuthorizerRule = DEFAULT_AUTHORIZER
+    # Singleton authorizer as class variable.
+    _authorizer: MousePosition.Authorizer | AuthorizerRule = DEFAULT_AUTHORIZER
 
     def authorizer(self):
         return self._authorizer
@@ -309,7 +306,10 @@ class PresenceLibrary(Library):
     def __init__(
         self,
         *,
-        authorizer: Optional[Authorizer | AuthorizerRule] = None,
+        presence_authorizer: Optional[Presence.Authorizer] = None,
+        subscriber_authorizer: Optional[Subscriber.Authorizer] = None,
+        mouse_position_authorizer: Optional[MousePosition.Authorizer] = None,
+        authorizer: Optional[AuthorizerRule] = None,
     ):
         # Set on every construction, so an application started after
         # one that passed `authorizer=allow()` gets the default, not
@@ -317,10 +317,25 @@ class PresenceLibrary(Library):
         # than on a subclass per library, because a servicer subclass
         # defined inside a function does not work:
         # https://github.com/reboot-dev/mono/pull/5140#issuecomment-3667592432
-        rule = DEFAULT_AUTHORIZER if authorizer is None else authorizer
-        PresenceServicer._authorizer = rule
-        SubscriberServicer._authorizer = rule
-        MousePositionServicer._authorizer = rule
+        if authorizer is not None:
+            assert (
+                presence_authorizer is None and
+                subscriber_authorizer is None and
+                mouse_position_authorizer is None
+            ), (
+                "If `authorizer` as an `AuthorizerRule` is supplied, it will "
+                "be applied to all three servicers. To specify a specific "
+                "authorizers for each servicer, please use pass in "
+                "`presence_authorizer`, `subscriber_authorizer` and "
+                "`mouse_position_authorizer`."
+            )
+            PresenceServicer._authorizer = authorizer
+            SubscriberServicer._authorizer = authorizer
+            MousePositionServicer._authorizer = authorizer
+        else:
+            PresenceServicer._authorizer = presence_authorizer or DEFAULT_AUTHORIZER
+            SubscriberServicer._authorizer = subscriber_authorizer or DEFAULT_AUTHORIZER
+            MousePositionServicer._authorizer = mouse_position_authorizer or DEFAULT_AUTHORIZER
 
     def servicers(self):
         return [
@@ -332,6 +347,14 @@ class PresenceLibrary(Library):
 
 def presence_library(
     *,
-    authorizer: Optional[Authorizer | AuthorizerRule] = None,
+    presence_authorizer: Optional[Presence.Authorizer] = None,
+    subscriber_authorizer: Optional[Subscriber.Authorizer] = None,
+    mouse_position_authorizer: Optional[MousePosition.Authorizer] = None,
+    authorizer: Optional[AuthorizerRule] = None,
 ) -> PresenceLibrary:
-    return PresenceLibrary(authorizer=authorizer)
+    return PresenceLibrary(
+        presence_authorizer=presence_authorizer,
+        subscriber_authorizer=subscriber_authorizer,
+        mouse_position_authorizer=mouse_position_authorizer,
+        authorizer=authorizer,
+    )
