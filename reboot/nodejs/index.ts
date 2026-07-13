@@ -899,8 +899,6 @@ export function isAppInternal({
 export type NativeLibrary = {
   nativeLibraryModule: string;
   nativeLibraryFunction: string;
-  // Many libraries only use one authorizer, however some use multiple.
-  authorizer?: Authorizer<unknown, unknown>;
   authorizers?: Record<string, Authorizer<unknown, unknown>>;
 };
 
