@@ -135,3 +135,19 @@ py_library(
         requirement("pyjwt"),
     ],
 )
+
+py_test(
+    name = "oauth_code_page_test_py",
+    size = "medium",
+    srcs = ["oauth_code_page_test.py"],
+    main = "oauth_code_page_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+        "//reboot/aio/auth:oauth_server_py",
+        requirement("httpx"),
+    ],
+)
