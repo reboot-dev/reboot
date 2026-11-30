@@ -1,6 +1,3 @@
-import base64
-import hashlib
-import html
 import httpx
 import json
 import os
@@ -13,6 +10,7 @@ from mcp.client.streamable_http import streamable_http_client
 from rbt.std.oauth.v1.oauth_rbt import OAuthTokenManager, OAuthTokens
 from reboot.aio.aborted import Aborted
 from reboot.aio.applications import Application
+from reboot.aio.auth import pkce
 from reboot.aio.auth.oauth import OAuth
 from reboot.aio.auth.oauth_providers import (
     Anonymous,
@@ -40,6 +38,7 @@ from reboot.std.collections.ordered_map.v1.ordered_map import (
 )
 from reboot.std.oauth.v1.oauth import oauth_library
 from starlette.responses import Response
+from tests.reboot.aio.auth import oauth_test_helpers
 from tests.reboot.pydantic.auto_construct_user.servicer import \
     ProfileServicer as AutoConstructProfileServicer
 from tests.reboot.pydantic.auto_construct_user.servicer import \
@@ -50,50 +49,8 @@ from typing import Any, Callable, Mapping, Optional
 from unittest import mock
 from urllib.parse import parse_qs, urlencode, urlparse
 
-# Generous per-request HTTP timeout for the in-process OAuth flows
-# below. Each request hits a full Reboot cluster plus a local Envoy,
-# and some — notably the OAuth callback, which runs a distributed
-# token-store transaction — can take several seconds on a loaded or
-# degraded CI runner. `httpx`'s 5-second default is tight enough that
-# such a request occasionally trips it and fails as a `ReadTimeout`;
-# this headroom keeps that latency from reading as a failure, while
-# Bazel's test timeout stays the real backstop against a genuine hang.
-_HTTP_TIMEOUT_SECONDS = 30.0
-
-# Path of the consent endpoint the `/authorize` consent screen POSTs to.
-_CONSENT_PATH = "/__/oauth/consent"
-
 # Path of the token endpoint clients exchange authorization codes at.
 _TOKEN_PATH = "/__/oauth/token"
-
-
-def _extract_consent_token(consent_page_html: str) -> str:
-    """Pull the signed consent token out of the consent page's hidden
-    form field. The page HTML-escapes attribute values, so unescape what
-    we scrape back to its raw form."""
-    match = re.search(r'name="consent" value="([^"]+)"', consent_page_html)
-    assert match is not None, "consent page is missing its consent token"
-    return html.unescape(match.group(1))
-
-
-async def _approve_consent(
-    client: httpx.AsyncClient,
-    consent_url: str,
-    consent_page_html: str,
-) -> httpx.Response:
-    """Approve the consent screen: extract its token and POST an approval
-    to `/__/oauth/consent`, returning the resulting (302) response.
-
-    `client` must be the same cookie-aware client that fetched the
-    consent page, so the CSRF cookie set on `/authorize` is sent back
-    with the approval (the server requires the two to match)."""
-    return await client.post(
-        consent_url,
-        data={
-            "consent": _extract_consent_token(consent_page_html),
-            "action": "approve",
-        },
-    )
 
 
 class SessionCookieMigrationTest(unittest.TestCase):
@@ -166,57 +123,51 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
         # authorization code back to).
         client_redirect_uri = "http://localhost/callback"
 
-        # Discover the OAuth endpoints the way a real client does, via
+        # Discover the token endpoint the way a real client does, via
         # the RFC 8414 authorization server metadata.
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             response = await client.get(
                 self.rbt.
                 http_localhost_url("/.well-known/oauth-authorization-server"),
             )
             self.assertEqual(response.status_code, 200)
             metadata = response.json()
-        register_url = metadata["registration_endpoint"]
-        authorize_url = metadata["authorization_endpoint"]
         token_url = metadata["token_endpoint"]
-        consent_url = self.rbt.http_localhost_url(_CONSENT_PATH)
+        consent_url = self.rbt.http_localhost_url(
+            oauth_test_helpers.CONSENT_PATH
+        )
 
         async def login_as(identity: str) -> str:
             """Run the full OAuth flow picking `identity`; return an
             access token."""
             # PKCE: a random verifier and its S256 challenge.
-            code_verifier = base64.urlsafe_b64encode(os.urandom(32)
-                                                    ).rstrip(b"=").decode()
-            code_challenge = base64.urlsafe_b64encode(
-                hashlib.sha256(code_verifier.encode()).digest()
-            ).rstrip(b"=").decode()
+            code_verifier, code_challenge = pkce.pkce_pair()
 
             async with httpx.AsyncClient(
-                timeout=_HTTP_TIMEOUT_SECONDS
+                timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
             ) as client:
                 # Register a client.
-                response = await client.post(
-                    register_url,
-                    json={"redirect_uris": [client_redirect_uri]},
+                client_id = await oauth_test_helpers.register(
+                    self.rbt.http_localhost_url(""),
+                    [client_redirect_uri],
                 )
-                self.assertEqual(response.status_code, 201)
-                client_id = response.json()["client_id"]
 
                 # GET /authorize → 200 consent screen.
                 response = await client.get(
-                    authorize_url,
-                    params={
-                        "response_type": "code",
-                        "client_id": client_id,
-                        "redirect_uri": client_redirect_uri,
-                        "code_challenge": code_challenge,
-                        "code_challenge_method": "S256",
-                        "state": "mcp-state-123",
-                    },
+                    oauth_test_helpers.authorization_url(
+                        self.rbt.http_localhost_url(""),
+                        client_id=client_id,
+                        redirect_uri=client_redirect_uri,
+                        code_challenge=code_challenge,
+                        state="mcp-state-123",
+                    )
                 )
                 self.assertEqual(response.status_code, 200)
 
                 # Approving consent → 302 to the dev-login page.
-                response = await _approve_consent(
+                response = await oauth_test_helpers.answer_consent(
                     client, consent_url, response.text
                 )
                 self.assertEqual(response.status_code, 302)
@@ -232,13 +183,9 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
                 # Follow the link for our chosen identity straight to
                 # the OAuth callback (this is what clicking it does).
                 # The page HTML-escapes the href, so unescape it first.
-                match = re.search(
-                    r'href="([^"]*?code=' + identity + r'[^"]*?)"',
-                    response.text,
+                callback_url = oauth_test_helpers.identity_link(
+                    response.text, identity
                 )
-                self.assertIsNotNone(match)
-                assert match is not None  # Narrow for the type checker.
-                callback_url = html.unescape(match.group(1))
 
                 # The callback 302s back to the client's redirect URI with
                 # an authorization code.
@@ -267,7 +214,7 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
                     "Authorization": f"Bearer {access_token}",
                 },
                 follow_redirects=True,
-                timeout=_HTTP_TIMEOUT_SECONDS,
+                timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS,
             ) as http_client:
                 async with streamable_http_client(
                     mcp_url,
@@ -356,12 +303,9 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
             response = await client.get(login_url)
             strip_secure_flag_from_cookies()
             self.assertEqual(response.status_code, 200, response.text)
-            match = re.search(
-                r'href="([^"]*?code=Alice[^"]*?)"', response.text
+            callback_url = oauth_test_helpers.identity_link(
+                response.text, "Alice"
             )
-            self.assertIsNotNone(match)
-            assert match is not None
-            callback_url = html.unescape(match.group(1))
 
             # 4. /__/oauth/callback → 302 to /__/oauth/finish.
             response = await client.get(callback_url)
@@ -553,7 +497,9 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
             ),
         )
         signout_url = self.rbt.http_localhost_url("/__/oauth/signout")
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             response = await client.post(
                 signout_url,
                 headers={"Origin": "https://evil.example"},
@@ -589,7 +535,9 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
             ),
         )
         refresh_url = self.rbt.http_localhost_url("/__/oauth/refresh")
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             response = await client.post(
                 refresh_url,
                 headers={"Origin": "https://evil.example"},
@@ -682,9 +630,7 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
         response = await client.get(login_url)
         strip_secure_flag_from_cookies()
         self.assertEqual(response.status_code, 200)
-        match = re.search(r'href="([^"]*?code=Alice[^"]*?)"', response.text)
-        assert match is not None
-        callback_url = html.unescape(match.group(1))
+        callback_url = oauth_test_helpers.identity_link(response.text, "Alice")
 
         response = await client.get(callback_url)
         strip_secure_flag_from_cookies()
@@ -707,42 +653,33 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
         `redirect_uri` and drive `/__/oauth/authorize` with it, up to
         and including approving the consent screen; returns the 302
         that approval produced."""
-        base = self.rbt.http_localhost_url("")
-        metadata_response = await client.get(
-            base + "/.well-known/oauth-authorization-server",
+        client_id = await oauth_test_helpers.register(
+            self.rbt.http_localhost_url(""),
+            [redirect_uri],
         )
-        metadata = metadata_response.json()
-        register_response = await client.post(
-            metadata["registration_endpoint"],
-            json={"redirect_uris": [redirect_uri]},
-        )
-        self.assertEqual(register_response.status_code, 201)
-        client_id = register_response.json()["client_id"]
 
         # Synthetic PKCE pair.
-        code_verifier = base64.urlsafe_b64encode(os.urandom(32)
-                                                ).rstrip(b"=").decode()
-        code_challenge = base64.urlsafe_b64encode(
-            hashlib.sha256(code_verifier.encode()).digest()
-        ).rstrip(b"=").decode()
+        code_verifier, code_challenge = pkce.pkce_pair()
 
         response = await client.get(
-            metadata["authorization_endpoint"],
-            params={
-                "response_type": "code",
-                "client_id": client_id,
-                "redirect_uri": redirect_uri,
-                "code_challenge": code_challenge,
-                "code_challenge_method": "S256",
-                "state": state,
-            },
+            oauth_test_helpers.authorization_url(
+                self.rbt.http_localhost_url(""),
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                state=state,
+            )
         )
         # A DCR (MCP) client always gets the consent screen, whatever
         # session the browser holds; only the first-party browser
         # client skips it.
         self.assertEqual(response.status_code, 200, response.text)
-        consent_url = self.rbt.http_localhost_url(_CONSENT_PATH)
-        response = await _approve_consent(client, consent_url, response.text)
+        consent_url = self.rbt.http_localhost_url(
+            oauth_test_helpers.CONSENT_PATH
+        )
+        response = await oauth_test_helpers.answer_consent(
+            client, consent_url, response.text
+        )
         self.assertEqual(response.status_code, 302, response.text)
         return response
 
@@ -823,11 +760,9 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
             # Scrape Alice's link and follow into /__/oauth/callback.
             response = await client.get(login_url)
             self.assertEqual(response.status_code, 200)
-            match = re.search(
-                r'href="([^"]*?code=Alice[^"]*?)"', response.text
+            callback_url = oauth_test_helpers.identity_link(
+                response.text, "Alice"
             )
-            assert match is not None
-            callback_url = html.unescape(match.group(1))
 
             response = await client.get(callback_url)
             self.assertEqual(response.status_code, 302)
@@ -876,7 +811,9 @@ class DevelopmentOAuthProviderTest(unittest.IsolatedAsyncioTestCase):
         dev_login_url = self.rbt.http_localhost_url("/__/oauth/dev-login")
         same_origin = self.rbt.http_localhost_url("/__/oauth/callback")
 
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             # Same-origin callback: accepted, page renders.
             response = await client.get(
                 dev_login_url,
@@ -1081,17 +1018,12 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
         client_name: Optional[str] = None,
         client_uri: Optional[str] = None,
     ) -> str:
-        body: dict = {"redirect_uris": [redirect_uri]}
-        if client_name is not None:
-            body["client_name"] = client_name
-        if client_uri is not None:
-            body["client_uri"] = client_uri
-        response = await client.post(
-            self.rbt.http_localhost_url("/__/oauth/register"),
-            json=body,
+        return await oauth_test_helpers.register(
+            self.rbt.http_localhost_url(""),
+            [redirect_uri],
+            client_name=client_name,
+            client_uri=client_uri,
         )
-        self.assertEqual(response.status_code, 201)
-        return response.json()["client_id"]
 
     async def _authorize(
         self,
@@ -1103,19 +1035,15 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
     ) -> httpx.Response:
         # A fixed PKCE pair (verifier "verifier"); the consent screen
         # doesn't depend on its value, but `/authorize` requires PKCE.
-        code_challenge = base64.urlsafe_b64encode(
-            hashlib.sha256(b"verifier").digest()
-        ).rstrip(b"=").decode()
+        code_challenge = pkce.code_challenge("verifier")
         return await client.get(
-            self.rbt.http_localhost_url("/__/oauth/authorize"),
-            params={
-                "response_type": "code",
-                "client_id": client_id,
-                "redirect_uri": redirect_uri,
-                "code_challenge": code_challenge,
-                "code_challenge_method": "S256",
-                "state": state,
-            },
+            oauth_test_helpers.authorization_url(
+                self.rbt.http_localhost_url(""),
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                state=state,
+            )
         )
 
     async def test_authorize_shows_consent_screen_not_idp_redirect(self):
@@ -1125,7 +1053,9 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
         # attacker's `/authorize` link on this trusted origin can notice
         # the unfamiliar destination before signing in.
         await self._up(title="Reboot Chat")
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             redirect_uri = "https://evil.example/callback"
             client_id = await self._register(
                 client,
@@ -1163,7 +1093,9 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
         # destination (`evil.example`), not the trusted-looking left
         # side, so the user checks the address tokens actually go to.
         await self._up()
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             redirect_uri = "https://trusted.example@evil.example/callback"
             client_id = await self._register(client, redirect_uri=redirect_uri)
             response = await self._authorize(
@@ -1184,7 +1116,9 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
         # break it.
         await self._up(Anonymous())
         redirect_uri = "http://localhost/callback"
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_id = await self._register(client, redirect_uri=redirect_uri)
             response = await self._authorize(
                 client, client_id=client_id, redirect_uri=redirect_uri
@@ -1193,9 +1127,9 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
 
             # Approve → 302 onward to the (here, `Anonymous`) provider,
             # which redirects straight into our own callback.
-            response = await _approve_consent(
+            response = await oauth_test_helpers.answer_consent(
                 client,
-                self.rbt.http_localhost_url(_CONSENT_PATH),
+                self.rbt.http_localhost_url(oauth_test_helpers.CONSENT_PATH),
                 response.text,
             )
             self.assertEqual(response.status_code, 302)
@@ -1228,7 +1162,9 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
         # authorization code.
         await self._up()
         redirect_uri = "https://evil.example/callback"
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_id = await self._register(client, redirect_uri=redirect_uri)
             page = await self._authorize(
                 client,
@@ -1237,9 +1173,9 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
                 state="client-state-xyz",
             )
             response = await client.post(
-                self.rbt.http_localhost_url(_CONSENT_PATH),
+                self.rbt.http_localhost_url(oauth_test_helpers.CONSENT_PATH),
                 data={
-                    "consent": _extract_consent_token(page.text),
+                    "consent": oauth_test_helpers.consent_token(page.text),
                     "action": "deny",
                 },
             )
@@ -1263,7 +1199,7 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
         await self._up()
         redirect_uri = "https://evil.example/callback"
         async with httpx.AsyncClient(
-            timeout=_HTTP_TIMEOUT_SECONDS
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
         ) as victim_browser:
             client_id = await self._register(
                 victim_browser, redirect_uri=redirect_uri
@@ -1273,13 +1209,13 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
                 client_id=client_id,
                 redirect_uri=redirect_uri,
             )
-            consent_token = _extract_consent_token(page.text)
+            consent_token = oauth_test_helpers.consent_token(page.text)
 
         async with httpx.AsyncClient(
-            timeout=_HTTP_TIMEOUT_SECONDS
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
         ) as no_cookie_client:
             response = await no_cookie_client.post(
-                self.rbt.http_localhost_url(_CONSENT_PATH),
+                self.rbt.http_localhost_url(oauth_test_helpers.CONSENT_PATH),
                 data={
                     "consent": consent_token,
                     "action": "approve"
@@ -1290,9 +1226,11 @@ class ConsentScreenTest(unittest.IsolatedAsyncioTestCase):
     async def test_consent_rejects_invalid_token(self):
         # A garbage / unsigned consent token never resumes the flow.
         await self._up()
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             response = await client.post(
-                self.rbt.http_localhost_url(_CONSENT_PATH),
+                self.rbt.http_localhost_url(oauth_test_helpers.CONSENT_PATH),
                 data={
                     "consent": "not-a-real-jwt",
                     "action": "approve"
@@ -1341,15 +1279,11 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         *,
         redirect_uris: list[str],
     ) -> str:
-        response = await client.post(
-            self.rbt.http_localhost_url("/__/oauth/register"),
-            json={
-                "redirect_uris": redirect_uris,
-                "client_name": "Rebank Mobile",
-            },
+        return await oauth_test_helpers.register(
+            self.rbt.http_localhost_url(""),
+            redirect_uris,
+            client_name="Rebank Mobile",
         )
-        self.assertEqual(response.status_code, 201)
-        return response.json()["client_id"]
 
     async def _authorize(
         self,
@@ -1361,19 +1295,15 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         # A fixed PKCE pair (verifier "verifier"); which client the
         # server treats as first-party doesn't depend on its value, but
         # `/authorize` requires PKCE.
-        code_challenge = base64.urlsafe_b64encode(
-            hashlib.sha256(b"verifier").digest()
-        ).rstrip(b"=").decode()
+        code_challenge = pkce.code_challenge("verifier")
         return await client.get(
-            self.rbt.http_localhost_url("/__/oauth/authorize"),
-            params={
-                "response_type": "code",
-                "client_id": client_id,
-                "redirect_uri": redirect_uri,
-                "code_challenge": code_challenge,
-                "code_challenge_method": "S256",
-                "state": "native-state",
-            },
+            oauth_test_helpers.authorization_url(
+                self.rbt.http_localhost_url(""),
+                client_id=client_id,
+                redirect_uri=redirect_uri,
+                code_challenge=code_challenge,
+                state="native-state",
+            )
         )
 
     async def test_listed_redirect_uri_skips_consent(self):
@@ -1383,7 +1313,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         await self._up(
             skip_consent_for_redirect_uris=[self._SKIP_CONSENT_REDIRECT_URI]
         )
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_id = await self._register(
                 client,
                 redirect_uris=[self._SKIP_CONSENT_REDIRECT_URI],
@@ -1415,9 +1347,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("/__/oauth/dev-login", response.headers["location"])
         response = await client.get(response.headers["location"])
         self.assertEqual(response.status_code, 200)
-        match = re.search(r'href="([^"]*?code=Alice[^"]*?)"', response.text)
-        assert match is not None
-        response = await client.get(html.unescape(match.group(1)))
+        response = await client.get(
+            oauth_test_helpers.identity_link(response.text, "Alice")
+        )
         self.assertEqual(response.status_code, 302)
         self.assertTrue(
             response.headers["location"].startswith(
@@ -1436,7 +1368,7 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
             skip_consent_for_redirect_uris=[self._SKIP_CONSENT_REDIRECT_URI]
         )
         async with httpx.AsyncClient(
-            timeout=_HTTP_TIMEOUT_SECONDS,
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS,
             cookies=httpx.Cookies(),
         ) as client:
             client_id = await self._register(
@@ -1484,7 +1416,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
             skip_consent_for_redirect_uris=[self._SKIP_CONSENT_REDIRECT_URI]
         )
         attacker_redirect_uri = "evilapp://redirect"
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_id = await self._register(
                 client,
                 redirect_uris=[attacker_redirect_uri],
@@ -1506,7 +1440,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
             skip_consent_for_redirect_uris=[self._SKIP_CONSENT_REDIRECT_URI]
         )
         attacker_redirect_uri = "evilapp://redirect"
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_id = await self._register(
                 client,
                 redirect_uris=[
@@ -1526,7 +1462,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         # The default is unchanged: with nothing claimed, the same
         # registration that skips consent above does not.
         await self._up(skip_consent_for_redirect_uris=None)
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_id = await self._register(
                 client,
                 redirect_uris=[self._SKIP_CONSENT_REDIRECT_URI],
@@ -1544,7 +1482,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         # is instead trusted by shape — but only under `rbt dev run`.
         await self._up(skip_consent_for_redirect_uris=[])
         expo_redirect_uri = "exp://192.168.1.7:8081/--/redirect"
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             with mock.patch.dict(os.environ, {ENVVAR_RBT_DEV: "true"}):
                 client_id = await self._register(
                     client,
@@ -1584,7 +1524,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         )
         base = self.rbt.http_localhost_url("")
         code_verifier = "verifier"
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_id = await self._register(
                 client,
                 redirect_uris=[self._SKIP_CONSENT_REDIRECT_URI],
@@ -1599,11 +1541,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 302, response.text)
             response = await client.get(response.headers["location"])
             self.assertEqual(response.status_code, 200)
-            match = re.search(
-                r'href="([^"]*?code=Alice[^"]*?)"', response.text
+            response = await client.get(
+                oauth_test_helpers.identity_link(response.text, "Alice")
             )
-            assert match is not None
-            response = await client.get(html.unescape(match.group(1)))
             self.assertEqual(response.status_code, 302)
             code = httpx.URL(response.headers["location"]).params["code"]
 
@@ -1626,7 +1566,7 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         # cookies on `client`, which would have taken the cookie path
         # and proved nothing.
         async with httpx.AsyncClient(
-            timeout=_HTTP_TIMEOUT_SECONDS
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
         ) as bearer_only_client:
             response = await bearer_only_client.get(
                 base + "/__/oauth/whoami",
@@ -1646,7 +1586,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_whoami_refuses_a_bogus_bearer(self):
         await self._up(skip_consent_for_redirect_uris=[])
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             response = await client.get(
                 self.rbt.http_localhost_url("/__/oauth/whoami"),
                 headers={"Authorization": "Bearer not-a-real-jwt"},
@@ -1662,7 +1604,9 @@ class FirstPartyNativeClientTest(unittest.IsolatedAsyncioTestCase):
         # time in production.
         await self._up(skip_consent_for_redirect_uris=[])
         localhost_redirect_uri = "http://localhost:33418/oauth/callback"
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             with mock.patch.dict(os.environ, {ENVVAR_RBT_DEV: "true"}):
                 client_id = await self._register(
                     client,
@@ -2492,7 +2436,7 @@ class OryWebhookTest(unittest.IsolatedAsyncioTestCase):
         if secret is not None:
             headers[_ORY_WEBHOOK_KEY_HEADER] = secret
         async with httpx.AsyncClient(
-            timeout=_HTTP_TIMEOUT_SECONDS,
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS,
         ) as client:
             return await client.post(
                 self.webhook_url,
@@ -2537,7 +2481,7 @@ class OryWebhookTest(unittest.IsolatedAsyncioTestCase):
         await self._up(webhook_secret=_ORY_WEBHOOK_SECRET)
 
         async with httpx.AsyncClient(
-            timeout=_HTTP_TIMEOUT_SECONDS,
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS,
         ) as client:
             for body in (b"not json at all", b'{"identity": "\xff"}'):
                 response = await client.post(
@@ -3104,43 +3048,30 @@ class StoredTokensTest(unittest.IsolatedAsyncioTestCase):
         → follow into the callback), which causes the OAuth server to store
         the provider's tokens. The token exchange isn't needed: storage
         happens in the callback."""
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
-            metadata = (
-                await client.get(
-                    self.rbt.http_localhost_url(
-                        "/.well-known/oauth-authorization-server"
-                    )
-                )
-            ).json()
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             client_redirect_uri = "http://localhost/callback"
-            code_verifier = base64.urlsafe_b64encode(os.urandom(32)
-                                                    ).rstrip(b"=").decode()
-            code_challenge = base64.urlsafe_b64encode(
-                hashlib.sha256(code_verifier.encode()).digest()
-            ).rstrip(b"=").decode()
-            client_id = (
-                await client.post(
-                    metadata["registration_endpoint"],
-                    json={"redirect_uris": [client_redirect_uri]},
-                )
-            ).json()["client_id"]
+            code_verifier, code_challenge = pkce.pkce_pair()
+            client_id = await oauth_test_helpers.register(
+                self.rbt.http_localhost_url(""),
+                [client_redirect_uri],
+            )
             response = await client.get(
-                metadata["authorization_endpoint"],
-                params={
-                    "response_type": "code",
-                    "client_id": client_id,
-                    "redirect_uri": client_redirect_uri,
-                    "code_challenge": code_challenge,
-                    "code_challenge_method": "S256",
-                    "state": "mcp-state",
-                },
+                oauth_test_helpers.authorization_url(
+                    self.rbt.http_localhost_url(""),
+                    client_id=client_id,
+                    redirect_uri=client_redirect_uri,
+                    code_challenge=code_challenge,
+                    state="mcp-state",
+                )
             )
             self.assertEqual(response.status_code, 200)
             # Approve consent → 302 to the (fake) identity provider, which
             # here is just our own callback.
-            response = await _approve_consent(
+            response = await oauth_test_helpers.answer_consent(
                 client,
-                self.rbt.http_localhost_url(_CONSENT_PATH),
+                self.rbt.http_localhost_url(oauth_test_helpers.CONSENT_PATH),
                 response.text,
             )
             self.assertEqual(response.status_code, 302)
@@ -3200,7 +3131,9 @@ class StoredTokensTest(unittest.IsolatedAsyncioTestCase):
             ),
         )
 
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             metadata = (
                 await client.get(
                     self.rbt.http_localhost_url(
@@ -3208,42 +3141,34 @@ class StoredTokensTest(unittest.IsolatedAsyncioTestCase):
                     )
                 )
             ).json()
-            register_url = metadata["registration_endpoint"]
-            authorize_url = metadata["authorization_endpoint"]
             token_url = metadata["token_endpoint"]
-            consent_url = self.rbt.http_localhost_url(_CONSENT_PATH)
+            consent_url = self.rbt.http_localhost_url(
+                oauth_test_helpers.CONSENT_PATH
+            )
             client_redirect_uri = "http://localhost/callback"
 
-            code_verifier = base64.urlsafe_b64encode(os.urandom(32)
-                                                    ).rstrip(b"=").decode()
-            code_challenge = base64.urlsafe_b64encode(
-                hashlib.sha256(code_verifier.encode()).digest()
-            ).rstrip(b"=").decode()
+            code_verifier, code_challenge = pkce.pkce_pair()
 
-            client_id = (
-                await client.post(
-                    register_url,
-                    json={"redirect_uris": [client_redirect_uri]},
-                )
-            ).json()["client_id"]
+            client_id = await oauth_test_helpers.register(
+                self.rbt.http_localhost_url(""),
+                [client_redirect_uri],
+            )
 
             # GET /authorize → 200 consent screen.
             response = await client.get(
-                authorize_url,
-                params={
-                    "response_type": "code",
-                    "client_id": client_id,
-                    "redirect_uri": client_redirect_uri,
-                    "code_challenge": code_challenge,
-                    "code_challenge_method": "S256",
-                    "state": "mcp-state",
-                },
+                oauth_test_helpers.authorization_url(
+                    self.rbt.http_localhost_url(""),
+                    client_id=client_id,
+                    redirect_uri=client_redirect_uri,
+                    code_challenge=code_challenge,
+                    state="mcp-state",
+                )
             )
             self.assertEqual(response.status_code, 200)
 
             # Approve consent → 302 to the (fake) identity provider, which
             # here is just our own callback.
-            response = await _approve_consent(
+            response = await oauth_test_helpers.answer_consent(
                 client, consent_url, response.text
             )
             self.assertEqual(response.status_code, 302)
@@ -3287,7 +3212,9 @@ class StoredTokensTest(unittest.IsolatedAsyncioTestCase):
         # re-authorize at the identity provider: the stored provider
         # tokens are left untouched (storage is for the app to use, not
         # to drive re-authorization).
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(
+            timeout=oauth_test_helpers.HTTP_TIMEOUT_SECONDS
+        ) as client:
             response = await client.post(
                 token_url,
                 data={

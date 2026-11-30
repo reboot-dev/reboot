@@ -10,8 +10,9 @@ from urllib.parse import urlparse
 @dataclass(frozen=True)
 class OAuth:
     """The OAuth configuration of an `Application`: which provider
-    identifies users, which browser origins may carry credentials, and
-    which clients sign users in without a consent screen.
+    identifies users, which browser origins may carry credentials,
+    which clients sign users in without a consent screen, and whether
+    a sign-in can be revoked.
 
     :param provider: an `OAuthProviderSelector` (e.g.
         `OAuthProviderByEnvironment(dev=Development(),
@@ -106,11 +107,20 @@ class OAuth:
         your app. An `https://` App Link / Universal Link, which the
         operating system verifies against your domain, avoids the race
         entirely and is the stronger choice where you can use one.
+    :param revocation: whether a client can revoke its sign-in, at
+        `/__/oauth/revoke` (RFC 7009). A revoked sign-in can no longer
+        be refreshed; the access token it last obtained still works
+        until it expires. Revocations are kept in an `OrderedMap`, so
+        the application must mount `ordered_map_library()` (from
+        `reboot.std.collections.ordered_map.v1.ordered_map`). Off by
+        default, in which case a sign-in ends only when its refresh
+        token expires.
     """
 
     provider: OAuthProviderSelector
     allowed_origins: Optional[Sequence[str]] = None
     skip_consent_for_redirect_uris: Sequence[str] = ()
+    revocation: bool = False
 
     def __post_init__(self) -> None:
         # Copy both sequences into tuples so that `frozen=True` means

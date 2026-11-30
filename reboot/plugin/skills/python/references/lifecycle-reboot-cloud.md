@@ -2,7 +2,7 @@
 title: Deploy on Reboot Cloud
 impact: MEDIUM
 impactDescription: Production deployment target — needed when an app graduates beyond `rbt dev run` or a single-machine `rbt serve`.
-tags: deploy, cloud, rbt-cloud, scaling, secrets, dockerfile, api-key
+tags: deploy, cloud, rbt-cloud, scaling, secrets, dockerfile, api-key, login, logout
 ---
 
 ## Deploy on Reboot Cloud
@@ -39,20 +39,58 @@ the shortest path from `rbt dev run` to production.
 
 ## Getting Access
 
-Sign up at [`cloud.reboot.dev`](https://cloud.reboot.dev/), and create
-an API key. Export it as `REBOOT_CLOUD_API_KEY` and run `rbt cloud up` to
-get your application running in production! Every `rbt cloud`
-subcommand reads the API key from the `REBOOT_CLOUD_API_KEY` environment
-variable, which is preferred over passing `--api-key` on the command
-line: a value passed on the command line — even via `--api-key=$VAR` —
-is visible in the host's process listing (e.g. `ps`), whereas the
-environment variable is not.
+Sign up at [`cloud.reboot.dev`](https://cloud.reboot.dev/) and create
+(or join) an organization. Every `rbt cloud` subcommand then
+authenticates in one of two ways:
+
+- **A sign-in**, for a person at their own machine: `rbt login`
+  once, and `rbt cloud` commands use it. See
+  [Signing In](#signing-in-rbt-login-and-rbt-logout).
+- **An API key**, for CI and other machines nobody signs in on:
+  create one in the Cloud console and export it as
+  `REBOOT_CLOUD_API_KEY`. An API key takes precedence over a sign-in.
+  The environment variable is preferred over passing `--api-key` on
+  the command line: a value passed on the command line — even via
+  `--api-key=$VAR` — is visible in the host's process listing (e.g.
+  `ps`), whereas the environment variable is not.
 
 For organizations with strict compliance requirements, Reboot
 Cloud can also be deployed onto an enterprise-owned Kubernetes
 cluster — same managed runtime, self-hosted control plane.
 Contact Reboot via the Discord community or
 [`docs.reboot.dev`](https://docs.reboot.dev) to set that up.
+
+## Signing In: `rbt login` and `rbt logout`
+
+`rbt login` signs a person in to Reboot Cloud through their browser
+and keeps the sign-in in `~/.config/reboot/credentials.json` (under
+`$XDG_CONFIG_HOME` if set), one entry per Cloud URL. `rbt cloud`
+commands use it when no API key is given. `rbt logout` removes it and
+asks Reboot Cloud to revoke it.
+
+```sh
+rbt login                # Opens a browser; nothing to copy.
+rbt login --no-browser   # Prints a URL; paste back the code it shows.
+rbt logout
+```
+
+Rules for an agent:
+
+- **Don't run `rbt login` yourself.** It needs a person: it waits (up
+  to 10 minutes) for someone to sign in in a browser, and with
+  `--no-browser` it also reads a code from the terminal. Ask the user
+  to run it in their own terminal.
+- **Pick the flag for them.** If the user's browser is on another
+  machine (SSH session, remote workstation, container), tell them to
+  use `--no-browser`; a plain `rbt login` there waits for a browser
+  that can't reach it.
+- **Recognize "not signed in".** An `rbt cloud` command that fails
+  with `Not signed in to the Reboot Cloud` has neither a sign-in nor
+  an API key. Ask the user to run `rbt login` (or to provide
+  `REBOOT_CLOUD_API_KEY`), then rerun the command.
+- **Never read, print or commit `credentials.json`.** It holds tokens
+  that are the user. CI and other unattended machines use an API key,
+  not a sign-in.
 
 ## Deploying: `rbt cloud up`
 
