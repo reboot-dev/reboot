@@ -39,6 +39,7 @@ py_library(
         "//reboot:versioning_py",
         "//reboot/aio/auth:oauth_providers_py",
         "//reboot/aio/auth:oauth_py",
+        "//reboot/aio/auth:oauth_revocations_py",
         "//reboot/aio/auth:oauth_server_py",
         "//reboot/aio/auth:token_verifiers_py",
         "//reboot/aio/internals:contextvars_py",

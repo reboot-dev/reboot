@@ -181,3 +181,20 @@ py_test(
         "//reboot/aio/auth:oauth_py",
     ],
 )
+
+py_test(
+    name = "oauth_revocation_test_py",
+    size = "medium",
+    srcs = ["oauth_revocation_test.py"],
+    main = "oauth_revocation_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:exceptions_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+        "//reboot/std/collections/ordered_map/v1:ordered_map_py",
+        requirement("httpx"),
+    ],
+)

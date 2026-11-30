@@ -15,6 +15,7 @@ import os
 import rbt.v1alpha1.errors_pb2
 import secrets
 import time
+from abc import ABC, abstractmethod
 from jinja2 import Template
 from mcp.server.auth.provider import AccessToken
 from reboot.aio.auth import (
@@ -78,6 +79,7 @@ _CONSENT_PATH = "/__/oauth/consent"
 _TOKEN_PATH = "/__/oauth/token"
 _REGISTER_PATH = "/__/oauth/register"
 _CALLBACK_PATH = "/__/oauth/callback"
+_REVOKE_PATH = "/__/oauth/revoke"
 
 # Name of the CSRF cookie set when the consent screen is rendered. See
 # below for more details on how this cookie is used.
@@ -226,6 +228,26 @@ def _oauth_error(
         },
         headers=_CORS_HEADERS,
     )
+
+
+class Revocations(ABC):
+    """The record of which grants have been revoked. An `OAuthServer`
+    given one lets a client revoke its sign-in, and refuses a refresh
+    token of a revoked grant.
+
+    The record has to be shared by every server process and has to
+    outlive them, so an implementation keeps it in durable storage.
+    """
+
+    @abstractmethod
+    async def revoke(self, context: ExternalContext, grant: str) -> None:
+        """Record `grant` as revoked. Idempotent. `context` is
+        app-internal."""
+
+    @abstractmethod
+    async def revoked(self, context: ExternalContext, grant: str) -> bool:
+        """Whether `grant` has been revoked. `context` is
+        app-internal."""
 
 
 class OAuthTokenVerifier(TokenVerifier):
@@ -393,6 +415,7 @@ class OAuthServer:
         claims_changed: Optional[ClaimsChanged] = None,
         allowed_origins: Optional[Sequence[str]] = None,
         skip_consent_for_redirect_uris: Optional[Sequence[str]] = None,
+        revocations: Optional[Revocations] = None,
     ):
         """`authenticated`, if given, runs right after each fresh
         access token is minted for a user, receiving an app-internal
@@ -421,6 +444,11 @@ class OAuthServer:
         the redirect URIs whose clients the application already
         trusts; a client registering only such URIs skips the
         consent screen.
+
+        `revocations`, if given, is where revoked grants are recorded.
+        With it the server serves `/__/oauth/revoke` and refuses to
+        refresh a revoked grant; without it a sign-in cannot be
+        revoked and ends only when its refresh token expires.
         """
         self._provider = provider
         self._protected_resources = protected_resources
@@ -434,6 +462,7 @@ class OAuthServer:
         )
         self._authenticated = authenticated
         self._claims_changed = claims_changed
+        self._revocations = revocations
         self._access_token_ttl_seconds = provider.access_token_ttl_seconds
         # Derived from the Reboot-managed cryptographic root keys; raises
         # if `REBOOT_CRYPTO_ROOT_KEYS` is unset/malformed (fail fast at
@@ -510,6 +539,9 @@ class OAuthServer:
         http.get(_CALLBACK_PATH, app_internal=True)(self.callback)
         http.post(_TOKEN_PATH, app_internal=True)(self.token)
         http.options(_TOKEN_PATH)(self.cors_preflight)
+        if self._revocations is not None:
+            http.post(_REVOKE_PATH, app_internal=True)(self.revoke)
+            http.options(_REVOKE_PATH)(self.cors_preflight)
 
         # Browser-flow endpoints. Envoy's CORS filter
         # (`reboot/routing/envoy_config.py`) echoes an allow-listed
@@ -1012,8 +1044,15 @@ class OAuthServer:
         Returns RFC 8414 OAuth Authorization Server Metadata.
         """
         base = origin_from_request(request)
+        revocation_metadata = (
+            {
+                "revocation_endpoint": f"{base}{_REVOKE_PATH}",
+                "revocation_endpoint_auth_methods_supported": ["none"],
+            } if self._revocations is not None else {}
+        )
         return JSONResponse(
             {
+                **revocation_metadata,
                 "issuer": base,
                 "authorization_endpoint": f"{base}{_AUTHORIZE_PATH}",
                 "token_endpoint": f"{base}{_TOKEN_PATH}",
@@ -1674,6 +1713,12 @@ class OAuthServer:
             )
 
         grant = _grant(str(refresh_token_str), refresh_data)
+        if await self._revoked(request, grant):
+            return _oauth_error(
+                error="invalid_grant",
+                description="The refresh token has been revoked.",
+                status_code=400,
+            )
 
         user_id: UserId = UserId(refresh_data["sub"])
         base = origin_from_request(request)
@@ -1688,6 +1733,58 @@ class OAuthServer:
             ),
             headers=_CORS_HEADERS,
         )
+
+    async def _revoked(self, request: Request, grant: str) -> bool:
+        """Whether `grant` has been revoked; never, for a server that
+        keeps no `Revocations`."""
+        if self._revocations is None:
+            return False
+        return await self._revocations.revoked(
+            external_context(request), grant
+        )
+
+    async def revoke(self, request: Request) -> JSONResponse:
+        """POST /__/oauth/revoke
+
+        Revokes the grant a refresh token belongs to (RFC 7009): that
+        refresh token, and every other refresh token descending from
+        the same sign-in, can no longer be exchanged. Access tokens
+        already issued under the grant stay valid until they expire,
+        because verifying one consults no storage.
+
+        As RFC 7009 §2.2 asks, a token that is invalid or expired is
+        answered with success: there is nothing left to revoke, and
+        the client's aim, a token that no longer works, is met.
+        """
+        assert self._revocations is not None
+        form = await request.form()
+        token = form.get("token")
+        if token is None:
+            return _oauth_error(
+                error="invalid_request",
+                description="The 'token' parameter is required.",
+                status_code=400,
+            )
+        refresh_data = self._verify_jwt(str(token), "refresh")
+        if refresh_data is None:
+            if self._verify_jwt(str(token), "access") is not None:
+                return _oauth_error(
+                    error="unsupported_token_type",
+                    description="Only a refresh token can be revoked.",
+                    status_code=400,
+                )
+            return JSONResponse({}, headers=_CORS_HEADERS)
+        if form.get("client_id") != refresh_data.get("client_id"):
+            return _oauth_error(
+                error="invalid_grant",
+                description="The 'client_id' does not match the refresh token.",
+                status_code=400,
+            )
+        await self._revocations.revoke(
+            external_context(request),
+            _grant(str(token), refresh_data),
+        )
+        return JSONResponse({}, headers=_CORS_HEADERS)
 
     # ---- Browser-flow endpoints ----
 
@@ -1957,6 +2054,13 @@ class OAuthServer:
             return response
 
         grant = _grant(refresh_token, refresh_data)
+        if await self._revoked(request, grant):
+            response = JSONResponse(
+                status_code=401,
+                content={"error": "refresh_invalid"},
+            )
+            self._clear_session_cookies(response)
+            return response
 
         user_id: UserId = UserId(refresh_data["sub"])
         base = origin_from_request(request)
