@@ -1,0 +1,91 @@
+"""The client side of OAuth 2.0: what a program does to sign a person
+in at an authorization server."""
+
+from __future__ import annotations
+
+import aiohttp
+from dataclasses import dataclass
+from typing import Any, Optional
+
+# RFC 8414 well-known path, relative to the issuer.
+_METADATA_PATH = "/.well-known/oauth-authorization-server"
+
+
+class OAuthClientError(Exception):
+    """An authorization server answered a request with an error:
+    `error` is the OAuth error code when the response carried one
+    (RFC 6749 §5.2), else the HTTP status, and `description` what it
+    said about it."""
+
+    def __init__(self, *, error: str, description: str):
+        super().__init__(f"{error}: {description}" if description else error)
+        self.error = error
+        self.description = description
+
+
+@dataclass(frozen=True)
+class OAuthServerMetadata:
+    """What an authorization server says about itself (RFC 8414)."""
+    # The URL that identifies the server, which its metadata is found
+    # under and its endpoints usually live under.
+    issuer: str
+    # Where a client sends a person to sign in and approve it.
+    authorization_endpoint: str
+    # Where a client exchanges an authorization code or a refresh
+    # token for tokens.
+    token_endpoint: str
+    # Where a client registers dynamically (RFC 7591), if the server
+    # lets clients do that.
+    registration_endpoint: Optional[str] = None
+
+
+async def _json(response: aiohttp.ClientResponse) -> dict[str, Any]:
+    """The JSON body of `response`, or an `OAuthClientError` for an
+    error status or a body that is not a JSON object."""
+    try:
+        body = await response.json(content_type=None)
+    except Exception:
+        body = None
+    if not isinstance(body, dict):
+        if response.status >= 400:
+            raise OAuthClientError(
+                error=str(response.status),
+                description=(
+                    f"{response.reason or 'error'} from {response.url}"
+                ),
+            )
+        raise OAuthClientError(
+            error="invalid_response",
+            description=f"Expected a JSON object from {response.url}",
+        )
+    if response.status >= 400:
+        raise OAuthClientError(
+            error=str(body.get("error", response.status)),
+            description=str(body.get("error_description", "")),
+        )
+    return body
+
+
+async def discover(issuer: str) -> OAuthServerMetadata:
+    """Fetch an authorization server's metadata (RFC 8414) from its
+    well-known location under `issuer`, an origin such as
+    `https://cloud.example`."""
+    issuer = issuer.rstrip("/")
+    async with aiohttp.ClientSession() as session:
+        async with session.get(f"{issuer}{_METADATA_PATH}") as response:
+            body = await _json(response)
+    try:
+        return OAuthServerMetadata(
+            issuer=str(body["issuer"]),
+            authorization_endpoint=str(body["authorization_endpoint"]),
+            token_endpoint=str(body["token_endpoint"]),
+            registration_endpoint=(
+                str(body["registration_endpoint"])
+                if body.get("registration_endpoint") else None
+            ),
+        )
+    except KeyError as e:
+        raise OAuthClientError(
+            error="invalid_response",
+            description=f"Authorization server metadata lacks {e}",
+        )

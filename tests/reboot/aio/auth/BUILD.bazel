@@ -151,3 +151,18 @@ py_test(
         requirement("httpx"),
     ],
 )
+
+py_test(
+    name = "oauth_client_test_py",
+    size = "medium",
+    srcs = ["oauth_client_test.py"],
+    main = "oauth_client_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_client_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+    ],
+)
