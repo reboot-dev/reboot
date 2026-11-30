@@ -1,12 +1,54 @@
 import unittest
 from reboot.aio.applications import Application
 from reboot.aio.auth.oauth import OAuth
-from reboot.aio.auth.oauth_client import OAuthClientError, discover, register
+from reboot.aio.auth.oauth_client import (
+    OAuthClient,
+    OAuthClientError,
+    discover,
+    register,
+)
 from reboot.aio.auth.oauth_providers import Development
+from reboot.aio.auth.pkce import pkce_pair
 from reboot.aio.tests import OAuthProviderForTest, Reboot
+from tests.reboot.aio.auth import oauth_test_helpers
+from urllib.parse import parse_qs, urlparse
 
 # A loopback redirect URI, as a command line tool registers.
 REDIRECT_URI = "http://127.0.0.1:1/callback"
+
+# The `state` a test's client sends along with a sign-in.
+STATE = "opaque"
+
+
+async def registered_client(origin: str) -> OAuthClient:
+    """A client registered with the application at `origin`."""
+    metadata = await discover(origin)
+    assert metadata.registration_endpoint is not None
+    return OAuthClient(
+        authorization_endpoint=metadata.authorization_endpoint,
+        token_endpoint=metadata.token_endpoint,
+        client_id=await register(
+            metadata.registration_endpoint,
+            redirect_uris=[REDIRECT_URI],
+            client_name="rbt",
+        ),
+    )
+
+
+async def authorization_code(client: OAuthClient, challenge: str) -> str:
+    """The code that a person signing in through `client` brings back
+    to its redirect URI. Fails unless the `state` that comes back
+    with it is `STATE`."""
+    location = await oauth_test_helpers.pick_identity(
+        client.authorization_url(
+            redirect_uri=REDIRECT_URI,
+            state=STATE,
+            code_challenge=challenge,
+        )
+    )
+    query = parse_qs(urlparse(location).query)
+    assert query["state"] == [STATE], location
+    return query["code"][0]
 
 
 class OAuthClientTest(unittest.IsolatedAsyncioTestCase):
@@ -64,6 +106,29 @@ class OAuthClientTest(unittest.IsolatedAsyncioTestCase):
                 client_name="rbt",
             )
         self.assertEqual(raised.exception.error, "invalid_request")
+
+    async def test_authorization_code_grant(self):
+        client = await registered_client(self.origin)
+        verifier, challenge = pkce_pair()
+        tokens = await client.exchange_code(
+            code=await authorization_code(client, challenge),
+            redirect_uri=REDIRECT_URI,
+            code_verifier=verifier,
+        )
+        self.assertIn("access_token", tokens)
+        self.assertIn("refresh_token", tokens)
+
+    async def test_exchange_with_the_wrong_verifier(self):
+        client = await registered_client(self.origin)
+        _, challenge = pkce_pair()
+        code = await authorization_code(client, challenge)
+        with self.assertRaises(OAuthClientError) as raised:
+            await client.exchange_code(
+                code=code,
+                redirect_uri=REDIRECT_URI,
+                code_verifier="not-the-verifier",
+            )
+        self.assertEqual(raised.exception.error, "invalid_grant")
 
 
 if __name__ == "__main__":

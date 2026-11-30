@@ -164,5 +164,6 @@ py_test(
         "//reboot/aio/auth:oauth_client_py",
         "//reboot/aio/auth:oauth_providers_py",
         "//reboot/aio/auth:oauth_py",
+        "//reboot/aio/auth:pkce_py",
     ],
 )

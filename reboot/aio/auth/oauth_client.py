@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import aiohttp
 from dataclasses import dataclass
-from typing import Any, Optional, Sequence
+from typing import Any, Mapping, Optional, Sequence
+from urllib.parse import urlencode
 
 # RFC 8414 well-known path, relative to the issuer.
 _METADATA_PATH = "/.well-known/oauth-authorization-server"
@@ -115,3 +116,70 @@ async def register(
             description="Registration response lacks a 'client_id'",
         )
     return client_id
+
+
+class OAuthClient:
+    """A public OAuth 2.0 client (RFC 6749 §2.1) of one authorization
+    server, for the authorization code grant with PKCE (RFC 6749 §4.1,
+    RFC 7636): builds the URL a person signs in at, and exchanges the
+    code that comes back for tokens at the token endpoint."""
+
+    def __init__(
+        self,
+        *,
+        authorization_endpoint: str,
+        token_endpoint: str,
+        client_id: str,
+    ):
+        self._authorization_endpoint = authorization_endpoint
+        self._token_endpoint = token_endpoint
+        self._client_id = client_id
+
+    def authorization_url(
+        self,
+        *,
+        redirect_uri: str,
+        state: str,
+        code_challenge: str,
+    ) -> str:
+        """The URL to send the person to. `code_challenge` is the S256
+        challenge of the verifier that `exchange_code()` presents
+        later, and `state` comes back unchanged with the code."""
+        params = {
+            "client_id": self._client_id,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+        return f"{self._authorization_endpoint}?{urlencode(params)}"
+
+    async def exchange_code(
+        self,
+        *,
+        code: str,
+        redirect_uri: str,
+        code_verifier: str,
+    ) -> dict[str, Any]:
+        """Exchange an authorization code for the token response
+        (RFC 6749 §5.1), a JSON object with at least `access_token`.
+        Raises `OAuthClientError` when the server refuses."""
+        return await self._post_token(
+            {
+                "grant_type": "authorization_code",
+                "client_id": self._client_id,
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "code_verifier": code_verifier,
+            }
+        )
+
+    async def _post_token(self, data: Mapping[str, str]) -> dict[str, Any]:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                self._token_endpoint,
+                data=dict(data),
+                headers={"Accept": "application/json"},
+            ) as response:
+                return await _json(response)
