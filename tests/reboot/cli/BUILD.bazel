@@ -23,6 +23,19 @@ py_test(
 )
 
 py_test(
+    name = "credentials_tests_py",
+    size = "small",
+    timeout = "short",
+    srcs = [
+        "credentials_tests.py",
+    ],
+    main = "credentials_tests.py",
+    deps = [
+        "//reboot/cli/common:credentials_py",
+    ],
+)
+
+py_test(
     name = "update_check_tests_py",
     srcs = [
         "update_check_tests.py",
