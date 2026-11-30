@@ -787,6 +787,17 @@ py_test(
 )
 
 py_test(
+    name = "idempotency_checkpoint_tests_py",
+    size = "small",
+    srcs = [":idempotency_checkpoint_tests.py"],
+    main = "idempotency_checkpoint_tests.py",
+    deps = [
+        "//reboot/aio:idempotency_py",
+        "//reboot/aio:types_py",
+    ],
+)
+
+py_test(
     name = "aborted_tests_py",
     size = "small",
     srcs = [":aborted_tests.py"],

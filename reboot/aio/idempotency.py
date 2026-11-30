@@ -378,8 +378,10 @@ class IdempotencyManager:
         )
 
     def restore(self, checkpoint: Checkpoint):
-        self._aliases = checkpoint.aliases
-        self._rpcs = checkpoint.rpcs
+        # Copy, so that calls made after this `restore()` are not
+        # recorded in `checkpoint`, which may be restored again.
+        self._aliases = checkpoint.aliases.copy()
+        self._rpcs = checkpoint.rpcs.copy()
         self._mutations_without_idempotency = checkpoint.mutations_without_idempotency
         self._uncertain_mutation = checkpoint.uncertain_mutation
         self._uncertain_mutation_state_type_name = checkpoint.uncertain_mutation_state_type_name
