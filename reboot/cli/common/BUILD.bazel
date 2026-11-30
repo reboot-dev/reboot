@@ -148,6 +148,9 @@ py_library(
     srcs = ["credentials.py"],
     srcs_version = "PY3",
     visibility = ["//visibility:public"],
+    deps = [
+        "@com_github_reboot_dev_reboot//reboot/aio/auth:oauth_client_py",
+    ],
 )
 
 py_library(

@@ -4,12 +4,22 @@ authorization server issued them, kept in a file only they can read.
 
 import json
 import os
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from reboot.aio.auth.oauth_client import (
+    OAuthClient,
+    OAuthClientError,
+    discover,
+)
 from typing import Any, Optional
 
 # The Reboot Cloud a sign-in is to unless a command is told another.
 DEFAULT_REBOOT_CLOUD_URL = "https://cloud.prod1.rbt.cloud"
+
+# An access token this close to its expiry counts as expired, so that
+# a command that takes a while does not run into the expiry.
+_REFRESH_AHEAD_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -23,6 +33,10 @@ class Credentials:
     # Unix time the access token expires at.
     expires_at: int
     client_id: str
+
+    @property
+    def expired(self) -> bool:
+        return time.time() >= self.expires_at - _REFRESH_AHEAD_SECONDS
 
 
 def credentials_path() -> Path:
@@ -94,3 +108,35 @@ def delete(cloud_url: str) -> bool:
         return False
     _write(contents)
     return True
+
+
+async def fresh(cloud_url: str) -> Optional[Credentials]:
+    """The sign-in for `cloud_url` with an access token that has not
+    expired, refreshing it at the Cloud and keeping the result when
+    it had. `None` when there is no sign-in, or the Cloud refuses to
+    refresh it, in which case the person has to sign in again."""
+    credentials = load(cloud_url)
+    if credentials is None:
+        return None
+    if not credentials.expired:
+        return credentials
+    try:
+        metadata = await discover(cloud_url)
+        tokens = await OAuthClient(
+            authorization_endpoint=metadata.authorization_endpoint,
+            token_endpoint=metadata.token_endpoint,
+            client_id=credentials.client_id,
+        ).refresh(refresh_token=credentials.refresh_token)
+    except OAuthClientError:
+        return None
+    credentials = Credentials(
+        user_id=credentials.user_id,
+        access_token=str(tokens['access_token']),
+        refresh_token=str(
+            tokens.get('refresh_token', credentials.refresh_token)
+        ),
+        expires_at=int(time.time()) + int(tokens.get('expires_in', 0)),
+        client_id=credentials.client_id,
+    )
+    save(cloud_url, credentials)
+    return credentials
