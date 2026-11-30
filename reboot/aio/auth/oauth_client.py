@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import aiohttp
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 # RFC 8414 well-known path, relative to the issuer.
 _METADATA_PATH = "/.well-known/oauth-authorization-server"
@@ -89,3 +89,29 @@ async def discover(issuer: str) -> OAuthServerMetadata:
             error="invalid_response",
             description=f"Authorization server metadata lacks {e}",
         )
+
+
+async def register(
+    registration_endpoint: str,
+    *,
+    redirect_uris: Sequence[str],
+    client_name: str,
+) -> str:
+    """Register a client dynamically (RFC 7591) and return its
+    `client_id`."""
+    async with aiohttp.ClientSession() as session:
+        async with session.post(
+            registration_endpoint,
+            json={
+                "redirect_uris": list(redirect_uris),
+                "client_name": client_name,
+            },
+        ) as response:
+            body = await _json(response)
+    client_id = body.get("client_id")
+    if not isinstance(client_id, str) or not client_id:
+        raise OAuthClientError(
+            error="invalid_response",
+            description="Registration response lacks a 'client_id'",
+        )
+    return client_id
