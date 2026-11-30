@@ -1,5 +1,5 @@
 load("@rbt_pypi//:requirements.bzl", "requirement")
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
 
 py_test(
     name = "allowed_origins_test_py",
@@ -120,5 +120,16 @@ py_test(
     main = "pkce_test.py",
     deps = [
         "//reboot/aio/auth:pkce_py",
+    ],
+)
+
+py_library(
+    name = "oauth_test_helpers_py",
+    srcs = ["oauth_test_helpers.py"],
+    visibility = ["//tests:__subpackages__"],
+    deps = [
+        "//reboot/aio/auth:pkce_py",
+        requirement("httpx"),
+        requirement("pyjwt"),
     ],
 )
