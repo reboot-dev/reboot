@@ -206,6 +206,7 @@ py_library(
         "//reboot/cli/commands:export_import_py",
         "//reboot/cli/commands:generate_py",
         "//reboot/cli/commands:inspect_py",
+        "//reboot/cli/commands:login_py",
         "//reboot/cli/commands:serve_py",
         "//reboot/cli/commands:task_py",
         "//reboot/cli/commands/init:init_py",
