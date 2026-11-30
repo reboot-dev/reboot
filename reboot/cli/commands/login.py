@@ -18,6 +18,7 @@ from reboot.aio.auth.oauth_client import (
     discover,
     register,
 )
+from reboot.aio.auth.oauth_server import CODE_PAGE_PATH
 from reboot.aio.auth.pkce import pkce_pair
 from reboot.cli.common import credentials, terminal
 from reboot.cli.common.credentials import DEFAULT_REBOOT_CLOUD_URL, Credentials
@@ -40,6 +41,17 @@ def register_login(parser: ArgumentParser) -> None:
         default=DEFAULT_REBOOT_CLOUD_URL,
         non_empty_string=True,
     )
+    parser.subcommand('login').add_argument(
+        '--no-browser',
+        type=bool,
+        default=False,
+        help=(
+            "don't open a browser: print the sign-in URL to open on "
+            "another machine, and ask for the code that the page shows "
+            "after signing in (for a remote workstation, whose browser "
+            "is on another machine)"
+        ),
+    )
 
 
 async def handle_login_subcommand(
@@ -47,6 +59,9 @@ async def handle_login_subcommand(
 ) -> Optional[int]:
     if args.subcommand != 'login':
         return None
+    if args.no_browser:
+        await login_with_pasted_code(cloud_url=args.cloud_url)
+        return 0
     await login_with_browser(cloud_url=args.cloud_url)
     return 0
 
@@ -226,6 +241,46 @@ async def login_with_browser(
             show_sign_in_url=open_sign_in_url,
             wait_for_code=loopback.code,
         )
+
+
+async def _read_line(prompt: str) -> str:
+    """`input(prompt)`, off the event loop."""
+    return await asyncio.get_running_loop().run_in_executor(
+        None, input, prompt
+    )
+
+
+async def login_with_pasted_code(
+    *,
+    cloud_url: str,
+    read_line: Callable[[str], Awaitable[str]] = _read_line,
+) -> Credentials:
+    """Sign in to the Cloud at `cloud_url` in a browser on another
+    machine, and keep the sign-in. The Cloud sends the authorization
+    code to its own page at `CODE_PAGE_PATH`, which shows it to the
+    person, who pastes it at the prompt `read_line` puts up."""
+
+    def print_sign_in_url(url: str) -> None:
+        terminal.info(
+            "Open this URL in a browser, sign in, and paste the code it "
+            f"shows you here:\n\n  {url}\n"
+        )
+
+    async def wait_for_code(state: str) -> str:
+        # The code reaches `rbt` by hand, not by a redirect, so no
+        # `state` comes back with it. PKCE still ties the code to
+        # this sign-in: only the verifier `rbt` holds exchanges it.
+        while True:
+            code = (await read_line("Code: ")).strip()
+            if code:
+                return code
+
+    return await _sign_in(
+        cloud_url=cloud_url,
+        redirect_uri=f"{cloud_url.rstrip('/')}{CODE_PAGE_PATH}",
+        show_sign_in_url=print_sign_in_url,
+        wait_for_code=wait_for_code,
+    )
 
 
 async def _whoami(cloud_url: str, access_token: str) -> str:

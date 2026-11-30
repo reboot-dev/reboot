@@ -1,16 +1,22 @@
 import asyncio
 import httpx
 import os
+import re
 import tempfile
 import unittest
 from reboot.aio.applications import Application
 from reboot.aio.auth.oauth import OAuth
 from reboot.aio.auth.oauth_providers import Development
+from reboot.aio.auth.oauth_server import CODE_PAGE_PATH
 from reboot.aio.tests import OAuthProviderForTest, Reboot
-from reboot.cli.commands.login import login_with_browser
+from reboot.cli.commands.login import (
+    login_with_browser,
+    login_with_pasted_code,
+)
 from reboot.cli.common import credentials
 from tests.reboot.aio.auth import oauth_test_helpers
 from typing import Awaitable, Callable
+from unittest import mock
 from urllib.parse import parse_qs, urlencode, urlparse
 
 
@@ -103,6 +109,44 @@ class LoginTest(unittest.IsolatedAsyncioTestCase):
             await login_with_browser(
                 cloud_url=self.cloud_url,
                 open_browser=_opens(refused),
+            )
+        self.assertIsNone(credentials.load(self.cloud_url))
+
+    async def test_pasted_code_sign_in_is_kept(self):
+        with mock.patch("reboot.cli.common.terminal.info") as info:
+
+            async def read_line(prompt: str) -> str:
+                # The person opens the URL `rbt` printed, signs in,
+                # and pastes the code from the page the Cloud shows
+                # them.
+                url = re.search(r"https?://\S+", info.call_args[0][0])
+                assert url is not None
+                location = await oauth_test_helpers.pick_identity(url.group(0))
+                self.assertTrue(
+                    location.startswith(f"{self.cloud_url}{CODE_PAGE_PATH}?")
+                )
+                async with httpx.AsyncClient() as browser:
+                    page = await browser.get(location)
+                code = parse_qs(urlparse(location).query)["code"][0]
+                self.assertIn(code, page.text)
+                return f" {code}\n"
+
+            signed_in = await login_with_pasted_code(
+                cloud_url=self.cloud_url,
+                read_line=read_line,
+            )
+        self.assertTrue(signed_in.user_id)
+        self.assertEqual(credentials.load(self.cloud_url), signed_in)
+
+    async def test_wrong_pasted_code_is_not_kept(self):
+
+        async def read_line(prompt: str) -> str:
+            return "not-the-code"
+
+        with self.assertRaises(SystemExit):
+            await login_with_pasted_code(
+                cloud_url=self.cloud_url,
+                read_line=read_line,
             )
         self.assertIsNone(credentials.load(self.cloud_url))
 

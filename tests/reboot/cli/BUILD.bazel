@@ -68,6 +68,7 @@ py_test(
         "@com_github_reboot_dev_reboot//reboot/aio:tests_py",
         "@com_github_reboot_dev_reboot//reboot/aio/auth:oauth_providers_py",
         "@com_github_reboot_dev_reboot//reboot/aio/auth:oauth_py",
+        "@com_github_reboot_dev_reboot//reboot/aio/auth:oauth_server_py",
         requirement("httpx"),
     ],
 )

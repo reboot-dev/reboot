@@ -151,6 +151,7 @@ py_library(
         "//reboot/cli/common:rc_py",
         "//reboot/cli/common:terminal_py",
         "@com_github_reboot_dev_reboot//reboot/aio/auth:oauth_client_py",
+        "@com_github_reboot_dev_reboot//reboot/aio/auth:oauth_server_py",
         "@com_github_reboot_dev_reboot//reboot/aio/auth:pkce_py",
     ],
 )
