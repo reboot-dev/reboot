@@ -25,6 +25,8 @@ py_test(
         # dealing with cross-repository paths in Bazel during
         # `Pydantic-to-proto` generation.
         "//reboot/aio:tests_py",
+        ":oauth_test_helpers_py",
+        "//reboot/aio/auth:pkce_py",
         "//reboot/aio/auth:oauth_providers_py",
         "//reboot/aio/auth:oauth_server_py",
         "//reboot/ping:ping_py",
