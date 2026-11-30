@@ -165,6 +165,7 @@ py_test(
         "//reboot/aio/auth:oauth_providers_py",
         "//reboot/aio/auth:oauth_py",
         "//reboot/aio/auth:pkce_py",
+        "//reboot/std/collections/ordered_map/v1:ordered_map_py",
     ],
 )
 

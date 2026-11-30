@@ -6,10 +6,14 @@ from reboot.aio.auth.oauth_client import (
     OAuthClientError,
     discover,
     register,
+    revoke,
 )
 from reboot.aio.auth.oauth_providers import Development
 from reboot.aio.auth.pkce import pkce_pair
 from reboot.aio.tests import OAuthProviderForTest, Reboot
+from reboot.std.collections.ordered_map.v1.ordered_map import (
+    ordered_map_library,
+)
 from tests.reboot.aio.auth import oauth_test_helpers
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -95,6 +99,7 @@ class OAuthClientTest(unittest.IsolatedAsyncioTestCase):
             metadata.registration_endpoint,
             f"{self.origin}/__/oauth/register",
         )
+        self.assertIsNone(metadata.revocation_endpoint)
 
     async def test_discovery_of_a_non_server(self):
         with self.assertRaises(OAuthClientError) as raised:
@@ -154,6 +159,45 @@ class OAuthClientTest(unittest.IsolatedAsyncioTestCase):
         client = await registered_client(self.origin)
         with self.assertRaises(OAuthClientError) as raised:
             await client.refresh(refresh_token="not-a-refresh-token")
+        self.assertEqual(raised.exception.error, "invalid_grant")
+
+
+class OAuthClientRevocationTest(unittest.IsolatedAsyncioTestCase):
+    """`oauth_client.revoke()` against an application whose sign-ins
+    can be revoked."""
+
+    async def asyncSetUp(self) -> None:
+        self.rbt = Reboot()
+        await self.rbt.start()
+        self.addAsyncCleanup(self.rbt.stop)
+        await self.rbt.up(
+            Application(
+                oauth=OAuth(
+                    provider=OAuthProviderForTest(Development()),
+                    allowed_origins=[],
+                    revocation=True,
+                ),
+                libraries=[ordered_map_library()],
+            ),
+            local_envoy=True,
+        )
+        self.origin = self.rbt.http_localhost_url('')
+
+    async def test_revoked_sign_in_cannot_be_refreshed(self):
+        metadata = await discover(self.origin)
+        self.assertEqual(
+            metadata.revocation_endpoint, f"{self.origin}/__/oauth/revoke"
+        )
+        assert metadata.revocation_endpoint is not None
+        client = await registered_client(self.origin)
+        tokens = await sign_in(client)
+        await revoke(
+            metadata.revocation_endpoint,
+            client_id=client.client_id,
+            token=tokens["refresh_token"],
+        )
+        with self.assertRaises(OAuthClientError) as raised:
+            await client.refresh(refresh_token=tokens["refresh_token"])
         self.assertEqual(raised.exception.error, "invalid_grant")
 
 

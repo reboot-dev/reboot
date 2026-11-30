@@ -38,6 +38,9 @@ class OAuthServerMetadata:
     # Where a client registers dynamically (RFC 7591), if the server
     # lets clients do that.
     registration_endpoint: Optional[str] = None
+    # Where a client revokes a token (RFC 7009), if the server lets
+    # clients do that.
+    revocation_endpoint: Optional[str] = None
 
 
 async def _json(response: aiohttp.ClientResponse) -> dict[str, Any]:
@@ -84,6 +87,10 @@ async def discover(issuer: str) -> OAuthServerMetadata:
                 str(body["registration_endpoint"])
                 if body.get("registration_endpoint") else None
             ),
+            revocation_endpoint=(
+                str(body["revocation_endpoint"])
+                if body.get("revocation_endpoint") else None
+            ),
         )
     except KeyError as e:
         raise OAuthClientError(
@@ -118,6 +125,28 @@ async def register(
     return client_id
 
 
+async def revoke(
+    revocation_endpoint: str,
+    *,
+    client_id: str,
+    token: str,
+) -> None:
+    """Revoke `token`, one that `client_id` was issued (RFC 7009).
+    Returns normally when the token was already invalid: the server
+    reports that as success. Raises `OAuthClientError` when the
+    server refuses."""
+    async with aiohttp.ClientSession() as session:
+        async with session.post(
+            revocation_endpoint,
+            data={
+                "token": token,
+                "client_id": client_id,
+            },
+            headers={"Accept": "application/json"},
+        ) as response:
+            await _json(response)
+
+
 class OAuthClient:
     """A public OAuth 2.0 client (RFC 6749 §2.1) of one authorization
     server, for the authorization code grant with PKCE (RFC 6749 §4.1,
@@ -135,6 +164,10 @@ class OAuthClient:
         self._authorization_endpoint = authorization_endpoint
         self._token_endpoint = token_endpoint
         self._client_id = client_id
+
+    @property
+    def client_id(self) -> str:
+        return self._client_id
 
     def authorization_url(
         self,
