@@ -111,3 +111,14 @@ py_test(
         requirement("starlette"),
     ],
 )
+
+py_test(
+    name = "pkce_test_py",
+    size = "small",
+    timeout = "short",
+    srcs = ["pkce_test.py"],
+    main = "pkce_test.py",
+    deps = [
+        "//reboot/aio/auth:pkce_py",
+    ],
+)

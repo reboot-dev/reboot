@@ -7,8 +7,6 @@ that any server process can handle any request.
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import jwt
 import logging
@@ -24,6 +22,7 @@ from reboot.aio.auth import (
     SESSION_COOKIE_NAME,
     WHOAMI_PATH,
     Auth,
+    pkce,
 )
 from reboot.aio.auth.allowed_origins import (
     OAUTH_PATH_PREFIX,
@@ -170,14 +169,6 @@ def _bearer_token(request: Request) -> Optional[str]:
     if scheme.lower() != "bearer" or not token:
         return None
     return token
-
-
-def _compute_code_challenge(code_verifier: str) -> str:
-    """The PKCE S256 code challenge for `code_verifier` (RFC 7636
-    4.2): the URL-safe, unpadded base64 of its SHA-256 digest."""
-    return base64.urlsafe_b64encode(
-        hashlib.sha256(code_verifier.encode()).digest()
-    ).rstrip(b"=").decode()
 
 
 def _oauth_error(
@@ -1505,7 +1496,7 @@ class OAuthServer:
                 status_code=400,
             )
 
-        expected_challenge = _compute_code_challenge(str(code_verifier))
+        expected_challenge = pkce.code_challenge(str(code_verifier))
         if expected_challenge != code_data.get("code_challenge"):
             return _oauth_error(
                 error="invalid_grant",
@@ -1642,8 +1633,7 @@ class OAuthServer:
                 status_code=400,
             )
 
-        code_verifier = secrets.token_urlsafe(64)
-        code_challenge = _compute_code_challenge(code_verifier)
+        code_verifier, code_challenge = pkce.pkce_pair()
 
         base = origin_from_request(request)
         finish_uri = f"{base}{_FINISH_PATH}"
@@ -1779,7 +1769,7 @@ class OAuthServer:
         # PKCE: the verifier in the cookie must hash to the
         # challenge baked into the auth code.
         code_verifier = str(pending["code_verifier"])
-        expected_challenge = _compute_code_challenge(code_verifier)
+        expected_challenge = pkce.code_challenge(code_verifier)
         if expected_challenge != code_data.get("code_challenge"):
             return _finish_error(
                 error="invalid_grant",
