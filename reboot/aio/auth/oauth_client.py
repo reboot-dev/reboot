@@ -122,7 +122,8 @@ class OAuthClient:
     """A public OAuth 2.0 client (RFC 6749 §2.1) of one authorization
     server, for the authorization code grant with PKCE (RFC 6749 §4.1,
     RFC 7636): builds the URL a person signs in at, and exchanges the
-    code that comes back for tokens at the token endpoint."""
+    code that comes back, or a refresh token, for tokens at the token
+    endpoint."""
 
     def __init__(
         self,
@@ -172,6 +173,17 @@ class OAuthClient:
                 "code": code,
                 "redirect_uri": redirect_uri,
                 "code_verifier": code_verifier,
+            }
+        )
+
+    async def refresh(self, *, refresh_token: str) -> dict[str, Any]:
+        """Exchange a refresh token for a fresh token response (RFC
+        6749 §6). Raises `OAuthClientError` when the server refuses."""
+        return await self._post_token(
+            {
+                "grant_type": "refresh_token",
+                "client_id": self._client_id,
+                "refresh_token": refresh_token,
             }
         )
 

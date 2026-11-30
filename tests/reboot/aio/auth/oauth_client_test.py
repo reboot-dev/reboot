@@ -11,6 +11,7 @@ from reboot.aio.auth.oauth_providers import Development
 from reboot.aio.auth.pkce import pkce_pair
 from reboot.aio.tests import OAuthProviderForTest, Reboot
 from tests.reboot.aio.auth import oauth_test_helpers
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 # A loopback redirect URI, as a command line tool registers.
@@ -49,6 +50,16 @@ async def authorization_code(client: OAuthClient, challenge: str) -> str:
     query = parse_qs(urlparse(location).query)
     assert query["state"] == [STATE], location
     return query["code"][0]
+
+
+async def sign_in(client: OAuthClient) -> dict[str, Any]:
+    """The token response of a sign-in through `client`."""
+    verifier, challenge = pkce_pair()
+    return await client.exchange_code(
+        code=await authorization_code(client, challenge),
+        redirect_uri=REDIRECT_URI,
+        code_verifier=verifier,
+    )
 
 
 class OAuthClientTest(unittest.IsolatedAsyncioTestCase):
@@ -128,6 +139,21 @@ class OAuthClientTest(unittest.IsolatedAsyncioTestCase):
                 redirect_uri=REDIRECT_URI,
                 code_verifier="not-the-verifier",
             )
+        self.assertEqual(raised.exception.error, "invalid_grant")
+
+    async def test_refresh(self):
+        client = await registered_client(self.origin)
+        tokens = await sign_in(client)
+        refreshed = await client.refresh(
+            refresh_token=tokens["refresh_token"],
+        )
+        self.assertIn("access_token", refreshed)
+        self.assertIn("refresh_token", refreshed)
+
+    async def test_refresh_with_something_else(self):
+        client = await registered_client(self.origin)
+        with self.assertRaises(OAuthClientError) as raised:
+            await client.refresh(refresh_token="not-a-refresh-token")
         self.assertEqual(raised.exception.error, "invalid_grant")
 
 
