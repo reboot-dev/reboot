@@ -167,3 +167,17 @@ py_test(
         "//reboot/aio/auth:pkce_py",
     ],
 )
+
+py_test(
+    name = "oauth_grant_test_py",
+    size = "medium",
+    srcs = ["oauth_grant_test.py"],
+    main = "oauth_grant_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+    ],
+)

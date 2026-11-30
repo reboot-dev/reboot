@@ -7,6 +7,7 @@ that any server process can handle any request.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import jwt
 import logging
@@ -197,6 +198,17 @@ def _bearer_token(request: Request) -> Optional[str]:
     if scheme.lower() != "bearer" or not token:
         return None
     return token
+
+
+def _grant(refresh_token: str, refresh_data: Mapping[str, Any]) -> str:
+    """The id of the grant `refresh_token` belongs to: the sign-in it
+    descends from, through any number of refreshes. A refresh token
+    minted before grants had ids is a grant of its own, identified by
+    the token's digest."""
+    grant = refresh_data.get("grant")
+    if isinstance(grant, str) and grant:
+        return grant
+    return hashlib.sha256(refresh_token.encode()).hexdigest()
 
 
 def _oauth_error(
@@ -529,6 +541,7 @@ class OAuthServer:
         base: str,
         context: ExternalContext,
         claims: Optional[Mapping[str, Any]] = None,
+        grant: Optional[str] = None,
     ) -> dict[str, Any]:
         """Mint a fresh access/refresh token pair for `user_id` and
         return the standard OAuth token response body (`access_token`,
@@ -553,6 +566,11 @@ class OAuthServer:
         mint are `app_internal=True`, so the auto-construct Writer that
         `authenticated` runs is trusted app code rather than a call
         made as the (not-yet-existent) user.
+
+        `grant` is the id of the grant the refresh token belongs to,
+        passed when the pair replaces one from an earlier refresh
+        token so that the new refresh token stays in that token's
+        grant; a sign-in leaves it `None` and starts a grant.
         """
         access_token = self._make_jwt(
             {
@@ -568,6 +586,7 @@ class OAuthServer:
                 "type": "refresh",
                 "sub": user_id,
                 "client_id": client_id,
+                "grant": grant or secrets.token_urlsafe(16),
             },
             ttl_seconds=_REFRESH_TOKEN_TTL_SECONDS,
         )
@@ -1654,6 +1673,8 @@ class OAuthServer:
                 status_code=400,
             )
 
+        grant = _grant(str(refresh_token_str), refresh_data)
+
         user_id: UserId = UserId(refresh_data["sub"])
         base = origin_from_request(request)
 
@@ -1663,6 +1684,7 @@ class OAuthServer:
                 client_id=str(client_id),
                 base=base,
                 context=external_context(request),
+                grant=grant,
             ),
             headers=_CORS_HEADERS,
         )
@@ -1934,6 +1956,8 @@ class OAuthServer:
             self._clear_session_cookies(response)
             return response
 
+        grant = _grant(refresh_token, refresh_data)
+
         user_id: UserId = UserId(refresh_data["sub"])
         base = origin_from_request(request)
 
@@ -1942,6 +1966,7 @@ class OAuthServer:
             client_id=str(refresh_data.get("client_id", "")),
             base=base,
             context=external_context(request),
+            grant=grant,
         )
         # Returning the new access_token in the body — alongside
         # rotating the cookies — lets the SPA's `onUnauthenticated`
