@@ -2920,6 +2920,9 @@ class SidecarStateManager(
         # Task for the periodic timestamp refresh loop.
         self._timestamp_refresh_task: Optional[asyncio.Task] = None
 
+        # Task for the loop that periodically evicts idle actors.
+        self._evict_idle_actors_task: Optional[asyncio.Task] = None
+
     @property
     def latest_timestamp_ms(self) -> Optional[int]:
         return self._latest_timestamp_ms
@@ -3190,6 +3193,16 @@ class SidecarStateManager(
                 # Best effort; retry next interval.
                 pass
 
+    async def _evict_idle_actors_loop(self) -> None:
+        """Evicts idle actors every `EVICT_WHEN_IDLE_AFTER`, so an
+        actor of `EVICT_WHEN_IDLE_STATE_TYPE_NAMES` stays in memory
+        for between one and two times `EVICT_WHEN_IDLE_AFTER` after
+        its last call ended.
+        """
+        while not self._shutting_down:
+            await asyncio.sleep(EVICT_WHEN_IDLE_AFTER.total_seconds())
+            self._evict_idle_actors(idle_for=EVICT_WHEN_IDLE_AFTER)
+
     async def shutdown(self) -> None:
         """Shuts down this state manager, which includes cancellation of
         background tasks.
@@ -3202,6 +3215,10 @@ class SidecarStateManager(
         # Cancel the periodic timestamp refresh task.
         if self._timestamp_refresh_task is not None:
             self._timestamp_refresh_task.cancel()
+
+        # Cancel the periodic eviction of idle actors.
+        if self._evict_idle_actors_task is not None:
+            self._evict_idle_actors_task.cancel()
 
         # Cancel all previously created coordinator commit control loops.
         for task in self._coordinator_commit_control_loop_tasks.values():
@@ -7236,6 +7253,11 @@ class SidecarStateManager(
                 self._refresh_timestamp_loop(),
                 name=f"self._refresh_timestamp_loop() in {__name__}",
             )
+
+        self._evict_idle_actors_task = asyncio.create_task(
+            self._evict_idle_actors_loop(),
+            name=f"self._evict_idle_actors_loop() in {__name__}",
+        )
 
     def _get_task_effect_from_sidecar_task(
         self,

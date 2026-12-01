@@ -558,6 +558,19 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         # The refresh task should be started after recovery.
         assert self.state_manager._timestamp_refresh_task is not None
 
+    async def test_recovery_starts_evict_idle_actors_loop(self):
+        """Test that `recover()` starts the task that periodically
+        evicts idle actors, and that shutting down stops it.
+        """
+        task = self.state_manager._evict_idle_actors_task
+        assert task is not None
+        self.assertFalse(task.done())
+
+        await self.state_manager.shutdown()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
     async def test_update_latest_timestamp_resets_refresh(self):
         """Test that `_update_latest_timestamp()` sets the
         refresh event to reset the periodic timer.
