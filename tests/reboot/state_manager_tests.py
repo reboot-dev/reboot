@@ -28,10 +28,13 @@ from reboot.aio.headers import Headers
 from reboot.aio.internals.channel_manager import _ChannelManager
 from reboot.aio.internals.contextvars import Servicing, _servicing
 from reboot.aio.internals.tasks_dispatcher import TasksDispatcher
+from reboot.aio.memoize import MemoizeServicer
 from reboot.aio.placement import StaticPlacementClient
 from reboot.aio.resolvers import NoResolver
 from reboot.aio.servicers import RebootServiceable, Servicer
 from reboot.aio.state_managers import (
+    EVICT_WHEN_IDLE_STATE_TYPE_NAMES,
+    MEMOIZE_TYPE_NAME,
     Effects,
     Lock,
     ScalableBloomFilter,
@@ -41,6 +44,7 @@ from reboot.aio.state_managers import (
 )
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.types import ApplicationId, StateId, StateRef, StateTypeName
+from reboot.memoize.v1.memoize_rbt import Memoize
 from reboot.server.database import (
     DatabaseClient,
     DatabaseServer,
@@ -1157,6 +1161,151 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state.name, 'Emily')
 
         self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+    async def _store_memoize(self, state_id: StateId) -> None:
+        """Helper that stores a result in a `Memoize` the way a
+        generated writer does.
+        """
+        context = self.create_test_context(
+            WriterContext,
+            MemoizeServicer,
+            state_id,
+        )
+        async with self.state_manager.transactionally(
+            context,
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            async with self.state_manager.writer(
+                context,
+                MemoizeServicer.__state_type__,
+                self.create_task_dispatcher_mock(),
+                authorize=None,
+                transaction=transaction,
+            ) as (state, writer):
+                await writer.complete(
+                    Effects(state=Memoize.State(stored=True, data=b'result'))
+                )
+
+    async def test_memoize_is_evicted_when_idle(self) -> None:
+        """Test that `Memoize` is a state type whose actors are evicted
+        when idle.
+        """
+        self.assertEqual(
+            MEMOIZE_TYPE_NAME, MemoizeServicer.__state_type_name__
+        )
+        self.assertIn(MEMOIZE_TYPE_NAME, EVICT_WHEN_IDLE_STATE_TYPE_NAMES)
+
+    async def test_evict_idle_actors_evicts_memoize(self) -> None:
+        """Test that a `Memoize` actor is evicted once no call has
+        been in flight on it for long enough, and that its stored
+        result is read back from the database afterwards.
+        """
+        state_ref = StateRef.from_id(MEMOIZE_TYPE_NAME, "test-1234")
+
+        await self._store_memoize("test-1234")
+
+        self.assertIn(
+            (MEMOIZE_TYPE_NAME, state_ref),
+            self.state_manager._actors,
+        )
+
+        self.state_manager._evict_idle_actors(idle_for=timedelta(hours=1))
+
+        self.assertIn(
+            (MEMOIZE_TYPE_NAME, state_ref),
+            self.state_manager._actors,
+        )
+
+        self.state_manager._evict_idle_actors(idle_for=timedelta(seconds=0))
+
+        self.assertNotIn(
+            (MEMOIZE_TYPE_NAME, state_ref),
+            self.state_manager._actors,
+        )
+        self.assertEqual(self.state_manager._evict_when_idle_actors, {})
+
+        async with self.state_manager.reader(
+            self.create_test_context(
+                ReaderContext, MemoizeServicer, "test-1234"
+            ),
+            MemoizeServicer.__state_type__,
+            authorize=None,
+        ) as state:
+            self.assertTrue(state.stored)
+            self.assertEqual(state.data, b'result')
+
+    async def test_evict_idle_actors_keeps_other_state_types(self) -> None:
+        """Test that an actor of a state type that is not evicted when
+        idle stays in memory.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234")
+
+        self.state_manager._evict_idle_actors(idle_for=timedelta(seconds=0))
+
+        self.assertIn((state_type, state_ref), self.state_manager._actors)
+
+    async def test_evict_idle_actors_tries_again_when_in_use(self) -> None:
+        """Test that a `Memoize` actor that is still in use when its
+        turn comes is kept, and is evicted by a later pass once it is
+        idle.
+        """
+        state_ref = StateRef.from_id(MEMOIZE_TYPE_NAME, "test-1234")
+
+        await self._store_memoize("test-1234")
+
+        async with self.state_manager.streaming_reader_idempotency_key(
+            self.create_test_context(
+                ReaderContext, MemoizeServicer, "test-1234"
+            ),
+            MemoizeServicer.__state_type__,
+            authorize=None,
+        ):
+            self.state_manager._evict_idle_actors(
+                idle_for=timedelta(seconds=0)
+            )
+
+            self.assertIn(
+                (MEMOIZE_TYPE_NAME, state_ref),
+                self.state_manager._actors,
+            )
+
+        self.state_manager._evict_idle_actors(idle_for=timedelta(seconds=0))
+
+        self.assertNotIn(
+            (MEMOIZE_TYPE_NAME, state_ref),
+            self.state_manager._actors,
+        )
+
+    async def test_evict_idle_actors_orders_by_last_call(self) -> None:
+        """Test that a new call on a `Memoize` actor moves it behind
+        the actors whose last call ended earlier.
+        """
+        first = (MEMOIZE_TYPE_NAME, StateRef.from_id(MEMOIZE_TYPE_NAME, "1"))
+        second = (MEMOIZE_TYPE_NAME, StateRef.from_id(MEMOIZE_TYPE_NAME, "2"))
+
+        await self._store_memoize("1")
+        await self._store_memoize("2")
+
+        self.assertEqual(
+            list(self.state_manager._evict_when_idle_actors),
+            [first, second],
+        )
+
+        async with self.state_manager.transactionally(
+            self.create_test_context(ReaderContext, MemoizeServicer, "1"),
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ):
+            pass
+
+        self.assertEqual(
+            list(self.state_manager._evict_when_idle_actors),
+            [second, first],
+        )
 
 
 class PresumedDeadlockedNestedTransactionTest(unittest.TestCase):

@@ -244,6 +244,18 @@ AuthorizeCallable: TypeAlias = Callable[[Optional[StateT]], Awaitable[None]]
 # sending `RelinquishOwnership`.
 OWNERSHIP_DEADLINE_DEFAULT = timedelta(seconds=30)
 
+# State type of the actors that hold the results of memoized blocks of
+# a workflow, one actor per block.
+MEMOIZE_TYPE_NAME = StateTypeName("reboot.memoize.v1.Memoize")
+
+# State types whose actors are evicted from memory once no call has
+# been in flight on them for `EVICT_WHEN_IDLE_AFTER`, because they are
+# rarely called again: a workflow comes back to the `Memoize` actor of
+# a block it has completed only when the workflow is retried.
+EVICT_WHEN_IDLE_STATE_TYPE_NAMES = frozenset({MEMOIZE_TYPE_NAME})
+
+EVICT_WHEN_IDLE_AFTER = timedelta(seconds=5)
+
 
 def _transaction_deadlock_grace() -> timedelta:
     """How long a transaction waits on a state held by an older
@@ -2851,6 +2863,14 @@ class SidecarStateManager(
         # state type and state ref.
         self._actors: dict[tuple[StateTypeName, StateRef], ActorData] = {}
 
+        # Actors of `EVICT_WHEN_IDLE_STATE_TYPE_NAMES` that have no
+        # call in flight, with the `time.monotonic()` at which the
+        # last call on each ended, least recently ended first.
+        self._evict_when_idle_actors: dict[
+            tuple[StateTypeName, StateRef],
+            float,
+        ] = {}
+
         # Map from transaction UUID to a Future with the participants
         # of the transaction that have been prepared, or `None` to
         # signal that the whole transaction aborted, for all
@@ -2933,6 +2953,16 @@ class SidecarStateManager(
             yield
         finally:
             actor.calls_in_flight -= 1
+            if (
+                actor.calls_in_flight == 0 and
+                state_type in EVICT_WHEN_IDLE_STATE_TYPE_NAMES
+            ):
+                # Remove before adding so that the actor moves to the
+                # end, which keeps the dictionary ordered by when the
+                # last call ended.
+                key = (state_type, state_ref)
+                self._evict_when_idle_actors.pop(key, None)
+                self._evict_when_idle_actors[key] = time.monotonic()
 
     def evict_actor(
         self,
@@ -2958,6 +2988,29 @@ class SidecarStateManager(
             return False
         del self._actors[key]
         return True
+
+    def _evict_idle_actors(self, *, idle_for: timedelta) -> None:
+        """Evicts the actors of `EVICT_WHEN_IDLE_STATE_TYPE_NAMES`
+        whose last call ended at least `idle_for` ago. An actor that
+        can not be evicted, because something other than a call is
+        still using it, is tried again once another `idle_for` has
+        passed.
+        """
+        now = time.monotonic()
+        # Bound the loop by the number of actors at the start because
+        # actors that could not be evicted are added back.
+        for _ in range(len(self._evict_when_idle_actors)):
+            key, call_ended_at = next(
+                iter(self._evict_when_idle_actors.items())
+            )
+            if now - call_ended_at < idle_for.total_seconds():
+                # Every later actor had its last call end more
+                # recently still.
+                break
+            del self._evict_when_idle_actors[key]
+            state_type, state_ref = key
+            if not self.evict_actor(state_type, state_ref):
+                self._evict_when_idle_actors[key] = now
 
     def _abort_if_presumed_deadlock(
         self,
