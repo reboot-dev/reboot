@@ -964,12 +964,14 @@ def _proto_to_pydantic(
             )
         return output
     elif issubclass(output_type_or_origin, Message):
-        # A protobuf message is carried as it is, copied so that the
-        # model does not share it with the message it was read from.
+        # A protobuf message is carried as it is, shared between the
+        # model and the message it was read from. Sharing is safe
+        # because every message converted here belongs to the one
+        # method call it was read for: a request or a response is not
+        # read again once its model exists, and a method is handed
+        # its own copy of the state.
         assert isinstance(input, output_type_or_origin), type(input)
-        output_message = output_type_or_origin()
-        output_message.CopyFrom(input)
-        return output_message
+        return input
     elif issubclass(output_type_or_origin, Model):
         # Ensure 'output_type' is a class (not a Union of primitive
         # types), so we can safely call 'output_type' as a class inside
