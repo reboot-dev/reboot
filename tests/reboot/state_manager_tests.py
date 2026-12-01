@@ -920,6 +920,35 @@ class LockTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(lock.is_shared_locked())
         self.assertFalse(lock.is_exclusive_locked())
 
+    async def test_idle_only_when_unheld_and_nobody_queued(self) -> None:
+        lock = Lock()
+        self.assertTrue(lock.is_idle())
+
+        await lock.acquire_shared(deadline=None)
+        self.assertFalse(lock.is_idle())
+
+        # An upgrader waiting for another shared holder to release.
+        await lock.acquire_shared(deadline=None)
+        upgrader = asyncio.create_task(lock.upgrade(deadline=None))
+        await asyncio.sleep(0)
+        self.assertFalse(lock.is_idle())
+
+        lock.release_shared()
+        await upgrader
+        self.assertFalse(lock.is_idle())
+
+        # A waiter queued behind the exclusive holder.
+        waiter = asyncio.create_task(lock.acquire_shared(deadline=None))
+        await asyncio.sleep(0)
+        self.assertFalse(lock.is_idle())
+
+        lock.release_exclusive()
+        await waiter
+        self.assertFalse(lock.is_idle())
+
+        lock.release_shared()
+        self.assertTrue(lock.is_idle())
+
     async def test_acquire_shared_grants_immediately(self) -> None:
         lock = Lock()
         await lock.acquire_shared(deadline=None)

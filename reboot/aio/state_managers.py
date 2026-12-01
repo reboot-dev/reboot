@@ -1833,6 +1833,14 @@ class Lock:
         """`True` if the lock is currently held in any mode."""
         return self.is_shared_locked() or self.is_exclusive_locked()
 
+    def is_idle(self) -> bool:
+        """`True` if nobody holds the lock and nobody is queued for it,
+        neither as a waiter nor as an upgrader."""
+        return (
+            not self.is_locked() and len(self._waiters) == 0 and
+            self._upgrader is None
+        )
+
     @property
     def holders(self) -> list['StateManager.Transaction']:
         """The participants currently holding the lock, in either
