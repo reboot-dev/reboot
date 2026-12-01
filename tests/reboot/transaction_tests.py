@@ -3195,9 +3195,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 # Let's check that the account does not exist but that the call
                 # is a reader call.
                 self.assertEqual(type(context), ReaderContext)
-                self.assertNotIn(
-                    context._state_ref,
-                    state_manager._states[context.state_type_name],
+                self.assertIsNone(
+                    state_manager._actor(
+                        context.state_type_name,
+                        context._state_ref,
+                    ).state
                 )
 
                 # Let's check that the abort flags are correctly
@@ -3276,9 +3278,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
 
                 # Let's check that the account does exist and this is a reader
                 # call.
-                self.assertIn(
-                    context._state_ref,
-                    state_manager._states[context.state_type_name],
+                self.assertIsNotNone(
+                    state_manager._actor(
+                        context.state_type_name,
+                        context._state_ref,
+                    ).state
                 )
                 self.assertEqual(type(context), ReaderContext)
 
@@ -3355,9 +3359,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(transaction)
 
                 # The account should not exist as the `Open` call is mocked.
-                self.assertNotIn(
-                    context._state_ref,
-                    state_manager._states[context.state_type_name],
+                self.assertIsNone(
+                    state_manager._actor(
+                        context.state_type_name,
+                        context._state_ref,
+                    ).state
                 )
                 self.assertEqual(type(context), TransactionContext)
 

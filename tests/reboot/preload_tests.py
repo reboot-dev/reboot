@@ -184,7 +184,7 @@ class PreloadTestCase(unittest.IsolatedAsyncioTestCase):
             initial_deposit=100,
         )
 
-        # The first read populates `_states["Account"]["alice"]`.
+        # The first read populates the `state` held for "alice".
         alice = Account.ref("alice")
         await alice.balance(context)
 
@@ -202,7 +202,7 @@ class PreloadTestCase(unittest.IsolatedAsyncioTestCase):
         ):
             # Second reader request. Middleware calls
             # `preload("Account", "alice")`, which short-circuits
-            # because "alice" is already in `_states`. No RPC.
+            # because the `state` of "alice" is already held. No RPC.
             await alice.balance(context)
 
         self.assertEqual(preload_calls, 0)
@@ -227,8 +227,8 @@ class PreloadTestCase(unittest.IsolatedAsyncioTestCase):
             initial_deposit=100,
         )
 
-        # The first writer with idempotency populates
-        # `_idempotent_mutations["Account"]["alice"]`.
+        # The first writer with idempotency populates the
+        # `idempotent_mutations` held for "alice".
         alice = Account.ref("alice")
         await alice.idempotently("Deposit #1").deposit(context, amount=50)
 
@@ -246,8 +246,8 @@ class PreloadTestCase(unittest.IsolatedAsyncioTestCase):
         ):
             # Second writer request. Middleware calls
             # `preload("Account", "alice")`, which short-circuits
-            # because "alice" is already in both `_states` and
-            # `_idempotent_mutations`. No RPC.
+            # because both the `state` and the `idempotent_mutations`
+            # of "alice" are already held. No RPC.
             await alice.idempotently("Deposit #2").deposit(context, amount=25)
 
         self.assertEqual(preload_calls, 0)
