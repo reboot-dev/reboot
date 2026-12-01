@@ -4,8 +4,8 @@ import aiofiles
 import importlib
 import os
 import typing
+from google.protobuf import descriptor_pool
 from google.protobuf.descriptor import Descriptor
-from google.protobuf.message import Message
 from rbt.v1alpha1.api import api_pb2, schema_pb2
 from reboot.api import API, UserPydanticError, to_pascal_case, to_snake_case
 from reboot.fail import fail
@@ -18,6 +18,9 @@ from typing import List, Optional
 # auto-construction. Must match the enum in
 # `rbt/v1alpha1/options.proto`.
 _PER_USER_ID = "PER_USER_ID"
+
+# What the name of a module generated from a `.proto` file ends with.
+_PROTOBUF_MODULE_SUFFIX = "_pb2"
 
 
 def _escape_string_for_proto(string: str) -> str:
@@ -32,16 +35,27 @@ def _find_protobuf_message_descriptor(
     and `None` when `schema` is of a model. A schema carries the
     module and name of its class, and that class is either a generated
     protobuf class or a `Model`."""
-    # The module is one that is loaded already: `api_of` read the
-    # schema from a class it declares. A module that cannot be
-    # imported is therefore a bug, and the error is left to surface.
-    class_: typing.Any = importlib.import_module(schema.module)
-    # A nested class is named within its parents, e.g. "Outer.Inner".
-    for name in schema.name.split('.'):
-        class_ = getattr(class_, name, None)
-    if isinstance(class_, type) and issubclass(class_, Message):
-        return class_.DESCRIPTOR
-    return None
+    # A generated protobuf module is named for the `.proto` file it
+    # was generated from: `a.b.c_pb2` for "a/b/c.proto". That file
+    # name is what finds the message in protobuf's descriptor
+    # registry. The message's proto name would too, but a schema does
+    # not record it, and the module does not give it: the package a
+    # `.proto` file declares is unrelated to where the file is.
+    if not schema.module.endswith(_PROTOBUF_MODULE_SUFFIX):
+        return None
+    file_name = schema.module.removesuffix(_PROTOBUF_MODULE_SUFFIX
+                                          ).replace('.', '/') + '.proto'
+    # The file is registered already: `api_of` read the schema from a
+    # class of that module, and importing the module registered it. A
+    # file that cannot be found is therefore a bug, and the error is
+    # left to surface.
+    file_descriptor = descriptor_pool.Default().FindFileByName(file_name)
+    # A nested message is named within its parents, e.g. "Outer.Inner".
+    outermost_name, *nested_names = schema.name.split('.')
+    descriptor = file_descriptor.message_types_by_name[outermost_name]
+    for nested_name in nested_names:
+        descriptor = descriptor.nested_types_by_name[nested_name]
+    return descriptor
 
 
 def _is_schema_of_protobuf_message(schema: schema_pb2.Schema) -> bool:
