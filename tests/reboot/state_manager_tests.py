@@ -840,6 +840,39 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             assert transaction is not None
             self.assertEqual(transaction.mode, Lock.Mode.EXCLUSIVE)
 
+    async def test_calls_in_flight_counted_while_transactionally(self) -> None:
+        """Test that a call counts as in flight on its actor for as
+        long as it is inside `transactionally()`, and that overlapping
+        calls on the same actor each count.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        def transactionally():
+            return self.state_manager.transactionally(
+                self.create_test_context(
+                    ReaderContext, MyGreeterServicer, "test-1234"
+                ),
+                self.create_task_dispatcher_mock(),
+                aborted_type=None,
+            )
+
+        def calls_in_flight() -> int:
+            return self.state_manager._actor(
+                state_type,
+                state_ref,
+            ).calls_in_flight
+
+        self.assertEqual(calls_in_flight(), 0)
+
+        async with transactionally():
+            self.assertEqual(calls_in_flight(), 1)
+            async with transactionally():
+                self.assertEqual(calls_in_flight(), 2)
+            self.assertEqual(calls_in_flight(), 1)
+
+        self.assertEqual(calls_in_flight(), 0)
+
 
 class PresumedDeadlockedNestedTransactionTest(unittest.TestCase):
     """Which nested transaction, if any, a call waiting for ownership
