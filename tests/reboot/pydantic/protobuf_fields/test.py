@@ -60,6 +60,60 @@ class ProtobufFieldsTestCase(unittest.IsolatedAsyncioTestCase):
         await report.receive(context, receipt=receipt)
         self.assertEqual((await report.receipt(context)).receipt, receipt)
 
+    async def _report_with_a_receipt(self, context) -> Report.WeakReference:
+        """A `Report` whose state keeps a receipt that says
+        'received'."""
+        report, _ = await Report.start(context, 'report-1')
+        await report.receive(context, receipt=Receipt(note='received'))
+        return report
+
+    async def test_reader_cannot_change_a_message_in_the_state(self) -> None:
+        context = self.rbt.create_external_context(name=self.id())
+        report = await self._report_with_a_receipt(context)
+
+        # The reader changed the receipt it was handed in place...
+        scribbled = (await report.scribble(context)).receipt
+        assert scribbled is not None
+        self.assertEqual(scribbled.note, 'scribbled')
+
+        # ...which was its own: the state still has the receipt as it
+        # was stored.
+        self.assertEqual(
+            (await report.receipt(context)).receipt,
+            Receipt(note='received'),
+        )
+
+    async def test_reactive_reader_cannot_change_a_message_in_the_state(
+        self
+    ) -> None:
+        context = self.rbt.create_external_context(name=self.id())
+        report = await self._report_with_a_receipt(context)
+
+        async for response, aborted in report.reactively().scribble(context):
+            self.assertIsNone(aborted)
+            assert response is not None and response.receipt is not None
+            self.assertEqual(response.receipt.note, 'scribbled')
+            break
+
+        self.assertEqual(
+            (await report.receipt(context)).receipt,
+            Receipt(note='received'),
+        )
+
+    async def test_aborted_writer_cannot_change_a_message_in_the_state(
+        self
+    ) -> None:
+        context = self.rbt.create_external_context(name=self.id())
+        report = await self._report_with_a_receipt(context)
+
+        with self.assertRaises(Report.ScribbleAndAbortAborted):
+            await report.scribble_and_abort(context)
+
+        self.assertEqual(
+            (await report.receipt(context)).receipt,
+            Receipt(note='received'),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -6,6 +6,7 @@ from tests.reboot.pydantic.protobuf_fields.servicer_api import (
     ReceiveRequest,
     RememberRequest,
     RunResponse,
+    ScribbledError,
     StartResponse,
     TaskIdsResponse,
 )
@@ -53,3 +54,15 @@ class ReportServicer(Report.Servicer):
 
     async def receipt(self, context: ReaderContext) -> ReceiptResponse:
         return ReceiptResponse(receipt=self.state.receipt)
+
+    async def scribble(self, context: ReaderContext) -> ReceiptResponse:
+        assert self.state.receipt is not None
+        # Changes the message itself, where assigning a new `Receipt`
+        # to `self.state.receipt` would only change the model.
+        self.state.receipt.note = 'scribbled'
+        return ReceiptResponse(receipt=self.state.receipt)
+
+    async def scribble_and_abort(self, context: WriterContext) -> None:
+        assert self.state.receipt is not None
+        self.state.receipt.note = 'scribbled'
+        raise Report.ScribbleAndAbortAborted(ScribbledError())

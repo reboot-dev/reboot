@@ -88,6 +88,10 @@ class ReceiptResponse(Model):
     )
 
 
+class ScribbledError(Model):
+    pass
+
+
 api = API(
     Report=Type(
         state=State,
@@ -128,6 +132,22 @@ api = API(
                 request=None,
                 response=ReceiptResponse,
                 description="The receipt the state keeps.",
+                mcp=None,
+            ),
+            scribble=Reader(
+                request=None,
+                response=ReceiptResponse,
+                description=(
+                    "Changes the receipt in place, in its own view of the "
+                    "state, and returns it as changed."
+                ),
+                mcp=None,
+            ),
+            scribble_and_abort=Writer(
+                request=None,
+                response=None,
+                errors=[ScribbledError],
+                description=("Changes the receipt in place and then aborts."),
                 mcp=None,
             ),
         ),
