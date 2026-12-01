@@ -169,6 +169,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         context_type: type[ContextT],
         servicer_type: type[Servicer],
         state_id: StateId,
+        idempotency_key: Optional[uuid.UUID] = None,
     ) -> ContextT:
         """Helper for creating a context in these tests; only necessary here
         because StateManager expects contexts."""
@@ -181,6 +182,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             headers=Headers(
                 application_id=ApplicationId('unused'),
                 state_ref=state_ref,
+                idempotency_key=idempotency_key,
             ),
             state_type_name=servicer_type.__state_type_name__,
             method="unused",
@@ -872,6 +874,289 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls_in_flight(), 1)
 
         self.assertEqual(calls_in_flight(), 0)
+
+    async def _write_greeter(
+        self,
+        state_id: StateId,
+        *,
+        idempotency_key: Optional[uuid.UUID] = None,
+    ) -> None:
+        """Helper that calls a writer on a `Greeter` the way a generated
+        method does: checking for an idempotent mutation first and
+        then storing state along with a response.
+        """
+        context = self.create_test_context(
+            WriterContext,
+            MyGreeterServicer,
+            state_id,
+            idempotency_key=idempotency_key,
+        )
+        self.assertIsNone(
+            await self.state_manager.check_for_idempotent_mutation(context)
+        )
+        async with self.state_manager.transactionally(
+            context,
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            async with self.state_manager.writer(
+                context,
+                MyGreeterServicer.__state_type__,
+                self.create_task_dispatcher_mock(),
+                authorize=None,
+                transaction=transaction,
+            ) as (state, writer):
+                await writer.complete(
+                    Effects(
+                        state=greeter_rbt.Greeter.State(
+                            title='Dr',
+                            name='Jonathan',
+                            adjective='best',
+                        ),
+                        response=StringValue(value='stored'),
+                    )
+                )
+
+    async def test_evict_actor_drops_everything_in_memory(self) -> None:
+        """Test that evicting an idle actor removes everything held in
+        memory for it.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234", idempotency_key=uuid.uuid4())
+
+        actor = self.state_manager._actors[(state_type, state_ref)]
+        self.assertIsNotNone(actor.state)
+        self.assertIsNotNone(actor.idempotent_mutations)
+
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+        self.assertNotIn(
+            (state_type, state_ref),
+            self.state_manager._actors,
+        )
+
+    async def test_evict_actor_never_seen_is_evicted(self) -> None:
+        """Test that evicting an actor that was never loaded succeeds
+        and holds nothing for it afterwards.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+        self.assertNotIn(
+            (state_type, state_ref),
+            self.state_manager._actors,
+        )
+
+    async def test_reader_after_evict_actor_loads_state_again(self) -> None:
+        """Test that a reader on an evicted actor sees the state that
+        was stored before the eviction.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234")
+
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+        async with self.state_manager.reader(
+            self.create_test_context(
+                ReaderContext, MyGreeterServicer, "test-1234"
+            ),
+            MyGreeterServicer.__state_type__,
+            authorize=None,
+        ) as state:
+            self.assertEqual(state.title, 'Dr')
+            self.assertEqual(state.name, 'Jonathan')
+            self.assertEqual(state.adjective, 'best')
+
+        self.assertIsNotNone(
+            self.state_manager._actors[(state_type, state_ref)].state
+        )
+
+    async def test_idempotent_mutation_found_after_evict_actor(self) -> None:
+        """Test that a mutation performed before an eviction is still
+        recognized as already performed after it.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+        idempotency_key = uuid.uuid4()
+
+        await self._write_greeter("test-1234", idempotency_key=idempotency_key)
+
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+        idempotent_mutation = (
+            await self.state_manager.check_for_idempotent_mutation(
+                self.create_test_context(
+                    WriterContext,
+                    MyGreeterServicer,
+                    "test-1234",
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+        assert idempotent_mutation is not None
+        response = StringValue()
+        response.ParseFromString(idempotent_mutation.response)
+        self.assertEqual(response.value, 'stored')
+
+    async def test_evict_actor_refuses_while_writer_holds_lock(self) -> None:
+        """Test that an actor is not evicted while a writer is running
+        on it, and is evicted once the writer is done.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        async with self.state_manager.writer(
+            self.create_test_context(
+                WriterContext, MyGreeterServicer, "test-1234"
+            ),
+            MyGreeterServicer.__state_type__,
+            self.create_task_dispatcher_mock(),
+            authorize=None,
+        ) as (state, writer):
+            self.assertFalse(
+                self.state_manager.evict_actor(state_type, state_ref)
+            )
+            await writer.complete(
+                Effects(state=greeter_rbt.Greeter.State(name='Jonathan'))
+            )
+            self.assertFalse(
+                self.state_manager.evict_actor(state_type, state_ref)
+            )
+
+        self.assertIsNotNone(
+            self.state_manager._actors[(state_type, state_ref)].state
+        )
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+    async def test_evict_actor_refuses_while_call_is_in_flight(self) -> None:
+        """Test that an actor is not evicted between a call starting on
+        it and that call taking the actor's lock.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234")
+
+        async with self.state_manager.transactionally(
+            self.create_test_context(
+                WriterContext, MyGreeterServicer, "test-1234"
+            ),
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            self.assertIsNone(transaction)
+            self.assertFalse(
+                self.state_manager._actors[(state_type,
+                                            state_ref)].lock.is_locked()
+            )
+            self.assertFalse(
+                self.state_manager.evict_actor(state_type, state_ref)
+            )
+
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+    async def test_evict_actor_refuses_while_calls_overlap(self) -> None:
+        """Test that an actor with two calls in flight is not evicted
+        until both of them are done.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        def transactionally():
+            return self.state_manager.transactionally(
+                self.create_test_context(
+                    ReaderContext, MyGreeterServicer, "test-1234"
+                ),
+                self.create_task_dispatcher_mock(),
+                aborted_type=None,
+            )
+
+        async with transactionally():
+            async with transactionally():
+                self.assertFalse(
+                    self.state_manager.evict_actor(state_type, state_ref)
+                )
+            self.assertFalse(
+                self.state_manager.evict_actor(state_type, state_ref)
+            )
+
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
+
+    async def test_evict_actor_refuses_while_in_transaction(self) -> None:
+        """Test that an actor that a transaction has joined is not
+        evicted.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        # Server recovered at time 1000, transaction created at 2000.
+        self.state_manager._recovery_timestamp_ms = 1000
+
+        async with self.state_manager.transactionally(
+            self.create_transaction_context(
+                "test-1234",
+                database_timestamp_ms=2000,
+            ),
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            assert transaction is not None
+            self.assertFalse(
+                self.state_manager.evict_actor(state_type, state_ref)
+            )
+
+        # The transaction has neither committed nor aborted yet, so it
+        # still holds the actor.
+        self.assertFalse(self.state_manager.evict_actor(state_type, state_ref))
+
+    async def test_evict_actor_refuses_while_streaming_reader_subscribed(
+        self
+    ) -> None:
+        """Test that an actor with a streaming reader is not evicted,
+        and that the reader keeps seeing updates.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234")
+
+        async with self.state_manager.streaming_reader_idempotency_key(
+            self.create_test_context(
+                ReaderContext, MyGreeterServicer, "test-1234"
+            ),
+            MyGreeterServicer.__state_type__,
+            authorize=None,
+        ) as states:
+            state, _ = await anext(states)
+            self.assertEqual(state.name, 'Jonathan')
+
+            self.assertFalse(
+                self.state_manager.evict_actor(state_type, state_ref)
+            )
+
+            async with self.state_manager.writer(
+                self.create_test_context(
+                    WriterContext, MyGreeterServicer, "test-1234"
+                ),
+                MyGreeterServicer.__state_type__,
+                self.create_task_dispatcher_mock(),
+                authorize=None,
+            ) as (state, writer):
+                await writer.complete(
+                    Effects(state=greeter_rbt.Greeter.State(name='Emily'))
+                )
+
+            state, _ = await anext(states)
+            self.assertEqual(state.name, 'Emily')
+
+        self.assertTrue(self.state_manager.evict_actor(state_type, state_ref))
 
 
 class PresumedDeadlockedNestedTransactionTest(unittest.TestCase):

@@ -2790,6 +2790,21 @@ class ActorData:
         # Number of calls currently in flight on the actor.
         self.calls_in_flight = 0
 
+    def is_idle(self) -> bool:
+        """Returns whether nothing is using the actor: no call is in
+        flight on it, no transaction has joined it, no streaming
+        reader is subscribed to it, nothing is loading it, and nobody
+        holds or waits for its locks.
+        """
+        return (
+            self.calls_in_flight == 0 and
+            len(self.participant_transactions) == 0 and
+            len(self.streaming_readers) == 0 and self.load is None and
+            self.state_preload is None and
+            self.idempotent_mutations_load is None and self.lock.is_idle() and
+            not self.transaction_writer_lock.locked()
+        )
+
 
 class SidecarStateManager(
     StateManager,
@@ -2918,6 +2933,31 @@ class SidecarStateManager(
             yield
         finally:
             actor.calls_in_flight -= 1
+
+    def evict_actor(
+        self,
+        state_type: StateTypeName,
+        state_ref: StateRef,
+    ) -> bool:
+        """Drops everything held in memory for the actor. Returns
+        `True` if nothing is held for the actor anymore and `False` if
+        it was left alone because something is using it.
+
+        Nothing is lost by evicting: everything held for an idle actor
+        is already stored in the database, and the next call on the
+        actor loads it again.
+
+        Never yields to the event loop, so no call can start using the
+        actor between the idle check and the drop.
+        """
+        key = (state_type, state_ref)
+        actor = self._actors.get(key)
+        if actor is None:
+            return True
+        if not actor.is_idle():
+            return False
+        del self._actors[key]
+        return True
 
     def _abort_if_presumed_deadlock(
         self,
