@@ -13,6 +13,25 @@ message TaskId {
   bytes task_uuid = 3;
 }
 
+// How the IDs of the `Memoize` states that hold the memoized results of
+// a task are constructed. A task records its format because it stores
+// its memoized results under IDs in that format, and must construct the
+// same IDs again to find those results when it is retried.
+//
+// TODO: remove `MEMOIZE_STATE_ID_FORMAT_V1`, and everything that only
+// exists to tell the formats apart, once no task that uses it can still
+// be running and no `Memoize` state with an ID in that format is left.
+enum MemoizeStateIdFormat {
+  // `{uuid}`, where `uuid` is a UUIDv5 derived from the task's UUID and
+  // the alias of the memoized block.
+  MEMOIZE_STATE_ID_FORMAT_V1 = 0;
+  // `{task_uuid}/{scope}/{uuid}`, where `uuid` is as above and `scope`
+  // says for how long the task may still read the result: `workflow`
+  // for the rest of the workflow, or `iteration-{N}` for the rest of
+  // iteration `N` of its control loop.
+  MEMOIZE_STATE_ID_FORMAT_V2 = 1;
+}
+
 message TaskInfo {
   enum Status {
     UNKNOWN = 0;
