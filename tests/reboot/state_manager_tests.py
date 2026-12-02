@@ -457,6 +457,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             state_ref=state_ref,
             method_name='MyCoolMethod',
             request=Empty(),
+            memoize_state_id_format=tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         # Run a writer to store a state update and create a task.
@@ -1800,6 +1801,7 @@ class EffectsRequiresExclusiveTest(unittest.TestCase):
             state_ref=StateRef.from_id(state_type, "test-1234"),
             method_name="MyCoolMethod",
             request=Empty(),
+            memoize_state_id_format=tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
         self.assertTrue(
             Effects(

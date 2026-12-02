@@ -29,6 +29,7 @@ class TaskEffect:
         task_uuid: Optional[bytes] = None,
         schedule: Optional[DateTimeWithTimeZone] = None,
         iteration: int = 0,
+        memoize_state_id_format: tasks_pb2.MemoizeStateIdFormat.ValueType,
     ):
         self.state_id = state_ref.id
         self.method_name = method_name
@@ -40,6 +41,18 @@ class TaskEffect:
         )
         self.schedule = schedule
         self.iteration = iteration
+        # How the IDs of this task's `Memoize` states are constructed.
+        # A task keeps the format it was created with for as long as
+        # it runs, because its memoized results are stored under IDs
+        # in that format: constructing them in another format would
+        # make the task run blocks again that it has already
+        # completed. It is a required argument so that every place
+        # that constructs a `TaskEffect` says which format it means.
+        #
+        # TODO: remove once no task that uses
+        # `MEMOIZE_STATE_ID_FORMAT_V1` can still be running, at which
+        # point every task uses `MEMOIZE_STATE_ID_FORMAT_V2`.
+        self.memoize_state_id_format = memoize_state_id_format
 
     @classmethod
     def from_sidecar_task(
@@ -57,6 +70,7 @@ class TaskEffect:
                 task.timestamp
             ) if task.HasField('timestamp') else None,
             iteration=task.iteration,
+            memoize_state_id_format=task.memoize_state_id_format,
         )
 
     def to_sidecar_task(self) -> database_pb2.Task:
@@ -73,4 +87,5 @@ class TaskEffect:
             request=self.request.SerializeToString(),
             timestamp=timestamp,
             iteration=self.iteration,
+            memoize_state_id_format=self.memoize_state_id_format,
         )

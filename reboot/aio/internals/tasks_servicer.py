@@ -118,6 +118,7 @@ class TasksServicer(
                 sidecar_task.timestamp,
                 sidecar_task.status,
                 sidecar_task.method,
+                sidecar_task.memoize_state_id_format,
                 sidecar_task.iteration,
             )
 

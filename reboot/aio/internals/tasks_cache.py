@@ -95,6 +95,7 @@ class TasksCache:
         method: str,
         iteration: int,
         schedule: Optional[DateTimeWithTimeZone],
+        memoize_state_id_format: tasks_pb2.MemoizeStateIdFormat.ValueType,
     ) -> asyncio.Future[bytes]:
         """Adds a cache entry for the pending task so that any subsequent
         requests to wait on the task do not raise due to the task not
@@ -119,6 +120,7 @@ class TasksCache:
             method=method,
             iterations=iteration,
             num_runs_failed_recently=0,
+            memoize_state_id_format=memoize_state_id_format,
         )
 
         if schedule is not None:
@@ -236,6 +238,7 @@ class TasksCache:
         timestamp: Timestamp,
         status: database_pb2.Task.Status.ValueType,
         method: str,
+        memoize_state_id_format: tasks_pb2.MemoizeStateIdFormat.ValueType,
         iteration: int = 0,
     ) -> None:
         """Cache the specified response for the task."""
@@ -274,6 +277,7 @@ class TasksCache:
                     method=method,
                     iterations=iteration,
                     num_runs_failed_recently=0,
+                    memoize_state_id_format=memoize_state_id_format,
                 ),
             )
 

@@ -1,5 +1,7 @@
 import log.log
 import pickle
+import uuid
+from rbt.v1alpha1 import tasks_pb2
 from reboot.aio.auth.authorizers import allow_if, is_app_internal
 from reboot.aio.contexts import (
     EffectValidation,
@@ -8,7 +10,8 @@ from reboot.aio.contexts import (
     WriterContext,
     _log_message_for_effect_validation,
 )
-from reboot.aio.idempotency import make_derived_idempotency_key
+from reboot.aio.idempotency import Idempotency, make_derived_idempotency_key
+from reboot.aio.tasks import TaskEffect
 from reboot.aio.types import assert_type
 from reboot.aio.workflows import (
     ALWAYS,
@@ -46,6 +49,36 @@ logger = log.log.get_logger(__name__)
 _has_ever_explained_effect_validation: dict[str, DateTimeWithTimeZone] = {}
 
 T = TypeVar('T')
+
+
+def memoize_state_id(task: TaskEffect, idempotency: Idempotency) -> str:
+    """Returns the ID of the `Memoize` state that holds the result of
+    the block that `task` memoizes with `idempotency`, constructed in
+    the task's `memoize_state_id_format`.
+    """
+    assert idempotency.alias is not None
+
+    task_uuid = uuid.UUID(bytes=task.task_id.task_uuid)
+
+    derived_uuid = make_derived_idempotency_key(task_uuid, idempotency.alias)
+
+    # A task created before tasks recorded their format has stored
+    # its results under IDs in `MEMOIZE_STATE_ID_FORMAT_V1`, and has to
+    # keep constructing those IDs to find them.
+    #
+    # TODO: remove once no task that uses `MEMOIZE_STATE_ID_FORMAT_V1`
+    # can still be running.
+    if task.memoize_state_id_format == tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V1:
+        return str(derived_uuid)
+
+    assert task.memoize_state_id_format == tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2
+
+    scope = (
+        "workflow" if idempotency.iteration is None else
+        f"iteration-{idempotency.iteration}"
+    )
+
+    return f"{task_uuid}/{scope}/{derived_uuid}"
 
 
 async def memoize(
@@ -115,9 +148,7 @@ async def memoize(
     # time.
     #
     # TODO(benh): colocate with `context.state_ref` for performance.
-    memoize = Memoize.ref(
-        str(make_derived_idempotency_key(context.task_id, idempotency.alias)),
-    )
+    memoize = Memoize.ref(memoize_state_id(context.task, idempotency))
 
     await memoize.idempotently(
         f'{idempotency.alias} initial reset',

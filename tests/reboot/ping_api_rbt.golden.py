@@ -12579,6 +12579,9 @@ class PingServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -12602,6 +12605,9 @@ class PingServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -12623,6 +12629,9 @@ class PingServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -12644,6 +12653,9 @@ class PingServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -13114,6 +13126,9 @@ class PongServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -13135,6 +13150,9 @@ class PongServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -13883,6 +13901,9 @@ class UserServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -13904,6 +13925,9 @@ class UserServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -13925,6 +13949,9 @@ class UserServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -13946,6 +13973,9 @@ class UserServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -13969,6 +13999,9 @@ class UserServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -14695,6 +14728,9 @@ class CounterServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -14716,6 +14752,9 @@ class CounterServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -14737,6 +14776,9 @@ class CounterServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
@@ -14758,6 +14800,9 @@ class CounterServicerTasks:
             schedule=(IMPORT_reboot_time_DateTimeWithTimeZone.now() + schedule) if isinstance(
                 schedule, IMPORT_datetime_timedelta
             ) else schedule,
+            # A new task constructs the IDs of its `Memoize` states in
+            # the newest format.
+            memoize_state_id_format=IMPORT_rbt_v1alpha1.tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
         )
 
         self._context._tasks.append(task)
