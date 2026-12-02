@@ -21,7 +21,6 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from google.protobuf import any_pb2
 from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 from grpc.aio import AioRpcError
@@ -4770,32 +4769,28 @@ class SidecarStateManager(
             # Store response and mark this Task as completed in
             # persistent storage. Even though we're writing here, we're
             # not writing the actor's state.
-            task_response: Optional[any_pb2.Any] = None
-            task_error: Optional[any_pb2.Any] = None
+            task = task_effect.to_sidecar_task()
+
+            task.status = database_pb2.Task.Status.COMPLETED
+
+            # Only a pending task is stored with its schedule and
+            # iteration.
+            task.ClearField('timestamp')
+            task.ClearField('iteration')
+
             if status is not None:
                 assert response is None
 
-                task_error = any_pb2.Any()
-                task_error.Pack(status)
+                task.error.Pack(status)
             else:
                 assert response is not None
 
-                task_response = any_pb2.Any()
-                task_response.Pack(response)
-
-            assert task_response is not None or task_error is not None
+                task.response.Pack(response)
 
             await self._store(
                 state_type=state_type,
                 state_ref=state_ref,
-                task=database_pb2.Task(
-                    task_id=task_effect.task_id,
-                    method=task_effect.method_name,
-                    status=database_pb2.Task.Status.COMPLETED,
-                    request=task_effect.request.SerializeToString(),
-                    response=task_response,
-                    error=task_error,
-                ),
+                task=task,
             )
 
             if state_ref in self._idempotent_mutations[state_type]:
