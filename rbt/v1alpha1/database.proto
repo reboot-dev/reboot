@@ -101,6 +101,11 @@ message Task {
 
   // For control loops, the number of iterations the task has completed.
   uint64 iteration = 7;
+
+  // How the IDs of the task's `Memoize` states are constructed. Fixed
+  // when the task is created, so that a task keeps finding the results
+  // it has already memoized.
+  MemoizeStateIdFormat memoize_state_id_format = 10;
 }
 
 ////////////////////////////////////////////////////////////////////////
