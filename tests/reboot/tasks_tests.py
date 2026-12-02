@@ -1,4 +1,5 @@
 import asyncio
+import collections
 import unittest
 import uuid
 from datetime import datetime, timedelta
@@ -13,14 +14,18 @@ from reboot.aio.contexts import (
     WorkflowContext,
     WriterContext,
 )
+from reboot.aio.idempotency import Idempotency
 from reboot.aio.internals.tasks_cache import (
     TASKS_RESPONSES_CACHE_TARGET_CAPACITY,
 )
 from reboot.aio.internals.tasks_dispatcher import TasksDispatcher
+from reboot.aio.memoize import memoize_state_id
 from reboot.aio.state_managers import SidecarStateManager
+from reboot.aio.tasks import TaskEffect
 from reboot.aio.tests import Reboot
-from reboot.aio.types import StateRef
-from reboot.aio.workflows import until_changes
+from reboot.aio.types import StateRef, StateTypeName
+from reboot.aio.workflows import at_least_once, until_changes
+from reboot.memoize.v1.memoize_rbt import Memoize
 from tests.reboot import echo_rbt
 from tests.reboot.bank import SINGLETON_BANK_ID, AccountServicer, BankServicer
 from tests.reboot.bank_rbt import Bank
@@ -631,6 +636,141 @@ class TasksTestCase(unittest.IsolatedAsyncioTestCase):
         task = await echo.spawn().AtMostOnceWorkflow(context)
 
         await task
+
+    async def test_memoize_state_id_format_kept_after_recovery(self) -> None:
+        """Test that a task which stores its memoized results under
+        `Memoize` state IDs in `MEMOIZE_STATE_ID_FORMAT_V1` keeps that
+        format when it is recovered, and so finds those results again,
+        while a newly scheduled task uses `MEMOIZE_STATE_ID_FORMAT_V2`.
+        """
+        # How often each workflow, by its state ID, ran its memoized
+        # block.
+        step_calls: collections.Counter[str] = collections.Counter()
+
+        step_memoized = {"old": asyncio.Event(), "new": asyncio.Event()}
+
+        restarted = asyncio.Event()
+
+        class WorkflowServicer(GeneralServicer):
+
+            def authorizer(self):
+                return allow()
+
+            async def constructor_writer(
+                self,
+                context: WriterContext,
+                state: General.State,
+                request: GeneralRequest,
+            ) -> GeneralResponse:
+                return GeneralResponse()
+
+            @classmethod
+            async def workflow(
+                cls,
+                context: WorkflowContext,
+                request: GeneralRequest,
+            ) -> GeneralResponse:
+
+                async def step() -> str:
+                    step_calls[context.state_id] += 1
+                    return "result"
+
+                result = await at_least_once("Step", context, step)
+
+                step_memoized[context.state_id].set()
+
+                # Hold the task here so that it is still pending when
+                # the application restarts.
+                await restarted.wait()
+
+                return GeneralResponse(content={"result": result})
+
+        def expected_memoize_state_id(
+            task_id: tasks_pb2.TaskId,
+            memoize_state_id_format: tasks_pb2.MemoizeStateIdFormat.ValueType,
+        ) -> str:
+            """Returns the ID of the `Memoize` state that a task with
+            `task_id` and `memoize_state_id_format` uses for "Step".
+            """
+            return memoize_state_id(
+                TaskEffect(
+                    state_type=StateTypeName(task_id.state_type),
+                    state_ref=StateRef(task_id.state_ref),
+                    method_name="Workflow",
+                    request=GeneralRequest(),
+                    task_uuid=task_id.task_uuid,
+                    memoize_state_id_format=memoize_state_id_format,
+                ),
+                Idempotency(alias="Step"),
+            )
+
+        # Record the ID of every `Memoize` state that gets used.
+        memoize_state_ids: set[str] = set()
+
+        memoize_ref = Memoize.ref
+
+        def record_memoize_ref(state_id: str):
+            memoize_state_ids.add(state_id)
+            return memoize_ref(state_id)
+
+        with mock.patch.object(Memoize, "ref", record_memoize_ref):
+            revision = await self.rbt.up(
+                Application(servicers=[WorkflowServicer]),
+                # Effect validation runs a memoized block a second
+                # time, which would hide a block that ran again
+                # because its result was not found.
+                effect_validation=EffectValidation.DISABLED,
+            )
+
+            context = self.rbt.create_external_context(name=self.id())
+
+            old, _ = await General.ConstructorWriter(context, "old")
+            new, _ = await General.ConstructorWriter(context, "new")
+
+            # Schedule the "old" task the way a Reboot version from
+            # before tasks recorded their format did: such a task is
+            # stored with no format, which reads back as
+            # `MEMOIZE_STATE_ID_FORMAT_V1`.
+            with mock.patch.object(
+                tasks_pb2,
+                "MEMOIZE_STATE_ID_FORMAT_V2",
+                tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V1,
+            ):
+                old_task = await old.spawn().Workflow(context)
+
+            new_task = await new.spawn().Workflow(context)
+
+            expected_memoize_state_ids = {
+                expected_memoize_state_id(
+                    old_task.task_id,
+                    tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V1,
+                ),
+                expected_memoize_state_id(
+                    new_task.task_id,
+                    tasks_pb2.MEMOIZE_STATE_ID_FORMAT_V2,
+                ),
+            }
+
+            # Before the restart: each task memoizes its block under
+            # an ID in its own format.
+            await step_memoized["old"].wait()
+            await step_memoized["new"].wait()
+
+            self.assertEqual(memoize_state_ids, expected_memoize_state_ids)
+
+            await self.rbt.down()
+            memoize_state_ids.clear()
+            await self.rbt.up(revision=revision)
+            restarted.set()
+
+            # After the restart: each task runs again, uses the same
+            # IDs as before, and so finds its memoized result.
+            await old_task
+            await new_task
+
+            self.assertEqual(memoize_state_ids, expected_memoize_state_ids)
+
+        self.assertEqual(step_calls, {"old": 1, "new": 1})
 
     async def test_workflow_calling_workflow(self) -> None:
         await self.rbt.up(Application(servicers=[MyEchoServicer]))

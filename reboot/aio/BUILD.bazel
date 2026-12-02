@@ -268,9 +268,12 @@ py_library(
     visibility = ["//visibility:public"],
     deps = [
         ":contexts_py",
+        ":idempotency_py",
+        ":tasks_py",
         ":workflows_py",
         "//reboot:settings_py",
         "//reboot/memoize/v1:memoize_py_reboot",
+        "@com_github_reboot_dev_reboot//rbt/v1alpha1:tasks_py_proto",
     ],
 )
 
