@@ -170,6 +170,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                     status=tasks_pb2.TaskInfo.Status.STARTED,
                     iterations=0,
                     num_runs_failed_recently=0,
+                    memoize_state_id_format=tasks_pb2.
+                    MEMOIZE_STATE_ID_FORMAT_V2,
                     method='Hanging',
                 )
             )
@@ -236,6 +238,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                     status=tasks_pb2.TaskInfo.Status.STARTED,
                     iterations=0,
                     num_runs_failed_recently=0,
+                    memoize_state_id_format=tasks_pb2.
+                    MEMOIZE_STATE_ID_FORMAT_V2,
                     method='Hanging',
                 )
             ],
@@ -279,6 +283,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                     status=tasks_pb2.TaskInfo.Status.CANCELLED,
                     iterations=0,
                     num_runs_failed_recently=0,
+                    memoize_state_id_format=tasks_pb2.
+                    MEMOIZE_STATE_ID_FORMAT_V2,
                     method='Hanging',
                 )
             ],
@@ -364,6 +370,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                         status=tasks_pb2.TaskInfo.Status.SCHEDULED_RETRY,
                         iterations=0,
                         num_runs_failed_recently=1,
+                        memoize_state_id_format=tasks_pb2.
+                        MEMOIZE_STATE_ID_FORMAT_V2,
                         method='RaiseValueError',
                     )
                 ],
@@ -391,6 +399,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                         status=tasks_pb2.TaskInfo.Status.CANCELLED,
                         iterations=0,
                         num_runs_failed_recently=1,
+                        memoize_state_id_format=tasks_pb2.
+                        MEMOIZE_STATE_ID_FORMAT_V2,
                         method='RaiseValueError',
                     )
                 ],
@@ -411,6 +421,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                         status=tasks_pb2.TaskInfo.Status.CANCELLED,
                         iterations=0,
                         num_runs_failed_recently=1,
+                        memoize_state_id_format=tasks_pb2.
+                        MEMOIZE_STATE_ID_FORMAT_V2,
                         method='RaiseValueError',
                     ),
                     tasks_pb2.TaskInfo(
@@ -418,6 +430,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                         status=tasks_pb2.TaskInfo.Status.ABORTED,
                         iterations=0,
                         num_runs_failed_recently=0,
+                        memoize_state_id_format=tasks_pb2.
+                        MEMOIZE_STATE_ID_FORMAT_V2,
                         method='RaiseSpecifiedError',
                     )
                 ],
@@ -647,6 +661,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                     iterations=0,
                     method='Workflow',
                     num_runs_failed_recently=0,
+                    memoize_state_id_format=tasks_pb2.
+                    MEMOIZE_STATE_ID_FORMAT_V2,
                 )
             ],
             stub,
@@ -663,6 +679,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                     iterations=1,
                     method='Workflow',
                     num_runs_failed_recently=0,
+                    memoize_state_id_format=tasks_pb2.
+                    MEMOIZE_STATE_ID_FORMAT_V2,
                 )
             ],
             stub,
@@ -737,6 +755,8 @@ class TasksServicerTestCase(unittest.IsolatedAsyncioTestCase):
                     iterations=NUM_ITERATIONS,
                     method='Workflow',
                     num_runs_failed_recently=0,
+                    memoize_state_id_format=tasks_pb2.
+                    MEMOIZE_STATE_ID_FORMAT_V2,
                 )
             ],
             stub,

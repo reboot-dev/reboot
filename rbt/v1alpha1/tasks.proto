@@ -71,6 +71,8 @@ message TaskInfo {
   // Number of runs that failed in a retry loop recently (since the server
   // most recently came up).
   uint64 num_runs_failed_recently = 7;
+  // How the IDs of the task's `Memoize` states are constructed.
+  MemoizeStateIdFormat memoize_state_id_format = 8;
 }
 
 ////////////////////////////////////////////////////////////////////////

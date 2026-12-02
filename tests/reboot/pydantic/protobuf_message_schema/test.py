@@ -91,6 +91,15 @@ class ProtobufMessageSchemaTestCase(unittest.TestCase):
                     Type(scalar=schema_pb2.INTEGER),
                 ('num_runs_failed_recently', 7):
                     Type(scalar=schema_pb2.INTEGER),
+                ('memoize_state_id_format', 8):
+                    Type(
+                        literals=Literals(
+                            values=[
+                                'MEMOIZE_STATE_ID_FORMAT_V1',
+                                'MEMOIZE_STATE_ID_FORMAT_V2',
+                            ]
+                        )
+                    ),
             },
         )
 
