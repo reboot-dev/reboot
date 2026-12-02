@@ -330,6 +330,7 @@ class TasksDispatcher:
                     task.method_name,
                     task.iteration,
                     task.schedule,
+                    task.memoize_state_id_format,
                 )
 
             asyncio_task = asyncio.create_task(
