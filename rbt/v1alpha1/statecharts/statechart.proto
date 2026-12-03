@@ -41,8 +41,10 @@ message Statechart {
       string method = 1;
     }
 
+    // What the guard checks. Required.
+    string description = 1;
     oneof guard {
-      Inline inline = 1;
+      Inline inline = 2;
     }
   }
 
@@ -100,14 +102,16 @@ message Statechart {
       repeated string enqueues = 2;
     }
 
+    // What the schedule does. Required.
+    string description = 1;
     oneof schedule {
-      Inline inline = 1;
+      Inline inline = 2;
     }
 
     // Whether the statechart cancels the schedule, if it is running,
     // when a transition would exit the state. A schedule that is
     // cancelled enqueues nothing. Required.
-    optional bool cancellable = 2;
+    optional bool cancellable = 3;
   }
 
   // An activity: enqueues its event after the delay, the sum of

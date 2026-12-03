@@ -31,7 +31,10 @@ message Turnstile {
       transitions {
         on {
           event: "tests.reboot.statecharts.Coin"
-          guard { inline { method: "is_enough" } }
+          guard {
+            description: "The coin is at least the fare"
+            inline { method: "is_enough" }
+          }
           to: "UNLOCKED"
           actions {
             call {
@@ -46,6 +49,7 @@ message Turnstile {
       name: "UNLOCKED"
       entry {
         schedule {
+          description: "Turn the arm for the rider"
           inline { method: "rotate" }
           cancellable: false
         }

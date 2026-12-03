@@ -38,7 +38,10 @@ STATECHART = text_format.Parse(
         transitions {
           on {
             event: "tests.reboot.statecharts.Paid"
-            guard { inline { method: "is_enough" } }
+            guard {
+              description: "The coin is at least the fare"
+              inline { method: "is_enough" }
+            }
             actions {
               call {
                 description: "Record"
@@ -548,7 +551,13 @@ STATECHART_WITH_FINAL_STATE = text_format.Parse(
     events: "tests.reboot.statecharts.Paid"
     events: "tests.reboot.statecharts.Refunded"
     initial: "OPEN"
-    entry { schedule { inline { method: "audit" } cancellable: true } }
+    entry {
+      schedule {
+        description: "Audit the shipment"
+        inline { method: "audit" }
+        cancellable: true
+      }
+    }
     entry {
       timer {
         minutes: 5
@@ -592,17 +601,35 @@ STATECHART_WITH_ACTIVITIES = text_format.Parse(
     events: "tests.reboot.statecharts.Paid"
     events: "tests.reboot.statecharts.Refunded"
     initial: "PACKING"
-    entry { schedule { inline { method: "audit" } cancellable: false } }
+    entry {
+      schedule {
+        description: "Audit the shipment"
+        inline { method: "audit" }
+        cancellable: false
+      }
+    }
     states {
       name: "PACKING"
-      entry { schedule { inline { method: "pack" } cancellable: false } }
+      entry {
+        schedule {
+          description: "Pack the shipment"
+          inline { method: "pack" }
+          cancellable: false
+        }
+      }
       entry {
         timer {
           minutes: 5
           enqueue { event: "tests.reboot.statecharts.Refunded" }
         }
       }
-      entry { schedule { inline { method: "label" } cancellable: true } }
+      entry {
+        schedule {
+          description: "Label the shipment"
+          inline { method: "label" }
+          cancellable: true
+        }
+      }
       transitions {
         on { event: "tests.reboot.statecharts.Paid" to: "DONE" }
       }

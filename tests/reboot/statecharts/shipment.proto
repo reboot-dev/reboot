@@ -38,6 +38,7 @@ message Shipment {
       name: "PACKING"
       entry {
         schedule {
+          description: "Pack the shipment"
           inline {
             method: "pack"
             enqueues: "tests.reboot.statecharts.Packed"
@@ -48,6 +49,7 @@ message Shipment {
       }
       entry {
         schedule {
+          description: "Label the shipment"
           inline { method: "label" }
           cancellable: true
         }

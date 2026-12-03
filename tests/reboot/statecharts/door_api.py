@@ -39,7 +39,10 @@ STATECHART = text_format.Parse(
       transitions {
         on {
           event: "tests.reboot.statecharts.door_api.Opened"
-          guard { inline { method: "is_allowed" } }
+          guard {
+            description: "The caller is allowed to open the door"
+            inline { method: "is_allowed" }
+          }
           to: "OPEN"
           actions {
             call {
@@ -58,6 +61,7 @@ STATECHART = text_format.Parse(
       initial: "QUIET"
       entry {
         schedule {
+          description: "Watch for the door to close"
           inline {
             method: "watch"
             enqueues: "tests.reboot.statecharts.door_api.Closed"

@@ -381,7 +381,10 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline { method: "paid_in_full" } }
+                  guard {
+                    description: "The order has been paid in full"
+                    inline { method: "paid_in_full" }
+                  }
                   to: "SHIPPED"
                 }
               }
@@ -390,6 +393,32 @@ class ValidationTest(unittest.TestCase):
             """,
         )
         self.assertEqual(check_statechart(statechart), [])
+
+    def test_the_guard_of_an_on_has_a_description(self) -> None:
+        statechart = make_statechart(
+            """
+            events: "shop.v1.Paid"
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  event: "shop.v1.Paid"
+                  guard { inline { method: "paid_in_full" } }
+                  to: "SHIPPED"
+                }
+              }
+            }
+            states { name: "SHIPPED" }
+            """,
+        )
+        self.assertEqual(
+            check_statechart(statechart),
+            [
+                "the `guard` of an `on` transition of state `PENDING` has no "
+                "`description`"
+            ],
+        )
 
     def test_the_guard_of_an_on_has_a_method(self) -> None:
         statechart = make_statechart(
@@ -401,7 +430,10 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline {} }
+                  guard {
+                    description: "The order has been paid in full"
+                    inline {}
+                  }
                   to: "SHIPPED"
                 }
               }
@@ -417,7 +449,9 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_a_guard_that_is_empty_has_no_method(self) -> None:
+    def test_a_guard_that_is_empty_has_no_description_and_no_method(
+        self,
+    ) -> None:
         statechart = make_statechart(
             """
             events: "shop.v1.Cancelled"
@@ -433,7 +467,9 @@ class ValidationTest(unittest.TestCase):
             check_statechart(statechart),
             [
                 "the `guard` of an `on` transition of the statechart has no "
-                "`method`"
+                "`description`",
+                "the `guard` of an `on` transition of the statechart has no "
+                "`method`",
             ],
         )
 
@@ -456,6 +492,7 @@ class ValidationTest(unittest.TestCase):
               }
               entry {
                 schedule {
+                  description: "Remind the customer to pay"
                   inline { method: "remind" }
                   cancellable: false
                 }
@@ -823,13 +860,39 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
+    def test_a_schedule_has_a_description(self) -> None:
+        statechart = make_statechart(
+            """
+            initial: "SHIPPING"
+            states {
+              name: "SHIPPING"
+              entry {
+                schedule { inline { method: "ship" } cancellable: false }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_statechart(statechart),
+            [
+                "in an `entry` of state `SHIPPING`: the `schedule` has no "
+                "`description`"
+            ],
+        )
+
     def test_a_schedule_has_a_method(self) -> None:
         statechart = make_statechart(
             """
             initial: "SHIPPING"
             states {
               name: "SHIPPING"
-              entry { schedule { inline {} cancellable: false } }
+              entry {
+                schedule {
+                  description: "Ship the order"
+                  inline {}
+                  cancellable: false
+                }
+              }
             }
             """,
         )
@@ -847,7 +910,12 @@ class ValidationTest(unittest.TestCase):
             initial: "SHIPPING"
             states {
               name: "SHIPPING"
-              entry { schedule { inline { method: "ship" } } }
+              entry {
+                schedule {
+                  description: "Ship the order"
+                  inline { method: "ship" }
+                }
+              }
             }
             """,
         )
@@ -863,7 +931,9 @@ class ValidationTest(unittest.TestCase):
         statechart = make_statechart(
             """
             initial: "SHIPPING"
-            entry { schedule { cancellable: false } }
+            entry {
+              schedule { description: "Ship the order" cancellable: false }
+            }
             states { name: "SHIPPING" }
             """,
         )
@@ -1413,6 +1483,7 @@ class ValidationTest(unittest.TestCase):
               name: "SHIPPING"
               entry {
                 schedule {
+                  description: "Ship the order"
                   inline { method: "ship" enqueues: "shop.v1.Shipped" }
                   cancellable: false
                 }
@@ -1716,6 +1787,7 @@ class ValidationTest(unittest.TestCase):
               name: "SHIPPING"
               entry {
                 schedule {
+                  description: "Ship the order"
                   inline { method: "ship" enqueues: "shop.v1.Shipped" }
                   cancellable: false
                 }
@@ -1791,7 +1863,10 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline { method: "pay" } }
+                  guard {
+                    description: "The order has been paid"
+                    inline { method: "pay" }
+                  }
                   actions {
                     call {
                       description: "Record the payment"
@@ -1997,7 +2072,10 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline { method: "pay" } }
+                  guard {
+                    description: "The order has been paid"
+                    inline { method: "pay" }
+                  }
                 }
               }
             }
@@ -2030,6 +2108,7 @@ class ValidationTest(unittest.TestCase):
                 name: "SHIPPING"
                 entry {
                   schedule {
+                    description: "Ship the order"
                     inline { method: "ship" }
                     cancellable: false
                   }
@@ -2057,7 +2136,10 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline { method: "check" } }
+                  guard {
+                    description: "The order is in order"
+                    inline { method: "check" }
+                  }
                 }
               }
               transitions {
@@ -2106,13 +2188,19 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline { method: "is_open" } }
+                  guard {
+                    description: "The shop is open"
+                    inline { method: "is_open" }
+                  }
                 }
               }
               transitions {
                 on {
                   event: "shop.v1.Refunded"
-                  guard { inline { method: "is_open" } }
+                  guard {
+                    description: "The shop is open"
+                    inline { method: "is_open" }
+                  }
                 }
               }
             }
@@ -2322,7 +2410,10 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline { method: "IsPaidInFull" } }
+                  guard {
+                    description: "The order has been paid in full"
+                    inline { method: "IsPaidInFull" }
+                  }
                 }
               }
             }
@@ -2389,6 +2480,7 @@ class ValidationTest(unittest.TestCase):
               name: "SHIPPING"
               entry {
                 schedule {
+                  description: "Ship the order"
                   inline { method: "ship__order" }
                   cancellable: false
                 }
@@ -2438,6 +2530,7 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               entry {
                 schedule {
+                  description: "Remind the customer to pay"
                   inline { method: "remind_after_2_days" }
                   cancellable: false
                 }
@@ -2445,7 +2538,10 @@ class ValidationTest(unittest.TestCase):
               transitions {
                 on {
                   event: "shop.v1.Paid"
-                  guard { inline { method: "is_paid_in_full" } }
+                  guard {
+                    description: "The order has been paid in full"
+                    inline { method: "is_paid_in_full" }
+                  }
                   actions {
                     call {
                       description: "Record the payment"

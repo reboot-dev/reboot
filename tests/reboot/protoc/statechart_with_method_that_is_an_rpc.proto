@@ -18,7 +18,10 @@ message Echo {
       transitions {
         on {
           event: "tests.reboot.protoc.Text"
-          guard { inline { method: "reply" } }
+          guard {
+            description: "The greeter has replied"
+            inline { method: "reply" }
+          }
           to: "LOUD"
         }
       }

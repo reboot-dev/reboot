@@ -116,10 +116,13 @@ def _check_inject(inject: statechart_pb2.Statechart.Inject) -> list[str]:
 def _check_schedule(
     schedule: statechart_pb2.Statechart.Schedule,
 ) -> list[str]:
-    """Returns every problem with `schedule`: it names a method, by a
-    name that a method can have, and it says whether it is
-    `cancellable`."""
+    """Returns every problem with `schedule`: it has a description, it
+    names a method, by a name that a method can have, and it says
+    whether it is `cancellable`."""
     problems: list[str] = []
+
+    if not schedule.description.strip():
+        problems.append("the `schedule` has no `description`")
 
     if not schedule.inline.method:
         problems.append("the `schedule` has no `method`")
@@ -369,6 +372,11 @@ def _check_transitions(
                         f"an `on` transition of {subject} has no `event`",
                     )
                 if transition.on.HasField("guard"):
+                    if not transition.on.guard.description.strip():
+                        problems.append(
+                            "the `guard` of an `on` transition of "
+                            f"{subject} has no `description`",
+                        )
                     guard_method = transition.on.guard.inline.method
                     if not guard_method:
                         problems.append(
