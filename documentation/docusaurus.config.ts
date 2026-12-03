@@ -37,6 +37,20 @@ const config: Config = {
     locales: ["en"],
   },
 
+  // Google Tag Manager and Google Analytics are loaded by this script,
+  // which reboot.dev serves for every Reboot site, once the visitor has
+  // consented where the law requires consent.
+  scripts: [
+    {
+      src: "https://reboot.dev/cookie-consent.js",
+      async: true,
+      "data-gtm": "GTM-PQKF62M9",
+      "data-gtag": "G-T7HDGQM7JJ",
+    },
+  ],
+
+  clientModules: [require.resolve("./src/clientModules/pageViews.ts")],
+
   plugins: [
     tailwindPlugin,
     [
@@ -146,13 +160,6 @@ const config: Config = {
       "@docusaurus/preset-classic",
       /** @type {import('@docusaurus/preset-classic').Options} */
       {
-        gtag: {
-          trackingID: "G-T7HDGQM7JJ",
-          anonymizeIP: true,
-        },
-        googleTagManager: {
-          containerId: "GTM-PQKF62M9",
-        },
         docs: {
           routeBasePath: "/",
           sidebarPath: require.resolve("./sidebars.js"),
@@ -226,6 +233,14 @@ const config: Config = {
               {
                 label: "GitHub",
                 href: "https://github.com/reboot-dev/reboot",
+              },
+              {
+                label: "Privacy",
+                href: "https://reboot.dev/privacy",
+              },
+              {
+                // `cookie-consent.js` reopens the banner on a click.
+                html: '<a class="footer__link-item" href="https://reboot.dev/privacy#cookies" data-cookie-settings>Cookie settings</a>',
               },
             ],
           },
