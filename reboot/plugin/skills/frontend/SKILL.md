@@ -15,9 +15,9 @@ description: The React side of a Reboot application. Covers the client `rbt gene
 > that directory is not the first entry on PATH, put it first in
 > every command, for example `PATH="<plugin>/bin:$PATH" rbt dev run`.
 > Calling `<plugin>/bin/rbt` alone is not enough, because
-> `rbt dev run` looks up `envoy` and `npm` on PATH. Under Codex on
-> Linux, ask to run `rbt` commands outside the sandbox; inside it they
-> hang (openai/codex#24933).
+> `rbt dev run` looks up `envoy` and `npm` on PATH. Under Codex, ask
+> to run `rbt` commands outside the sandbox: inside it `uv` cannot
+> write its cache, and on Linux they hang (openai/codex#24933).
 
 A Reboot app's frontend is React, built with Vite, and talks to the
 backend through a client that `rbt generate --react=` writes into
