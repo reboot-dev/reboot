@@ -19,7 +19,8 @@
 # cases (`git patch-id`). `--check` runs no evals: it fails when the
 # branch changes the plugin or the cases and RESULT.md does not record
 # that change's ID. A rebase keeps the ID, so a result stays current
-# until the branch changes the plugin or the cases again.
+# until the branch changes the plugin or the cases again. A version
+# bump (`make versions`) is not such a change.
 #
 # `BASE_REF` names the branch to compare with, `origin/main` if unset.
 
@@ -40,11 +41,31 @@ BASE="$(git merge-base "${BASE_REF:-origin/main}" HEAD)"
 # `--verbatim`, because whitespace can change what a case or a fixture
 # means, and the default drops it.
 change_id() {
-  git diff -U0 --no-color --no-ext-diff --no-textconv --no-renames \
+  git diff -U0 --no-color --no-ext-diff --no-textconv "${BUMP[@]}" \
     --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ \
     "$BASE" HEAD -- "${CHANGE[@]}" \
     | git patch-id --verbatim | cut -d' ' -f1
 }
+
+reboot_version() {
+  git show "$1:reboot/versions.bzl" \
+    | sed -n 's/^REBOOT_VERSION = "\(.*\)"$/\1/p'
+}
+
+# A version bump rewrites the version that the plugin pins and moves
+# the pending migration fragments into the release's directory. No
+# eval result depends on either, so when the branch changes
+# `REBOOT_VERSION` the ID leaves out every hunk whose lines all carry
+# the old or the new version, and every file that moved unchanged.
+BUMP=(--no-renames)
+OLD_VERSION="$(reboot_version "$BASE")"
+NEW_VERSION="$(reboot_version HEAD)"
+# Both must be set, because an empty pattern matches every line.
+if [ -n "$OLD_VERSION" ] && [ -n "$NEW_VERSION" ] \
+    && [ "$OLD_VERSION" != "$NEW_VERSION" ]; then
+  BUMP=(-M100% --diff-filter=r
+        -I "${OLD_VERSION//./\\.}" -I "${NEW_VERSION//./\\.}")
+fi
 
 ID="$(change_id)"
 if [ -z "$ID" ]; then
