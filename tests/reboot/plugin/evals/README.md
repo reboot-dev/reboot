@@ -4,8 +4,8 @@ These are eval cases for the Reboot plugin, run with
 [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals).
 Each case is a folder here with a `case.yaml`: one request a person
 might make of Claude Code, and graders that check what the agent
-wrote. `make plugin-evals-run` runs the cases against a plugin
-checkout, with the plugin loaded and without it.
+wrote. `make plugin-evals` runs the cases with the plugin loaded and
+without it, and compares the branch's plugin with `main`'s.
 
 ## What these evals test
 
@@ -30,27 +30,6 @@ A grader looks for one of two kinds of mistake:
 So a failure of the second kind means the skills cost the user time.
 It does not mean the user ends up with broken code.
 
-## Running
-
-Run them from the repository root. This needs `claude` (Claude Code)
-signed in, and every command starts unattended agent sessions on your
-account.
-
-```sh
-make plugin-evals-run ARGS="-j 4"                                    # every case, with and without the plugin
-make plugin-evals-run ARGS="--case <name> --runs 1 --ablation none"  # one case, plugin only
-make plugin-evals-run ARGS="--plugin <checkout>/reboot/plugin -j 4"  # these cases against another plugin
-```
-
-The target runs `run.sh`, which takes `--plugin` and passes every other
-flag on to `claude plugin eval`. Results are in `results/<time>/`
-(ignored by git):
-`report.html`, `aggregate-result.json`, and `plugin.txt` with the
-plugin's commit.
-
-Nothing runs the cases on a schedule or in CI. They run when a person
-runs them.
-
 ## Before you open a PR
 
 If your branch changes the plugin or the cases, run the evals and
@@ -61,19 +40,21 @@ changes and run:
 make plugin-evals
 ```
 
+Run it from the repository root. It needs `claude` (Claude Code) signed
+in, and it starts unattended agent sessions on your account.
+
 The target runs `compare.sh`, which runs every case against `main`'s
 plugin and against the branch's, and writes the comparison to
 `RESULT.md`. Commit that file with the branch, for the reviewer to
 read.
 
-It always runs every case, so it refuses flags such as `--case`. The
-raw results, with each judge's reasoning, stay in
-`results/compare-<time>/`.
+It always runs every case. The raw results, with each judge's
+reasoning, stay in `results/compare-<time>/`.
 
 Run it once per branch, not once per push, because a run is slow and
 expensive: about 9 agent sessions and $5 at API prices for each case,
-and 10 to 15 minutes in all. CI runs no evals on a PR for the same
-reason.
+and 10 to 15 minutes in all. For the same reason, CI runs no evals on
+a PR and nothing runs them on a schedule.
 
 Run it signed in to Claude Code with your Claude subscription, so the
 run counts against your plan's usage and spends no API credits. Unset
@@ -145,3 +126,16 @@ case should fail against `main`'s plugin and pass against the change;
   quote what it relied on.
 - The sessions run unattended, so no grader rewards or penalizes
   asking a question.
+
+To try a case while you write it, call `run.sh`. It runs cases and
+does not write `RESULT.md`:
+
+```sh
+tests/reboot/plugin/evals/run.sh --case <name> --runs 1 --ablation none
+```
+
+That is one session, with the plugin loaded. `run.sh` takes
+`--plugin <checkout>/reboot/plugin` to load another checkout's plugin,
+and passes every other flag on to `claude plugin eval`. Results are in
+`results/<time>/` (ignored by git): `report.html`,
+`aggregate-result.json`, and `plugin.txt` with the plugin's commit.
