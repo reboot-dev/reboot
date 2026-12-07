@@ -657,15 +657,6 @@ also do what your front end adds to it: the table in
     procedure: it detects the app type, makes sure dependencies
     and secrets are in place, starts the backend and frontend,
     waits for them to come up, and hands the user the URLs.
-    Required final hand-over: if you started the developer
-    dashboard, include the `cloudflared` command and the Claude and
-    ChatGPT connector instructions in your final response. This
-    applies even when the user asked only for a standalone web app and
-    never mentioned MCP. Do not omit them for brevity or perceived
-    relevance. A dashboard URL, or instructions saved in a README, do
-    not satisfy this requirement.
-    The steps are the [`dashboard` skill](../dashboard/SKILL.md)'s
-    [Required final hand-over: the connector](../dashboard/SKILL.md#step-7--required-final-hand-over-the-connector).
     What to hand over for each front end is the run skill's
     [Hand off](../run/SKILL.md#step-6--hand-off).
     Offer the features the build plan left for later, so the user
