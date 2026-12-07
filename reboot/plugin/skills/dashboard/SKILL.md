@@ -234,6 +234,61 @@ window they do not know they should have. Then get on with the build.
 If the developer says later that they see no dashboard, give them the
 URL; that always works.
 
+## Showing a specific part of the dashboard
+
+Every part of the dashboard has a URL of its own, so the developer can
+be shown the thing being worked on and not only the dashboard. The
+steps of the `app` and `feature` skills that show the developer
+something give the URL to use. This section says how to go to a URL,
+and lists the URLs for when the user asks to see something else.
+
+**With Claude Desktop's Browser pane** (Step 4), call `navigate` on
+the dashboard's tab with the whole URL, origin included. The tab is
+the one Step 6 opened, by its `tabId`, or the tab at the dashboard's
+origin in `tabs_context`; if there is none, open one at the URL the
+way Step 6 opens the dashboard. Only the part after `#` changes, so
+the page does not reload. Say in your message what you showed: the
+pane may be hidden behind something else, and navigating does not
+bring it back.
+
+**Without the pane**, open nothing. Give the URL in your message, so
+one click takes the user to it.
+
+Go to a URL when a step says to, or when the user asks to see
+something, and at no other time. The developer reads the dashboard
+while you work, and a page that moves each time you touch a file is
+taken out from under them.
+
+When the user asks to see something, these are the URLs, after the
+dashboard's origin (`https://dashboard-<app>.localhost`, or
+`http://127.0.0.1:9871`):
+
+| To show                             | URL after the origin                                                        | Example                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| The model, as a whole               | `/#/models`                                                                 |                                                                  |
+| A state type                        | `/#/models?type=<package>.<StateType>`                                      | `/#/models?type=bank.v1.Account`                                 |
+| A method                            | `/#/models/<state type>.<method>?type=<state type>.<method>`                | `/#/models/bank.v1.Account.deposit?type=bank.v1.Account.deposit` |
+| A data type (a `Model` not a state) | `/#/models?type=<package>.<defining file's name>.<Model>`                   | `/#/models?type=bank.v1.bank.CustomerAccount`                    |
+| The features, as a whole            | `/#/features`                                                               |                                                                  |
+| A feature                           | `/#/features/<the .feature file's path from the project root>`              | `/#/features/tests/transfers.feature`                            |
+| A rule of a feature                 | the feature's URL, then `/rules/<n>`, counting from 1                       | `/#/features/tests/transfers.feature/rules/2`                    |
+| A scenario                          | the feature's URL, then `/scenarios/<line>`, the line its `Scenario:` is on | `/#/features/tests/transfers.feature/scenarios/46`               |
+| The changelog                       | `/#/changelog`                                                              |                                                                  |
+
+A URL that names nothing the dashboard has shows the page without the
+thing and says nothing, so take the names from the files: the path
+and the line from the feature file; from the API file, the package,
+which is its directory under the API directory with dots for the
+slashes, and the state type, which is the name `API(...)` gives it
+(`bank.v1` and `Account` for `Account=Type(...)` in
+`api/bank/v1/account.py`). The API directory is `api/` unless the
+`generate <dir>` line in `.rbtrc` names another one (Step 1). A data
+type takes the package and the name of the file that defines its
+`Model`, which is not always the file that uses it: an
+`OutOfStockError` defined in `api/shop/v1/shop.py` is
+`shop.v1.shop.OutOfStockError` wherever a method names it,
+`api/shop/v1/warehouse.py` included.
+
 ## Step 7 — Required final hand-over: the connector
 
 Required final hand-over: if you started the developer dashboard,

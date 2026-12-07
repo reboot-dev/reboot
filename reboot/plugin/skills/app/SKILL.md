@@ -595,7 +595,14 @@ also do what your front end adds to it: the table in
 4. Write the API definition (`api/<pkg>/v1/<name>.py`). Pydantic
    rules live in `python/references/api-pydantic.md`; method
    marker → context-type rules in
-   `python/references/api-methods.md`.
+   `python/references/api-methods.md`. If the dashboard is up, show
+   the developer the model you wrote, at the dashboard's URL followed
+   by `/#/models`: `https://dashboard-<app>.localhost/#/models`, or
+   `http://127.0.0.1:9871/#/models` without portless. With Claude
+   Desktop's Browser pane, call `navigate` on the dashboard's tab
+   with that URL; without the pane, give the URL in your message.
+   How is in the `dashboard` skill's
+   [Showing a specific part of the dashboard](../dashboard/SKILL.md#showing-a-specific-part-of-the-dashboard).
 5. `uv run rbt generate`. Don't read what it wrote: the signature
    your servicer must match is in `python/references/api-methods.md`
    ("The Servicer Signature Each Declaration Obliges").
@@ -638,7 +645,10 @@ also do what your front end adds to it: the table in
     proceed to the next step until every scenario passes (or is
     `@blocked` with a reason) and mypy is green — together they
     are what catches contract bugs before the user sees them. Point
-    the user at the dashboard's Features page to review the features.
+    the user at the dashboard's Features page to review the features,
+    at the dashboard's URL followed by `/#/features`, the way step 4
+    showed the model: `navigate` on the dashboard's tab with Claude
+    Desktop's Browser pane, the URL in your message without it.
 13. Run the app — load the [`run` skill](../run/SKILL.md) and
     follow it. It is the single canonical "start the app"
     procedure: it detects the app type, makes sure dependencies
