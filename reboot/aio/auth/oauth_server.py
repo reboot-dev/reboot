@@ -7,7 +7,6 @@ that any server process can handle any request.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import jwt
@@ -16,6 +15,7 @@ import os
 import rbt.v1alpha1.errors_pb2
 import secrets
 import time
+from abc import ABC, abstractmethod
 from jinja2 import Template
 from mcp.server.auth.provider import AccessToken
 from reboot.aio.auth import (
@@ -24,6 +24,7 @@ from reboot.aio.auth import (
     SESSION_COOKIE_NAME,
     WHOAMI_PATH,
     Auth,
+    pkce,
 )
 from reboot.aio.auth.allowed_origins import (
     OAUTH_PATH_PREFIX,
@@ -78,6 +79,7 @@ _CONSENT_PATH = "/__/oauth/consent"
 _TOKEN_PATH = "/__/oauth/token"
 _REGISTER_PATH = "/__/oauth/register"
 _CALLBACK_PATH = "/__/oauth/callback"
+_REVOKE_PATH = "/__/oauth/revoke"
 
 # Name of the CSRF cookie set when the consent screen is rendered. See
 # below for more details on how this cookie is used.
@@ -86,6 +88,34 @@ _CONSENT_CSRF_COOKIE = "rbt_oauth_consent"
 _CONSENT_PAGE_TEMPLATE_PATH = os.path.join(
     os.path.dirname(__file__),
     "consent_page.html.j2",
+)
+
+# A redirect URI on this server that shows the authorization code on a
+# page instead of delivering it to a client, for a client that cannot
+# receive a redirect: a CLI on a machine other than the browser's. The
+# person copies the code into the client, which exchanges it as usual,
+# PKCE and all.
+CODE_PAGE_PATH = "/__/oauth/code"
+
+_CODE_PAGE_TEMPLATE_PATH = os.path.join(
+    os.path.dirname(__file__),
+    "code_page.html.j2",
+)
+
+# The `error` codes (RFC 6749 §4.1.2.1) the code page explains; any
+# other value in the query is shown as `invalid_request`, so the page
+# never echoes text an attacker put in a link to it.
+_CODE_PAGE_ERRORS = frozenset(
+    [
+        "access_denied",
+        "invalid_request",
+        "invalid_scope",
+        "invalid_target",
+        "server_error",
+        "temporarily_unavailable",
+        "unauthorized_client",
+        "unsupported_response_type",
+    ]
 )
 
 # Cap on the optional RFC 7591 display metadata (`client_name`,
@@ -172,12 +202,15 @@ def _bearer_token(request: Request) -> Optional[str]:
     return token
 
 
-def _compute_code_challenge(code_verifier: str) -> str:
-    """The PKCE S256 code challenge for `code_verifier` (RFC 7636
-    4.2): the URL-safe, unpadded base64 of its SHA-256 digest."""
-    return base64.urlsafe_b64encode(
-        hashlib.sha256(code_verifier.encode()).digest()
-    ).rstrip(b"=").decode()
+def _grant(refresh_token: str, refresh_data: Mapping[str, Any]) -> str:
+    """The id of the grant `refresh_token` belongs to: the sign-in it
+    descends from, through any number of refreshes. A refresh token
+    minted before grants had ids is a grant of its own, identified by
+    the token's digest."""
+    grant = refresh_data.get("grant")
+    if isinstance(grant, str) and grant:
+        return grant
+    return hashlib.sha256(refresh_token.encode()).hexdigest()
 
 
 def _oauth_error(
@@ -195,6 +228,26 @@ def _oauth_error(
         },
         headers=_CORS_HEADERS,
     )
+
+
+class Revocations(ABC):
+    """The record of which grants have been revoked. An `OAuthServer`
+    given one lets a client revoke its sign-in, and refuses a refresh
+    token of a revoked grant.
+
+    The record has to be shared by every server process and has to
+    outlive them, so an implementation keeps it in durable storage.
+    """
+
+    @abstractmethod
+    async def revoke(self, context: ExternalContext, grant: str) -> None:
+        """Record `grant` as revoked. Idempotent. `context` is
+        app-internal."""
+
+    @abstractmethod
+    async def revoked(self, context: ExternalContext, grant: str) -> bool:
+        """Whether `grant` has been revoked. `context` is
+        app-internal."""
 
 
 class OAuthTokenVerifier(TokenVerifier):
@@ -362,6 +415,7 @@ class OAuthServer:
         claims_changed: Optional[ClaimsChanged] = None,
         allowed_origins: Optional[Sequence[str]] = None,
         skip_consent_for_redirect_uris: Optional[Sequence[str]] = None,
+        revocations: Optional[Revocations] = None,
     ):
         """`authenticated`, if given, runs right after each fresh
         access token is minted for a user, receiving an app-internal
@@ -390,6 +444,11 @@ class OAuthServer:
         the redirect URIs whose clients the application already
         trusts; a client registering only such URIs skips the
         consent screen.
+
+        `revocations`, if given, is where revoked grants are recorded.
+        With it the server serves `/__/oauth/revoke` and refuses to
+        refresh a revoked grant; without it a sign-in cannot be
+        revoked and ends only when its refresh token expires.
         """
         self._provider = provider
         self._protected_resources = protected_resources
@@ -403,6 +462,7 @@ class OAuthServer:
         )
         self._authenticated = authenticated
         self._claims_changed = claims_changed
+        self._revocations = revocations
         self._access_token_ttl_seconds = provider.access_token_ttl_seconds
         # Derived from the Reboot-managed cryptographic root keys; raises
         # if `REBOOT_CRYPTO_ROOT_KEYS` is unset/malformed (fail fast at
@@ -412,6 +472,7 @@ class OAuthServer:
         # The consent page template, compiled lazily on first render so
         # only apps that actually serve an OAuth flow pay for it.
         self._consent_page_template: Optional[Template] = None
+        self._code_page_template: Optional[Template] = None
 
     def verify_token(self, request: Request) -> Optional[str]:
         """The access JWT `request` is signed in with, verified: the one
@@ -467,6 +528,7 @@ class OAuthServer:
         # decision here (same-origin form submission, so no CORS
         # preflight is needed).
         http.post(_CONSENT_PATH)(self.consent)
+        http.get(CODE_PAGE_PATH)(self.code_page)
         # The callback persists the provider's tokens (when
         # `store_tokens=True`) via the app-internal-only `Ciphertext` /
         # `OrderedMap` servicers, so it opts in to an app-internal context
@@ -477,6 +539,9 @@ class OAuthServer:
         http.get(_CALLBACK_PATH, app_internal=True)(self.callback)
         http.post(_TOKEN_PATH, app_internal=True)(self.token)
         http.options(_TOKEN_PATH)(self.cors_preflight)
+        if self._revocations is not None:
+            http.post(_REVOKE_PATH, app_internal=True)(self.revoke)
+            http.options(_REVOKE_PATH)(self.cors_preflight)
 
         # Browser-flow endpoints. Envoy's CORS filter
         # (`reboot/routing/envoy_config.py`) echoes an allow-listed
@@ -508,6 +573,7 @@ class OAuthServer:
         base: str,
         context: ExternalContext,
         claims: Optional[Mapping[str, Any]] = None,
+        grant: Optional[str] = None,
     ) -> dict[str, Any]:
         """Mint a fresh access/refresh token pair for `user_id` and
         return the standard OAuth token response body (`access_token`,
@@ -532,6 +598,11 @@ class OAuthServer:
         mint are `app_internal=True`, so the auto-construct Writer that
         `authenticated` runs is trusted app code rather than a call
         made as the (not-yet-existent) user.
+
+        `grant` is the id of the grant the refresh token belongs to,
+        passed when the pair replaces one from an earlier refresh
+        token so that the new refresh token stays in that token's
+        grant; a sign-in leaves it `None` and starts a grant.
         """
         access_token = self._make_jwt(
             {
@@ -547,6 +618,7 @@ class OAuthServer:
                 "type": "refresh",
                 "sub": user_id,
                 "client_id": client_id,
+                "grant": grant or secrets.token_urlsafe(16),
             },
             ttl_seconds=_REFRESH_TOKEN_TTL_SECONDS,
         )
@@ -756,6 +828,75 @@ class OAuthServer:
                 )
         return self._consent_page_template.render(**context)
 
+    def _render_code_page(self, **context: Any) -> str:
+        """Render the code page HTML, compiling the template on first
+        use. `autoescape` is on: the code is a JWT this server minted,
+        but the page is reached by a link anyone can craft."""
+        if self._code_page_template is None:
+            with open(_CODE_PAGE_TEMPLATE_PATH) as template_file:
+                self._code_page_template = Template(
+                    template_file.read(),
+                    autoescape=True,
+                )
+        return self._code_page_template.render(**context)
+
+    async def code_page(self, request: Request) -> Response:
+        """GET /__/oauth/code
+
+        The redirect target for a client that cannot receive a
+        redirect, such as a CLI on a remote machine: shows the
+        authorization code `/authorize` delivered here so the person
+        can paste it into the client, or, after a refused sign-in,
+        which `error` ended it.
+
+        Only a code this server minted for this very redirect URI is
+        shown, so the page cannot be made to display a string of
+        someone else's choosing; anything else is a 400.
+        """
+        headers = {
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+        }
+        code = request.query_params.get("code")
+        if code is None:
+            error = request.query_params.get("error")
+            if error is None:
+                return Response(
+                    "Missing 'code' or 'error'.",
+                    status_code=400,
+                    headers=headers,
+                )
+            return HTMLResponse(
+                self._render_code_page(
+                    application_title=self._application_title,
+                    code=None,
+                    error=(
+                        error
+                        if error in _CODE_PAGE_ERRORS else "invalid_request"
+                    ),
+                ),
+                headers=headers,
+            )
+        code_data = self._verify_jwt(code, "code")
+        own_redirect_uri = f"{origin_from_request(request)}{CODE_PAGE_PATH}"
+        if (
+            code_data is None or
+            code_data.get("redirect_uri") != own_redirect_uri
+        ):
+            return Response(
+                "Not an authorization code for this page.",
+                status_code=400,
+                headers=headers,
+            )
+        return HTMLResponse(
+            self._render_code_page(
+                application_title=self._application_title,
+                code=code,
+                error=None,
+            ),
+            headers=headers,
+        )
+
     def _redirect_to_idp(
         self,
         *,
@@ -903,8 +1044,15 @@ class OAuthServer:
         Returns RFC 8414 OAuth Authorization Server Metadata.
         """
         base = origin_from_request(request)
+        revocation_metadata = (
+            {
+                "revocation_endpoint": f"{base}{_REVOKE_PATH}",
+                "revocation_endpoint_auth_methods_supported": ["none"],
+            } if self._revocations is not None else {}
+        )
         return JSONResponse(
             {
+                **revocation_metadata,
                 "issuer": base,
                 "authorization_endpoint": f"{base}{_AUTHORIZE_PATH}",
                 "token_endpoint": f"{base}{_TOKEN_PATH}",
@@ -1505,7 +1653,7 @@ class OAuthServer:
                 status_code=400,
             )
 
-        expected_challenge = _compute_code_challenge(str(code_verifier))
+        expected_challenge = pkce.code_challenge(str(code_verifier))
         if expected_challenge != code_data.get("code_challenge"):
             return _oauth_error(
                 error="invalid_grant",
@@ -1564,6 +1712,14 @@ class OAuthServer:
                 status_code=400,
             )
 
+        grant = _grant(str(refresh_token_str), refresh_data)
+        if await self._revoked(request, grant):
+            return _oauth_error(
+                error="invalid_grant",
+                description="The refresh token has been revoked.",
+                status_code=400,
+            )
+
         user_id: UserId = UserId(refresh_data["sub"])
         base = origin_from_request(request)
 
@@ -1573,9 +1729,62 @@ class OAuthServer:
                 client_id=str(client_id),
                 base=base,
                 context=external_context(request),
+                grant=grant,
             ),
             headers=_CORS_HEADERS,
         )
+
+    async def _revoked(self, request: Request, grant: str) -> bool:
+        """Whether `grant` has been revoked; never, for a server that
+        keeps no `Revocations`."""
+        if self._revocations is None:
+            return False
+        return await self._revocations.revoked(
+            external_context(request), grant
+        )
+
+    async def revoke(self, request: Request) -> JSONResponse:
+        """POST /__/oauth/revoke
+
+        Revokes the grant a refresh token belongs to (RFC 7009): that
+        refresh token, and every other refresh token descending from
+        the same sign-in, can no longer be exchanged. Access tokens
+        already issued under the grant stay valid until they expire,
+        because verifying one consults no storage.
+
+        As RFC 7009 §2.2 asks, a token that is invalid or expired is
+        answered with success: there is nothing left to revoke, and
+        the client's aim, a token that no longer works, is met.
+        """
+        assert self._revocations is not None
+        form = await request.form()
+        token = form.get("token")
+        if token is None:
+            return _oauth_error(
+                error="invalid_request",
+                description="The 'token' parameter is required.",
+                status_code=400,
+            )
+        refresh_data = self._verify_jwt(str(token), "refresh")
+        if refresh_data is None:
+            if self._verify_jwt(str(token), "access") is not None:
+                return _oauth_error(
+                    error="unsupported_token_type",
+                    description="Only a refresh token can be revoked.",
+                    status_code=400,
+                )
+            return JSONResponse({}, headers=_CORS_HEADERS)
+        if form.get("client_id") != refresh_data.get("client_id"):
+            return _oauth_error(
+                error="invalid_grant",
+                description="The 'client_id' does not match the refresh token.",
+                status_code=400,
+            )
+        await self._revocations.revoke(
+            external_context(request),
+            _grant(str(token), refresh_data),
+        )
+        return JSONResponse({}, headers=_CORS_HEADERS)
 
     # ---- Browser-flow endpoints ----
 
@@ -1642,8 +1851,7 @@ class OAuthServer:
                 status_code=400,
             )
 
-        code_verifier = secrets.token_urlsafe(64)
-        code_challenge = _compute_code_challenge(code_verifier)
+        code_verifier, code_challenge = pkce.pkce_pair()
 
         base = origin_from_request(request)
         finish_uri = f"{base}{_FINISH_PATH}"
@@ -1779,7 +1987,7 @@ class OAuthServer:
         # PKCE: the verifier in the cookie must hash to the
         # challenge baked into the auth code.
         code_verifier = str(pending["code_verifier"])
-        expected_challenge = _compute_code_challenge(code_verifier)
+        expected_challenge = pkce.code_challenge(code_verifier)
         if expected_challenge != code_data.get("code_challenge"):
             return _finish_error(
                 error="invalid_grant",
@@ -1845,6 +2053,15 @@ class OAuthServer:
             self._clear_session_cookies(response)
             return response
 
+        grant = _grant(refresh_token, refresh_data)
+        if await self._revoked(request, grant):
+            response = JSONResponse(
+                status_code=401,
+                content={"error": "refresh_invalid"},
+            )
+            self._clear_session_cookies(response)
+            return response
+
         user_id: UserId = UserId(refresh_data["sub"])
         base = origin_from_request(request)
 
@@ -1853,6 +2070,7 @@ class OAuthServer:
             client_id=str(refresh_data.get("client_id", "")),
             base=base,
             context=external_context(request),
+            grant=grant,
         )
         # Returning the new access_token in the body — alongside
         # rotating the cookies — lets the SPA's `onUnauthenticated`

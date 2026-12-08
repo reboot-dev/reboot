@@ -32,6 +32,16 @@ from reboot.cli.commands.inspect import (
     inspect_subcommands,
     register_inspect,
 )
+from reboot.cli.commands.login import (
+    handle_login_subcommand,
+    login_subcommands,
+    register_login,
+)
+from reboot.cli.commands.logout import (
+    handle_logout_subcommand,
+    logout_subcommands,
+    register_logout,
+)
 from reboot.cli.commands.serve import (
     handle_serve_subcommand,
     register_serve,
@@ -79,8 +89,8 @@ def create_parser(
                 for subcommand in command_group.subcommands()
             ] + dashboard_subcommands() + dev_subcommands() +
             export_and_import_subcommands() + generate_subcommands() +
-            init_subcommands() + inspect_subcommands() + serve_subcommands() +
-            task_subcommands()
+            init_subcommands() + inspect_subcommands() + login_subcommands() +
+            logout_subcommands() + serve_subcommands() + task_subcommands()
         ),
         rc_file=rc_file,
         argv=argv,
@@ -96,6 +106,8 @@ def create_parser(
     register_generate(parser)
     register_init(parser)
     register_inspect(parser)
+    register_login(parser)
+    register_logout(parser)
     register_serve(parser)
     register_task(parser)
 
@@ -163,6 +175,10 @@ async def cli() -> int:
     elif (result := await handle_init_subcommand(args)) is not None:
         return result
     elif (result := await handle_inspect_subcommand(args)) is not None:
+        return result
+    elif (result := await handle_login_subcommand(args)) is not None:
+        return result
+    elif (result := await handle_logout_subcommand(args)) is not None:
         return result
     elif (
         result := await handle_serve_subcommand(

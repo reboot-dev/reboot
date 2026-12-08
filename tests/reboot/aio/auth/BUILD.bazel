@@ -1,5 +1,5 @@
 load("@rbt_pypi//:requirements.bzl", "requirement")
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
 
 py_test(
     name = "allowed_origins_test_py",
@@ -25,6 +25,8 @@ py_test(
         # dealing with cross-repository paths in Bazel during
         # `Pydantic-to-proto` generation.
         "//reboot/aio:tests_py",
+        ":oauth_test_helpers_py",
+        "//reboot/aio/auth:pkce_py",
         "//reboot/aio/auth:oauth_providers_py",
         "//reboot/aio/auth:oauth_server_py",
         "//reboot/ping:ping_py",
@@ -109,5 +111,91 @@ py_test(
         "//reboot/ping:ping_py",
         requirement("httpx"),
         requirement("starlette"),
+    ],
+)
+
+py_test(
+    name = "pkce_test_py",
+    size = "small",
+    timeout = "short",
+    srcs = ["pkce_test.py"],
+    main = "pkce_test.py",
+    deps = [
+        "//reboot/aio/auth:pkce_py",
+    ],
+)
+
+py_library(
+    name = "oauth_test_helpers_py",
+    srcs = ["oauth_test_helpers.py"],
+    visibility = ["//tests:__subpackages__"],
+    deps = [
+        "//reboot/aio/auth:pkce_py",
+        requirement("httpx"),
+        requirement("pyjwt"),
+    ],
+)
+
+py_test(
+    name = "oauth_code_page_test_py",
+    size = "medium",
+    srcs = ["oauth_code_page_test.py"],
+    main = "oauth_code_page_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+        "//reboot/aio/auth:oauth_server_py",
+        requirement("httpx"),
+    ],
+)
+
+py_test(
+    name = "oauth_client_test_py",
+    size = "medium",
+    srcs = ["oauth_client_test.py"],
+    main = "oauth_client_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_client_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+        "//reboot/aio/auth:pkce_py",
+        "//reboot/std/collections/ordered_map/v1:ordered_map_py",
+    ],
+)
+
+py_test(
+    name = "oauth_grant_test_py",
+    size = "medium",
+    srcs = ["oauth_grant_test.py"],
+    main = "oauth_grant_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+    ],
+)
+
+py_test(
+    name = "oauth_revocation_test_py",
+    size = "medium",
+    srcs = ["oauth_revocation_test.py"],
+    main = "oauth_revocation_test.py",
+    deps = [
+        ":oauth_test_helpers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:exceptions_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio/auth:oauth_providers_py",
+        "//reboot/aio/auth:oauth_py",
+        "//reboot/std/collections/ordered_map/v1:ordered_map_py",
+        requirement("httpx"),
     ],
 )

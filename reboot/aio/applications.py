@@ -16,7 +16,8 @@ from pathlib import Path
 from rbt.v1alpha1.application.application_pb2 import ExamplePrompt
 from reboot.aio.auth.allowed_origins import frontend_dev_origin
 from reboot.aio.auth.oauth import OAuth
-from reboot.aio.auth.oauth_server import OAuthServer
+from reboot.aio.auth.oauth_revocations import OrderedMapRevocations
+from reboot.aio.auth.oauth_server import OAuthServer, Revocations
 from reboot.aio.auth.token_verifiers import (
     CompoundTokenVerifier,
     TokenVerifier,
@@ -721,6 +722,10 @@ class Application:
             # the developer to have mounted them.
             if provider.stores_tokens:
                 self._require_oauth_libraries()
+            revocations: Optional[Revocations] = None
+            if self._oauth.revocation:
+                self._require_ordered_map_library()
+                revocations = OrderedMapRevocations()
             oauth_server = OAuthServer(
                 provider=provider,
                 protected_resources=[_MCP_PATH],
@@ -734,6 +739,7 @@ class Application:
                 skip_consent_for_redirect_uris=(
                     self._skip_consent_for_redirect_uris
                 ),
+                revocations=revocations,
             )
             self._oauth_server = oauth_server
             self.http.verify_oauth_token_with(oauth_server.verify_token)
@@ -1070,6 +1076,30 @@ class Application:
                 "`oauth_library` from `reboot.std.oauth.v1.oauth` and "
                 "`ciphertext_library` from "
                 "`reboot.std.ciphertext.v1.ciphertext`)."
+            ),
+        )
+
+    def _require_ordered_map_library(self) -> None:
+        """Fail fast if `OAuth(revocation=True)` is used without the
+        `ordered_map` library mounted: it is where revocations are
+        kept.
+        """
+        # Imported lazily for the same reason as in
+        # `_require_oauth_libraries`.
+        from reboot.std.collections.ordered_map.v1.ordered_map import (
+            ORDERED_MAP_LIBRARY_NAME,
+        )
+        names = {library.name for library in (self._libraries or [])}
+        if ORDERED_MAP_LIBRARY_NAME in names:
+            return
+        raise InputError(
+            reason=(
+                "`OAuth(revocation=True)` needs the `ordered_map` library "
+                "to keep revocations in, but it isn't mounted. Add it to "
+                "your `Application`, e.g. `Application(..., "
+                "libraries=[ordered_map_library()])` (import "
+                "`ordered_map_library` from "
+                "`reboot.std.collections.ordered_map.v1.ordered_map`)."
             ),
         )
 

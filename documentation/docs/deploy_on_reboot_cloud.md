@@ -26,9 +26,30 @@ with the same version pin as `reboot` so that every upgrade keeps
 them together. If you run `rbt` through `npx`, the `@reboot-dev/reboot`
 package installs both for you.
 
+### Sign in
+
+Every `rbt cloud` command authenticates you to Reboot Cloud. On your
+own machine, sign in once:
+
+```bash
+rbt login
+```
+
+This opens your browser to sign in and keeps the sign-in on your
+machine, where `rbt cloud` commands find it. On a machine whose
+browser is somewhere else, use `rbt login --no-browser`. See
+[Sign in to Reboot Cloud](/rbt_cli#sign-in-to-reboot-cloud) for the
+details, and for `rbt logout`.
+
+You need an account and an organization first: sign up at
+[`cloud.reboot.dev`](https://cloud.reboot.dev/) and create (or join)
+an organization.
+
 ### Create an API key
 
-Every `rbt cloud` command authenticates with an API key. To create one:
+On a machine that nobody signs in on, such as a CI runner, use an API
+key instead. An API key takes precedence over a sign-in when both are
+present. To create one:
 
 1. Sign in at [`cloud.reboot.dev`](https://cloud.reboot.dev/) and
    create (or join) an organization.
@@ -44,14 +65,15 @@ Make the key available to `rbt cloud` commands by exporting it as the
 export REBOOT_CLOUD_API_KEY=...  # The key you just copied.
 ```
 
-The examples on this page assume you've done so. Alternatively you can
-pass the key on the command line with `--api-key=...`, but the
+Alternatively you can pass the key on the command line with
+`--api-key=...`, but the
 environment variable is preferred: a value passed on the command line —
 even as `--api-key=$REBOOT_CLOUD_API_KEY` — is visible in the host's
 process listing (e.g. `ps`), whereas the environment variable is not.
 
 :::note
-Your role in your organization determines what your API key can do:
+Your role in your organization determines what you, or your API key,
+can do:
 only organization _owners_ and _editors_ can deploy and terminate
 applications; _viewers_ cannot.
 :::
@@ -133,7 +155,7 @@ so you can correct the issue and try again.
 
 | Flag                 | Required | Description                                                                                                                                                                |
 | :------------------- | :------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--api-key`          | Only if `REBOOT_CLOUD_API_KEY` is not set | The API key to use to connect to the Reboot Cloud. Prefer setting the `REBOOT_CLOUD_API_KEY` environment variable instead of passing this flag.            |
+| `--api-key`          | Only if you have not run `rbt login` and `REBOOT_CLOUD_API_KEY` is not set | The API key to use to connect to the Reboot Cloud. Prefer `rbt login`, or the `REBOOT_CLOUD_API_KEY` environment variable, over passing this flag. |
 | `--application-name` | Yes      | The name of the application. Also used to refer to the application in later `rbt cloud` commands.                                                                          |
 | `--organization`     | Yes      | The organization that owns the application. Must be passed on every `rbt cloud` command for the application.                                                                |
 | `--size`             | No       | The size of the application: one of `xsmall` (default), `small`, `medium`, `large`, or `xlarge`.                                                                            |
@@ -168,8 +190,8 @@ Application 'my-app' is being terminated...
 ```
 
 `rbt cloud down` takes the same `--api-key`, `--application-name`,
-and `--organization` flags as `rbt cloud up` (and reads the same
-`REBOOT_CLOUD_API_KEY` environment variable), plus:
+and `--organization` flags as `rbt cloud up` (and uses the same
+sign-in, or `REBOOT_CLOUD_API_KEY` environment variable), plus:
 
 | Flag        | Required | Description                                                                  |
 | :---------- | :------- | :--------------------------------------------------------------------------- |
@@ -194,8 +216,8 @@ tracked in [this issue](https://github.com/reboot-dev/reboot/issues/71).
 
 All `rbt cloud` commands take the same `--api-key`,
 `--application-name`, and `--organization` flags as `rbt cloud up`,
-and all of them read the API key from the `REBOOT_CLOUD_API_KEY`
-environment variable.
+and all of them use the sign-in that `rbt login` keeps, or the API
+key in the `REBOOT_CLOUD_API_KEY` environment variable.
 
 ## Reboot Enterprise
 

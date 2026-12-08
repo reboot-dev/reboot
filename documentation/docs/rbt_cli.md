@@ -23,6 +23,7 @@ more than the command itself.
 | `rbt task list` / `rbt task cancel` | List and cancel an application's [tasks](/tasks). |
 | `rbt export` / `rbt import` | Export application data to, or import it from, JSON-lines files. |
 | `rbt serve run` | Run your application in production on [your own infrastructure](/deploy_on_your_own). |
+| `rbt login` / `rbt logout` | [Sign in to, or out of, Reboot Cloud](#sign-in-to-reboot-cloud), for the `rbt cloud` commands. |
 | `rbt cloud up` / `rbt cloud down` | Deploy to, or terminate on, [Reboot Cloud](/deploy_on_reboot_cloud). Requires the `reboot-cloud` package. |
 | `rbt cloud logs` | Stream a deployed application's logs. |
 | `rbt cloud secret set` / `list` / `delete` | Manage a deployed application's [secrets](/secrets). |
@@ -35,6 +36,63 @@ a deployed Reboot Cloud application (via `--application-url` and
 `--admin-credential`). During local development there is also a web
 view at
 [http://localhost:9991/__/inspect](http://localhost:9991/__/inspect).
+:::
+
+## Sign in to Reboot Cloud
+
+`rbt login` signs you in to [Reboot Cloud](/deploy_on_reboot_cloud)
+and keeps the sign-in on your machine, where the `rbt cloud` commands
+use it in place of an API key. `rbt logout` ends it.
+
+```bash
+rbt login
+```
+
+This opens your browser at Reboot Cloud's sign-in page. Approve `rbt`
+and sign in, and the browser hands the result back to `rbt` on a local
+port. There is nothing to copy or paste.
+
+### Signing in from a remote machine
+
+On a machine whose browser is somewhere else, such as a workstation
+you reach over SSH, the browser can't hand the result back to `rbt`.
+Use `--no-browser`:
+
+```bash
+rbt login --no-browser
+```
+
+`rbt` prints a URL. Open it in any browser, sign in, and Reboot Cloud
+shows you a code; paste that code at `rbt`'s `Code:` prompt. The code
+only works for the `rbt` that printed the URL, so don't open a sign-in
+URL, or paste a code, that someone else sent you.
+
+### Where the sign-in is kept
+
+The sign-in is kept in `~/.config/reboot/credentials.json` (under
+`$XDG_CONFIG_HOME` if you have set it), in a file only you can read,
+with one entry per Reboot Cloud URL. Treat the file like a password:
+anyone who has a copy of it is signed in as you.
+
+### Signing out
+
+```bash
+rbt logout
+```
+
+`rbt logout` removes the sign-in from your machine and asks Reboot
+Cloud to revoke it, so that a copy of the file stops working too. If
+Reboot Cloud can't revoke it, `rbt logout` still removes it and tells
+you that its tokens may keep working until they expire.
+
+Both commands take `--cloud-url` to name a Reboot Cloud other than the
+default.
+
+:::note
+On a machine that nobody signs in on, such as a CI runner, give
+`rbt cloud` commands an
+[API key](/deploy_on_reboot_cloud#create-an-api-key) instead. An
+API key takes precedence over a sign-in when both are present.
 :::
 
 ## Bring your own certificate with `rbt dev run`

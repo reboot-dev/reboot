@@ -48,7 +48,9 @@ no `allowed_origins` to keep in sync and no cross-site cookie to lose.
 Ask the user for everything below up front (one `AskUserQuestion`
 round, or one message), so no later step stalls:
 
-1. **Reboot Cloud access**: `REBOOT_CLOUD_API_KEY`, and the
+1. **Reboot Cloud access**: a sign-in the user makes by running
+   `rbt login` in their own terminal (don't run it yourself; it needs
+   them at a browser), or `REBOOT_CLOUD_API_KEY`; and the
    organization (needed the first time the app is created) — see
    `python/references/lifecycle-reboot-cloud.md`. The application
    name is in `.rbtrc`, where `rbt cloud up` reads it from:
@@ -151,7 +153,8 @@ changed: `rbt dev run --config=dist` (after `cd frontend && npm run build`) serv
 
 ## Step 4 — Deploy
 
-With `REBOOT_CLOUD_API_KEY` exported:
+With the user signed in (`rbt login`) or `REBOOT_CLOUD_API_KEY`
+exported:
 
 ```sh
 rbt cloud up --organization=<org>

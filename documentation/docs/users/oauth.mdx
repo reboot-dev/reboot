@@ -46,6 +46,7 @@ authenticate callers with
 | `provider` | Required. An `OAuthProviderSelector` that picks which [OAuth provider](/users/providers) identifies users. |
 | `allowed_origins` | The browser origins allowed to make credentialed requests to your backend. Required in production. |
 | `skip_consent_for_redirect_uris` | Redirect URIs whose clients you already trust, so their users sign in without a consent screen. |
+| `revocation` | Whether a client can revoke its sign-in. Off by default. |
 
 ### `provider`
 
@@ -146,6 +147,36 @@ A custom scheme like `myapp://` can be claimed by another app on the
 same device. An `https://` App Link or Universal Link, which the
 operating system verifies against your domain, cannot.
 :::
+
+### `revocation`
+
+A client that signed in through Reboot's OAuth server holds a refresh
+token, which it exchanges for a new access token whenever the current
+one expires. By default nothing ends a sign-in early: every refresh
+token stays valid for 30 days, so a client that signs out can discard
+its tokens, but a copy of them keeps working.
+
+Set `revocation=True` to let a client end its sign-in. The OAuth
+server then serves the [RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)
+revocation endpoint at `/__/oauth/revoke` and names it in its
+metadata. Revoking a refresh token revokes the sign-in it came from,
+including refresh tokens the client replaced earlier.
+
+Revocations are kept in an `OrderedMap`, so mount its library:
+
+```python
+from reboot.std.collections.ordered_map.v1.ordered_map import (
+    ordered_map_library,
+)
+
+Application(
+    oauth=OAuth(provider=..., revocation=True),
+    libraries=[ordered_map_library()],
+)
+```
+
+An access token issued before the revocation still works until it
+expires, because verifying an access token reads no state.
 
 ## Going to production
 
