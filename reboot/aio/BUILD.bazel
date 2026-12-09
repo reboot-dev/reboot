@@ -463,20 +463,30 @@ py_library(
 )
 
 py_library(
+    name = "bloom_filter_py",
+    srcs = ["bloom_filter.py"],
+    srcs_version = "PY3",
+    visibility = ["//visibility:public"],
+    deps = [
+        requirement("bitarray"),
+    ],
+)
+
+py_library(
     name = "state_managers_py",
     srcs = ["state_managers.py"],
     srcs_version = "PY3",
     visibility = ["//visibility:public"],
     deps = [
+        ":bloom_filter_py",
         ":concurrently_py",
         ":contexts_py",
+        ":exceptions_py",
         ":lock_py",
         ":once_py",
         ":placement_py",
         ":servicers_py",
         ":tasks_py",
-        requirement("bitarray"),
-        ":exceptions_py",
         "//reboot:settings_py",
         "//reboot:time_py",
         "//reboot:uuidv7_py",

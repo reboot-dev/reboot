@@ -16,6 +16,7 @@ from rbt.v1alpha1.errors_pb2 import (
     Unavailable,
 )
 from reboot.aio.aborted import SystemAborted
+from reboot.aio.bloom_filter import ScalableBloomFilter
 from reboot.aio.contexts import (
     ContextT,
     EffectValidation,
@@ -34,7 +35,6 @@ from reboot.aio.resolvers import NoResolver
 from reboot.aio.servicers import RebootServiceable, Servicer
 from reboot.aio.state_managers import (
     Effects,
-    ScalableBloomFilter,
     SidecarStateManager,
     StateManager,
     presumed_deadlocked_nested_transaction,
