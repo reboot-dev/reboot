@@ -28,12 +28,12 @@ from reboot.aio.headers import Headers
 from reboot.aio.internals.channel_manager import _ChannelManager
 from reboot.aio.internals.contextvars import Servicing, _servicing
 from reboot.aio.internals.tasks_dispatcher import TasksDispatcher
+from reboot.aio.lock import Lock
 from reboot.aio.placement import StaticPlacementClient
 from reboot.aio.resolvers import NoResolver
 from reboot.aio.servicers import RebootServiceable, Servicer
 from reboot.aio.state_managers import (
     Effects,
-    Lock,
     ScalableBloomFilter,
     SidecarStateManager,
     StateManager,

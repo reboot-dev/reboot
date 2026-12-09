@@ -452,6 +452,17 @@ py_library(
 )
 
 py_library(
+    name = "lock_py",
+    srcs = ["lock.py"],
+    srcs_version = "PY3",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":aborted_py",
+        "@com_github_reboot_dev_reboot//rbt/v1alpha1:errors_py_proto",
+    ],
+)
+
+py_library(
     name = "state_managers_py",
     srcs = ["state_managers.py"],
     srcs_version = "PY3",
@@ -459,6 +470,7 @@ py_library(
     deps = [
         ":concurrently_py",
         ":contexts_py",
+        ":lock_py",
         ":once_py",
         ":placement_py",
         ":servicers_py",

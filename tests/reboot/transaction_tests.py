@@ -29,8 +29,9 @@ from reboot.aio.headers import (
     Headers,
 )
 from reboot.aio.internals.contextvars import Servicing, _servicing
+from reboot.aio.lock import Lock
 from reboot.aio.resolvers import NoResolver
-from reboot.aio.state_managers import Lock, SidecarStateManager, StateManager
+from reboot.aio.state_managers import SidecarStateManager, StateManager
 from reboot.aio.stubs import (
     NestedTransactionUnaryRetriedCall,
     Stub,
