@@ -861,9 +861,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(type(aborted.exception.error), StateNotConstructed)
         self.assertEqual(
-            self.state_manager._streaming_readers[state_type].get(
-                state_ref, []
-            ),
+            self.state_manager._entry(state_type, state_ref).streaming_readers,
             [],
         )
 

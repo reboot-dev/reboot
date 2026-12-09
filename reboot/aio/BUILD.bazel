@@ -463,6 +463,18 @@ py_library(
 )
 
 py_library(
+    name = "state_cache_py",
+    srcs = ["state_cache.py"],
+    srcs_version = "PY3",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":lock_py",
+        ":types_py",
+        "@com_github_reboot_dev_reboot//rbt/v1alpha1:database_py_proto",
+    ],
+)
+
+py_library(
     name = "bloom_filter_py",
     srcs = ["bloom_filter.py"],
     srcs_version = "PY3",
@@ -486,6 +498,7 @@ py_library(
         ":once_py",
         ":placement_py",
         ":servicers_py",
+        ":state_cache_py",
         ":tasks_py",
         "//reboot:settings_py",
         "//reboot:time_py",
