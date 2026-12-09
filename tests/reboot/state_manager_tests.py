@@ -18,7 +18,10 @@ from rbt.v1alpha1.errors_pb2 import (
 )
 from reboot.admin.export_import_converters import ExportImportItemConverters
 from reboot.aio.aborted import SystemAborted
-from reboot.aio.bloom_filter import ScalableBloomFilter
+from reboot.aio.bloom_filter import (
+    BLOOM_FILTER_OVERHEAD_BYTES,
+    ScalableBloomFilter,
+)
 from reboot.aio.contexts import (
     ContextT,
     EffectValidation,
@@ -104,6 +107,32 @@ class ScalableBloomFilterTestCase(unittest.IsolatedAsyncioTestCase):
             filter._filters[1].error_rate,
             filter._filters[0].error_rate *
             ScalableBloomFilter.TIGHTENING_RATIO,
+        )
+
+    def test_size_bytes_grows_with_each_added_filter(self) -> None:
+        filter = ScalableBloomFilter()
+
+        initial_size_bytes = filter.size_bytes()
+
+        # Filling the first filter leaves the size as it was, because
+        # its bit array is allocated up front.
+        while len(filter._filters[0]) != ScalableBloomFilter.INITIAL_CAPACITY:
+            filter.add(uuid.uuid4().bytes)
+
+        self.assertEqual(filter.size_bytes(), initial_size_bytes)
+
+        # The next key adds a second filter with ten times the
+        # capacity, and so a bit array about ten times the size.
+        filter.add(uuid.uuid4().bytes)
+
+        self.assertEqual(len(filter._filters), 2)
+        self.assertEqual(
+            filter.size_bytes(),
+            initial_size_bytes + filter._filters[1].size_bytes(),
+        )
+        self.assertGreater(
+            filter._filters[1].size_bytes(),
+            9 * (initial_size_bytes - BLOOM_FILTER_OVERHEAD_BYTES),
         )
 
 

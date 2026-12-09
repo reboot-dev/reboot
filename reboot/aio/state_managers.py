@@ -1726,6 +1726,22 @@ except RuntimeError:
 # indefinitely.
 LOCK_ACQUIRE_DEADLINE_DEFAULT = timedelta(seconds=30)
 
+# Estimate of the memory held for an `IdempotentMutations` on top of
+# its bloom filter and of the workflows that it tracks: the object
+# itself and its two sets while they are empty. This is the measured
+# growth of the heap per `IdempotentMutations`, less its bloom filter.
+IDEMPOTENT_MUTATIONS_OVERHEAD_BYTES = 1300
+
+# Estimates of the memory held for each workflow, and for each
+# iteration of a workflow, that an `IdempotentMutations` tracks as
+# recovered: the ID, for an iteration also the tuple that pairs it
+# with the iteration's number, and their share of the set's table.
+# These are the measured growth of the heap per tracked workflow and
+# per tracked iteration, which varies by about 15% either way as the
+# set's table fills up and is resized.
+RECOVERED_WORKFLOW_BYTES = 180
+RECOVERED_WORKFLOW_ITERATION_BYTES = 265
+
 
 class IdempotentMutations:
     """
@@ -1773,6 +1789,19 @@ class IdempotentMutations:
 
         for idempotent_mutation in idempotent_mutations:
             self._add_to_bloom_filter(idempotent_mutation)
+
+    def size_bytes(self) -> int:
+        """Returns an estimate of the memory held for these idempotent
+        mutations: a fixed overhead, their bloom filter, and the
+        workflows and workflow iterations that they track.
+        """
+        return (
+            IDEMPOTENT_MUTATIONS_OVERHEAD_BYTES +
+            self._bloom_filter.size_bytes() +
+            len(self._recovered_workflow_ids) * RECOVERED_WORKFLOW_BYTES +
+            len(self._recovered_workflow_iterations) *
+            RECOVERED_WORKFLOW_ITERATION_BYTES
+        )
 
     @staticmethod
     def _make_bloom_key(
