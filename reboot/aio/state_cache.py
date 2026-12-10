@@ -145,10 +145,25 @@ class StateCacheEntry:
             not self.transaction_writer_lock.locked()
         )
 
+    def state_preload_size_bytes(self) -> int:
+        """Returns the size of the data that a preload has left with
+        the state instance for `_load()` to take, or 0 if there is
+        none.
+        """
+        preload = self.state_preload
+        if (
+            preload is None or not preload.done() or preload.cancelled() or
+            preload.exception() is not None
+        ):
+            return 0
+        data = preload.result()
+        return len(data) if data is not None else 0
+
     def size_bytes(self) -> int:
         """Returns an estimate of the memory held for the state
         instance: a fixed overhead, its idempotent mutations if they
-        are loaded, and the serialized size of its message.
+        are loaded, the serialized size of its message, and the data
+        of a preload that `_load()` has yet to make that message from.
 
         The serialized size is the cheapest measure of a message that
         there is, and it is close for a message that is mostly a few
@@ -162,6 +177,7 @@ class StateCacheEntry:
             size_bytes += self.idempotent_mutations.size_bytes()
         if self.state is not None:
             size_bytes += self.state.ByteSize()
+        size_bytes += self.state_preload_size_bytes()
         return size_bytes
 
 
@@ -212,6 +228,10 @@ class _StateMeasurement(NamedTuple):
     # The size of the idempotent mutations that the state instance had
     # when it was measured, or 0 if they were not loaded.
     idempotent_mutations_size_bytes: int
+
+    # The size of the data of a preload that the state instance had
+    # when it was measured, or 0 if it had none.
+    state_preload_size_bytes: int
 
     # The size of the whole state instance.
     size_bytes: int
@@ -590,6 +610,10 @@ class StateCache:
             if entry.idempotent_mutations is not None else 0
         )
 
+        # A preload leaves its data with the state instance, and
+        # `_load()` takes it again; asking for its size is cheap too.
+        state_preload_size_bytes = entry.state_preload_size_bytes()
+
         # Measuring the message serializes all of it to learn its
         # size, which takes about as long as copying it. Most calls are
         # readers that leave the message as it was, so measure only
@@ -599,7 +623,8 @@ class StateCache:
         if (
             measurement is not None and entry.state is measurement.state and
             idempotent_mutations_size_bytes
-            == measurement.idempotent_mutations_size_bytes
+            == measurement.idempotent_mutations_size_bytes and
+            state_preload_size_bytes == measurement.state_preload_size_bytes
         ):
             return
 
@@ -610,6 +635,7 @@ class StateCache:
         self._measurements[key] = _StateMeasurement(
             state=entry.state,
             idempotent_mutations_size_bytes=idempotent_mutations_size_bytes,
+            state_preload_size_bytes=state_preload_size_bytes,
             size_bytes=size_bytes,
         )
 

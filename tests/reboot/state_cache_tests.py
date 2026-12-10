@@ -350,6 +350,47 @@ class StateCacheTest(unittest.TestCase):
         self.assertTrue(entry.is_idle())
 
 
+    def test_data_of_a_preload_counts_until_it_is_taken(self) -> None:
+        cache = StateCache(capacity_bytes=LARGE_CAPACITY_BYTES)
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        # A preload holds the state instance until it has left its
+        # data with it.
+        entry = cache.acquire(key("a"))
+        entry.state_preload = loop.create_future()
+        entry.state_preload.set_result(b"x" * 1000)
+        cache.release(key("a"))
+
+        self.assertEqual(
+            cache.total_size_bytes,
+            STATE_CACHE_ENTRY_OVERHEAD_BYTES + 1000,
+        )
+
+        # A call takes the data to make the message from.
+        entry = cache.acquire(key("a"))
+        entry.state_preload = None
+        cache.release(key("a"))
+
+        self.assertEqual(
+            cache.total_size_bytes,
+            STATE_CACHE_ENTRY_OVERHEAD_BYTES,
+        )
+
+    def test_preload_without_data_counts_nothing(self) -> None:
+        loop = asyncio.new_event_loop()
+        self.addCleanup(loop.close)
+
+        # A preload that the database has yet to answer.
+        entry = StateCacheEntry()
+        entry.state_preload = loop.create_future()
+        self.assertEqual(entry.state_preload_size_bytes(), 0)
+
+        # A preload of a state instance that is not constructed.
+        entry.state_preload.set_result(None)
+        self.assertEqual(entry.state_preload_size_bytes(), 0)
+
+
 # Capacity of the caches below, in state instances without a message,
 # and what eviction brings them down to.
 CAPACITY = 8
