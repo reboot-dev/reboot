@@ -441,6 +441,35 @@ py_test(
 )
 
 py_test(
+    name = "state_cache_tests_py",
+    size = "small",
+    srcs = [":state_cache_tests.py"],
+    main = "state_cache_tests.py",
+    deps = [
+        "//reboot/aio:state_managers_py",
+        "//reboot/aio:types_py",
+    ],
+)
+
+py_test(
+    name = "state_cache_size_tests_py",
+    size = "small",
+    srcs = [":state_cache_size_tests.py"],
+    # Every allocation that Python makes then goes through the C
+    # allocator, which can report exactly how many bytes are in use.
+    env = {
+        "PYTHONMALLOC": "malloc",
+    },
+    main = "state_cache_size_tests.py",
+    deps = [
+        "//reboot/aio:memoize_py",
+        "//reboot/aio:state_managers_py",
+        "//reboot/aio:types_py",
+        "@com_github_reboot_dev_reboot//rbt/v1alpha1:database_py_proto",
+    ],
+)
+
+py_test(
     name = "state_manager_tests_py",
     srcs = [":state_manager_tests.py"],
     main = "state_manager_tests.py",
