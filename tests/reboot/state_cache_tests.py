@@ -4,6 +4,7 @@ import unittest.mock
 import uuid
 from google.protobuf import any_pb2
 from reboot.aio.state_cache import (
+    EVICTION_TARGET,
     MAX_EVICTION_CANDIDATES,
     STATE_CACHE_ENTRY_OVERHEAD_BYTES,
     EvictionStep,
@@ -349,8 +350,10 @@ class StateCacheTest(unittest.TestCase):
         self.assertTrue(entry.is_idle())
 
 
-# Capacity of the caches below, in state instances without a message.
+# Capacity of the caches below, in state instances without a message,
+# and what eviction brings them down to.
 CAPACITY = 8
+TARGET = int(CAPACITY * EVICTION_TARGET)
 
 
 class StateCacheEvictionStepTest(unittest.TestCase):
@@ -566,6 +569,108 @@ class StateCacheEvictionTaskTest(unittest.IsolatedAsyncioTestCase):
         # It does not start again.
         self.overfill(cache)
         self.assertIs(cache._eviction_task, task)
+
+
+class FakeClock:
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class StateCacheEvictionGraceTest(unittest.TestCase):
+
+    def setUp(self) -> None:
+        self.clock = FakeClock()
+        self.cache = StateCache(
+            capacity_bytes=CAPACITY * STATE_CACHE_ENTRY_OVERHEAD_BYTES,
+            grace_seconds=10,
+            clock=self.clock,
+        )
+
+    def create(self, count: int, prefix: str) -> None:
+        for index in range(count):
+            self.cache.get_or_create(key(f"{prefix}{index}"))
+
+    def test_nothing_to_do_within_target(self) -> None:
+        self.create(TARGET, "a")
+        self.clock.now = 100
+
+        self.assertEqual(self.cache._evict_step(), EvictionStep())
+        self.assertEqual(len(self.cache), TARGET)
+
+    def test_evicts_within_capacity_only_after_grace(self) -> None:
+        # One state instance becomes idle at 0 and the rest at 5.
+        self.create(1, "old")
+        self.clock.now = 5
+        self.create(CAPACITY - 1, "new")
+
+        # The oldest has 10 seconds to go.
+        self.clock.now = 0
+        self.assertEqual(
+            self.cache._evict_step(),
+            EvictionStep(wait_seconds=10),
+        )
+        self.clock.now = 4
+        self.assertEqual(
+            self.cache._evict_step(),
+            EvictionStep(wait_seconds=6),
+        )
+        self.assertEqual(len(self.cache), CAPACITY)
+
+        # Once it is old enough it is evicted, and the next ones, still
+        # needed to reach the target, have 5 seconds to go.
+        self.clock.now = 10
+        self.assertEqual(
+            self.cache._evict_step(),
+            EvictionStep(wait_seconds=5),
+        )
+        self.assertNotIn(key("old0"), self.cache)
+        self.assertEqual(len(self.cache), CAPACITY - 1)
+
+        self.clock.now = 15
+        self.assertEqual(self.cache._evict_step(), EvictionStep())
+        self.assertEqual(len(self.cache), TARGET)
+        for index in range(CAPACITY - 1 - TARGET, CAPACITY - 1):
+            self.assertIn(key(f"new{index}"), self.cache)
+
+    def test_evicts_over_capacity_within_grace(self) -> None:
+        self.create(CAPACITY + 2, "a")
+
+        # Over its capacity the cache evicts even what was just used,
+        # but within it waits for the grace period.
+        self.assertEqual(
+            self.cache._evict_step(),
+            EvictionStep(wait_seconds=10),
+        )
+        self.assertEqual(len(self.cache), CAPACITY)
+
+
+class StateCacheEvictionTargetTest(unittest.IsolatedAsyncioTestCase):
+
+    async def test_evicts_to_the_target_after_grace(self) -> None:
+        cache = StateCache(
+            capacity_bytes=CAPACITY * STATE_CACHE_ENTRY_OVERHEAD_BYTES,
+            grace_seconds=0.01,
+        )
+        self.addAsyncCleanup(cache.stop)
+
+        for index in range(CAPACITY):
+            use(cache, key(str(index)))
+
+        # Within its capacity, nothing is evicted right away: the
+        # eviction task does it once the grace period has passed,
+        # keeping the most recently used.
+        self.assertEqual(len(cache), CAPACITY)
+
+        while len(cache) > TARGET:
+            await asyncio.sleep(0.01)
+
+        self.assertEqual(len(cache), TARGET)
+        for index in range(CAPACITY - TARGET, CAPACITY):
+            self.assertIn(key(str(index)), cache)
 
 
 if __name__ == '__main__':

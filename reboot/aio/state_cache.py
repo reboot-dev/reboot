@@ -176,6 +176,17 @@ class StateCacheEntry:
 # their turn before it takes the next one.
 MAX_EVICTION_CANDIDATES = 16
 
+# Fraction of its capacity that the eviction task of a `StateCache`
+# brings it down to, so that the cache has room for the state instances
+# that the next calls load without evicting after each of them.
+EVICTION_TARGET = 0.75
+
+# How long a state instance must have been idle before it is evicted
+# from a `StateCache` that is within its capacity. A state instance
+# used again within that time is likely to be used again soon, and
+# evicting it would only cost a load from the database.
+EVICTION_GRACE_SECONDS = 10.0
+
 
 @dataclass(frozen=True)
 class EvictionStep:
@@ -187,6 +198,11 @@ class EvictionStep:
     # Whether there is more to evict right away, after the calls that
     # are ready to run have had their turn.
     more: bool = False
+
+    # Otherwise, the seconds after which there is more to evict even if
+    # nothing wakes the task: when the least recently used idle state
+    # instance will have been idle for the grace period.
+    wait_seconds: Optional[float] = None
 
 class _StateMeasurement(NamedTuple):
     """The size of a state instance when a `StateCache` last measured
@@ -252,13 +268,22 @@ class StateCache:
     size.
 
     The cache evicts in one task of its own on the event loop, and
-    nowhere else. A `release()` that leaves the cache over its capacity
-    wakes the task, starting it the first time, and the task then
-    evicts idle state instances, least recently used first, in steps
-    of at most `MAX_EVICTION_CANDIDATES`, until the cache is back
-    within its capacity. In a quiet period it waits to be woken again,
-    and it runs until `stop()`. A cache whose state instances are all
-    in use holds more than its capacity until some are released.
+    nowhere else. A `release()` that leaves the cache over
+    `EVICTION_TARGET` of its capacity wakes the task, starting it the
+    first time, and the task then evicts idle state instances, least
+    recently used first, in steps of at most `MAX_EVICTION_CANDIDATES`,
+    until the cache is back at that target:
+
+    - Within its capacity, it evicts only a state instance that has
+      been idle for the grace period, and otherwise sleeps until the
+      least recently used one has been.
+    - Over its capacity, it evicts any idle state instance, however
+      recently it was used, until the cache is back within its
+      capacity.
+
+    In a quiet period it waits to be woken again, and it runs until
+    `stop()`. A cache whose state instances are all in use holds more
+    than its capacity until some are released.
 
     Evicting only in the task makes eviction safe: the task runs only
     while every call is suspended in an `await`, and evicts through
@@ -279,6 +304,7 @@ class StateCache:
         *,
         capacity_bytes: int,
         name: str = "state cache",
+        grace_seconds: float = EVICTION_GRACE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         # Total `StateCacheEntry.size_bytes()` that the cache may hold
@@ -291,6 +317,11 @@ class StateCache:
         # What the cache is called in logs and in the name of its
         # eviction task.
         self._name = name
+
+        # How long a state instance must have been idle before it is
+        # evicted from the cache while the cache is within its
+        # capacity.
+        self._grace_seconds = grace_seconds
 
         # Returns the current time in seconds.
         self._clock = clock
@@ -361,7 +392,7 @@ class StateCache:
         becomes the most recently used idle state instance if nothing
         else holds it. Measures the state instance again if it has
         changed, and wakes the eviction task if the cache now holds
-        more than its capacity.
+        more than `EVICTION_TARGET` of its capacity.
 
         Never evicts, and never yields to the event loop.
         """
@@ -376,7 +407,7 @@ class StateCache:
 
         self._measure(key, entry)
 
-        if self._total_size_bytes > self._capacity_bytes:
+        if self._total_size_bytes > self._target_bytes():
             self._wake()
 
     def hold(self, key: StateCache.Key) -> StateCacheHold:
@@ -458,34 +489,60 @@ class StateCache:
 
             if step.more:
                 await asyncio.sleep(0)
-            else:
+            elif step.wait_seconds is None:
                 await self._wake_eviction.wait()
+            else:
+                try:
+                    await asyncio.wait_for(
+                        self._wake_eviction.wait(),
+                        timeout=step.wait_seconds,
+                    )
+                except asyncio.TimeoutError:
+                    pass
+
+    def _target_bytes(self) -> int:
+        """Returns what the eviction task brings the cache down to."""
+        return int(self._capacity_bytes * EVICTION_TARGET)
 
     def _evict_step(self) -> EvictionStep:
         """Takes one step of eviction, which evicts idle state
         instances, least recently used first, while the cache holds
-        more than its capacity, considering at most
-        `MAX_EVICTION_CANDIDATES` of them.
+        more than its target, considering at most
+        `MAX_EVICTION_CANDIDATES` of them:
+
+        - Over its capacity, it evicts any idle state instance.
+        - Within its capacity, it evicts only a state instance that has
+          been idle for the grace period.
 
         Never yields to the event loop.
         """
+        target_bytes = self._target_bytes()
+        now = self._clock()
         evicted = 0
         for _ in range(MAX_EVICTION_CANDIDATES):
-            if self._total_size_bytes <= self._capacity_bytes:
+            if self._total_size_bytes <= target_bytes:
                 return EvictionStep()
             if len(self._idle) == 0:
-                self._warn_over_capacity_in_use()
+                if self._total_size_bytes > self._capacity_bytes:
+                    self._warn_over_capacity_in_use()
                 return EvictionStep()
-            key = next(iter(self._idle))
+            key, idle_since = next(iter(self._idle.items()))
+            if self._total_size_bytes <= self._capacity_bytes:
+                remaining_seconds = idle_since + self._grace_seconds - now
+                if remaining_seconds > 0:
+                    return EvictionStep(wait_seconds=remaining_seconds)
             if self.evict(key):
                 evicted += 1
             else:
                 self._refuse_to_evict_in_use(key)
 
+        if evicted > 0:
+            return EvictionStep(more=True)
+
         # A step that only came across state instances that `evict()`
-        # refused would come across them again right away: wait for the
-        # next `release()` instead.
-        return EvictionStep(more=evicted > 0)
+        # refused would come across them again right away: wait as long
+        # as for a state instance to become old enough to evict.
+        return EvictionStep(wait_seconds=self._grace_seconds)
 
     def _warn_over_capacity_in_use(self) -> None:
         """Warns that the cache holds more than its capacity with every
