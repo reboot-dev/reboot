@@ -7,6 +7,7 @@ from reboot.aio.caching import (
     Megabytes,
     _All,
     available_memory_bytes,
+    replica_memory_limit_bytes,
 )
 from reboot.aio.caching import logger as caching_logger
 from reboot.aio.exceptions import InputError
@@ -414,6 +415,52 @@ class CachingTest(unittest.TestCase):
             available_memory_bytes()
 
         self.assertIn("`4Gi`", raised.exception.reason)
+
+
+class ConfigurationCachingTest(unittest.TestCase):
+    """Tests of how an application's `caching` is checked when its
+    configuration is validated, as a config pod on Reboot Cloud does."""
+
+    def test_replica_memory_limit_bytes(self) -> None:
+        self.assertIsNone(replica_memory_limit_bytes())
+
+        temporary_environ(
+            self,
+            {ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES: str(Gigabytes(4))},
+        )
+        self.assertEqual(replica_memory_limit_bytes(), Gigabytes(4))
+
+    def test_capacities_beyond_the_limit_of_a_replica(self) -> None:
+        temporary_environ(
+            self,
+            {ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES: str(Gigabytes(4))},
+        )
+        with self.assertRaises(InputError) as raised:
+            Application(
+                servicers=[MyGreeterServicer],
+                caching={Greeter: Megabytes(3600)},
+            )._require_caching_to_fit_a_replica()
+        self.assertIn("`tests.reboot.Greeter`", str(raised.exception))
+
+    def test_capacities_within_the_limit_of_a_replica(self) -> None:
+        temporary_environ(
+            self,
+            {ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES: str(Gigabytes(4))},
+        )
+        Application(
+            servicers=[MyGreeterServicer],
+            caching={Greeter: Megabytes(256)},
+        )._require_caching_to_fit_a_replica()
+
+    def test_config_pod_without_the_limit_of_a_replica(self) -> None:
+        with self.assertRaises(AssertionError) as raised:
+            Application(
+                servicers=[MyGreeterServicer],
+            )._require_caching_to_fit_a_replica()
+        self.assertIn(
+            f"`{ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES}`",
+            str(raised.exception),
+        )
 
 
 class ApplicationCachingTest(unittest.IsolatedAsyncioTestCase):

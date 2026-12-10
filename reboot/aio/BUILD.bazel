@@ -45,6 +45,7 @@ py_library(
         ":reboot_py",
         ":servicers_py",
         ":signals_py",
+        ":state_managers_py",
         ":tracing_py",
         ":workflows_py",
         "//rbt/v1alpha1/application:application_py_reboot",

@@ -43,6 +43,25 @@ class _All:
 ALL = _All()
 
 
+def replica_memory_limit_bytes() -> Optional[int]:
+    """Returns the memory limit that the platform gives each replica of
+    this application in `REBOOT_REPLICA_MEMORY_LIMIT_BYTES`, or `None`
+    if the platform gives none.
+    """
+    limit = os.environ.get(ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES)
+    if limit is None:
+        return None
+
+    try:
+        return int(limit)
+    except ValueError:
+        raise InputError(
+            "Expecting the environment variable "
+            f"`{ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES}` to be a number of "
+            f"bytes, but got `{limit}`"
+        )
+
+
 def available_memory_bytes() -> Optional[int]:
     """Returns how much memory this process may use: the memory limit
     of its container if it has one, otherwise the memory of the
@@ -54,16 +73,9 @@ def available_memory_bytes() -> Optional[int]:
     """
     limits: list[int] = []
 
-    limit = os.environ.get(ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES)
+    limit = replica_memory_limit_bytes()
     if limit is not None:
-        try:
-            limits.append(int(limit))
-        except ValueError:
-            raise InputError(
-                "Expecting the environment variable "
-                f"`{ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES}` to be a "
-                f"number of bytes, but got `{limit}`"
-            )
+        limits.append(limit)
 
     try:
         limits.append(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))

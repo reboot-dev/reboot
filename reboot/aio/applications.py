@@ -21,7 +21,7 @@ from reboot.aio.auth.token_verifiers import (
     CompoundTokenVerifier,
     TokenVerifier,
 )
-from reboot.aio.caching import Caching, _All
+from reboot.aio.caching import Caching, _All, replica_memory_limit_bytes
 from reboot.aio.exceptions import InputError
 from reboot.aio.external import ExternalContext, InitializeContext
 from reboot.aio.http import NodeWebFramework, PythonWebFramework, WebFramework
@@ -30,6 +30,10 @@ from reboot.aio.libraries import AbstractLibrary
 from reboot.aio.reboot import Reboot
 from reboot.aio.servers import ConfigServer
 from reboot.aio.servicers import Serviceable, Servicer
+from reboot.aio.state_managers import (
+    DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+    MEMOIZE_TYPE_NAME,
+)
 from reboot.aio.tracing import function_span
 from reboot.aio.types import ServerId, StateTypeName
 from reboot.cli.common import terminal
@@ -67,6 +71,7 @@ from reboot.settings import (
     ENVVAR_REBOOT_EXPECTED_VERSION,
     ENVVAR_REBOOT_LOCAL_ENVOY,
     ENVVAR_REBOOT_LOCAL_ENVOY_PORT,
+    ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES,
     RBT_APPLICATION_EXIT_CODE_BACKWARDS_INCOMPATIBILITY,
 )
 from reboot.version import REBOOT_VERSION
@@ -651,6 +656,33 @@ class Application:
             # provider for this environment (e.g. `prod=None`) fails
             # the config pod with the selector's actionable message.
             self._oauth.provider.get()
+
+    def _require_caching_to_fit_a_replica(self) -> None:
+        """The serve-time validation of `caching` that a config pod
+        runs: a config pod never brings up a state manager, so enforce
+        here that the capacities take no more of a replica's memory
+        than they may, failing the config pod fast rather than letting
+        replicas roll out that refuse to start. A config pod is no
+        replica, and has a smaller memory limit of its own, so the
+        limit to check against is the one that Reboot Cloud gives it
+        for its replicas.
+        """
+        memory_limit_bytes = replica_memory_limit_bytes()
+        assert memory_limit_bytes is not None, (
+            "Expecting Reboot Cloud to set the environment variable "
+            f"`{ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES}` on a config pod"
+        )
+        self._caching.with_defaults(
+            default_capacity_bytes_by_state_type={
+                MEMOIZE_TYPE_NAME: DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+            },
+            state_type_names=[
+                state_type_name for serviceable in self._get_serviceables()
+                if (state_type_name := serviceable.state_type_name()
+                   ) is not None
+            ],
+            available_memory_bytes=memory_limit_bytes,
+        )
 
     def _require_oauth_for_auto_construct(self) -> None:
         """Fail fast if the application has auto-construct servicers but
@@ -1295,6 +1327,7 @@ class Application:
             if os.environ.get(ENVVAR_REBOOT_MODE) == REBOOT_MODE_CONFIG:
                 try:
                     self._validate_configuration()
+                    self._require_caching_to_fit_a_replica()
                     server = ConfigServer(
                         serviceables=self._get_serviceables(),
                         allowed_origins=self._allowed_origins,
