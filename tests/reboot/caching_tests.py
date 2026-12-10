@@ -15,9 +15,10 @@ from reboot.aio.state_managers import (
     MEMOIZE_TYPE_NAME,
     SidecarStateManager,
 )
-from reboot.aio.tests import Reboot
+from reboot.aio.tests import Reboot, temporary_environ
 from reboot.aio.types import StateTypeName
 from reboot.memoize.v1.memoize_rbt import Memoize
+from reboot.settings import ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES
 from tests.reboot.greeter_rbt import Greeter
 from tests.reboot.greeter_servicers import MyGreeterServicer
 from tests.reboot.pydantic.implicit_constructor_with_defaults.servicer import (
@@ -375,6 +376,44 @@ class CachingTest(unittest.TestCase):
         # 64 MB that the smallest cache takes by default.
         assert memory_bytes is not None
         self.assertGreater(memory_bytes, Megabytes(64))
+
+    def test_available_memory_bytes_is_the_limit_of_the_platform(
+        self
+    ) -> None:
+        temporary_environ(
+            self,
+            {ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES: str(Megabytes(32))},
+        )
+
+        self.assertEqual(available_memory_bytes(), Megabytes(32))
+
+    def test_available_memory_bytes_ignores_a_limit_beyond_the_machine(
+        self
+    ) -> None:
+        # The limit from the platform can lower the memory found, but
+        # never raise it: twice what this machine has changes nothing.
+        memory_bytes = available_memory_bytes()
+        assert memory_bytes is not None
+
+        temporary_environ(
+            self,
+            {ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES: str(memory_bytes * 2)},
+        )
+
+        self.assertEqual(available_memory_bytes(), memory_bytes)
+
+    def test_available_memory_bytes_with_a_limit_that_is_not_bytes(
+        self
+    ) -> None:
+        temporary_environ(
+            self,
+            {ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES: "4Gi"},
+        )
+
+        with self.assertRaises(InputError) as raised:
+            available_memory_bytes()
+
+        self.assertIn("`4Gi`", raised.exception.reason)
 
 
 class ApplicationCachingTest(unittest.IsolatedAsyncioTestCase):

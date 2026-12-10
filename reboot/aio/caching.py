@@ -5,6 +5,7 @@ import os
 from dataclasses import dataclass
 from reboot.aio.exceptions import InputError
 from reboot.aio.types import StateTypeName
+from reboot.settings import ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES
 from typing import Iterable, Optional
 
 logger = log.log.get_logger(__name__)
@@ -46,8 +47,23 @@ def available_memory_bytes() -> Optional[int]:
     """Returns how much memory this process may use: the memory limit
     of its container if it has one, otherwise the memory of the
     machine, or `None` if neither can be found out.
+
+    The limit of the container is the least of what the platform gives
+    in `REBOOT_REPLICA_MEMORY_LIMIT_BYTES` and what the container's
+    control group says.
     """
     limits: list[int] = []
+
+    limit = os.environ.get(ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES)
+    if limit is not None:
+        try:
+            limits.append(int(limit))
+        except ValueError:
+            raise InputError(
+                "Expecting the environment variable "
+                f"`{ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES}` to be a "
+                f"number of bytes, but got `{limit}`"
+            )
 
     try:
         limits.append(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))

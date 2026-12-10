@@ -23,6 +23,7 @@ py_library(
     deps = [
         ":exceptions_py",
         ":types_py",
+        "//reboot:settings_py",
         "@com_github_reboot_dev_reboot//log:log_py",
     ],
 )
