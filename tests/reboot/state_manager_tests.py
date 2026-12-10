@@ -1262,6 +1262,56 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(self._is_held(state_type, state_ref))
 
+    async def _preload(self, state_type: StateTypeName, state_ref: StateRef):
+        """Helper that preloads the state instance and waits until the
+        task that does so has ended.
+        """
+        self.state_manager.preload(state_type, state_ref)
+        while len(self.state_manager._preload_tasks) > 0:
+            await asyncio.sleep(0.01)
+
+    async def test_preload_leaves_its_results_with_the_state_instance(
+        self
+    ) -> None:
+        """Test that a preload ends once the database has answered,
+        leaving what it loaded with the state instance alone, so that
+        evicting the state instance frees it.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234", idempotency_key=uuid.uuid4())
+        self.assertTrue(self._evict(state_type, state_ref))
+
+        await self._preload(state_type, state_ref)
+
+        entry = self._held_entry(state_type, state_ref)
+        assert entry.state_preload is not None
+        self.assertIsNotNone(entry.state_preload.result())
+        self.assertIsNotNone(entry.idempotent_mutations)
+        self.assertIsNone(entry.idempotent_mutations_load)
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+    async def test_preload_that_fails_leaves_nothing(self) -> None:
+        """Test that a preload that fails leaves nothing with the
+        state instance, so that the next call starts over.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        with unittest.mock.patch.object(
+            self.state_manager._database_client,
+            "preload",
+            side_effect=RuntimeError("Mock preload failure"),
+        ):
+            await self._preload(state_type, state_ref)
+
+        entry = self._held_entry(state_type, state_ref)
+        self.assertIsNone(entry.state_preload)
+        self.assertIsNone(entry.idempotent_mutations)
+        self.assertIsNone(entry.idempotent_mutations_load)
+
     async def test_reader_after_evict_loads_state_again(self) -> None:
         """Test that a reader on an evicted state instance sees the
         message that was stored before the eviction.

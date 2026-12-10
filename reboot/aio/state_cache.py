@@ -104,14 +104,11 @@ class StateCacheEntry:
     idempotent_mutations: Optional[IdempotentMutations] = None
 
     # Future of the recovery of `idempotent_mutations` from the
-    # database that is in progress, if any. `preload()` creates a
-    # future that resolves with the idempotent mutations;
-    # `check_for_idempotent_mutation()` also creates a future so
-    # concurrent callers await it instead of doing their own recovery,
-    # but resolves it with `None` to signal to them that nothing else
-    # needs to be done.
-    idempotent_mutations_load: Optional[asyncio.Future[Optional[list[
-        database_pb2.IdempotentMutation]]]] = None
+    # database that is in progress, if any, so that concurrent callers
+    # await it instead of doing their own recovery. Whoever does the
+    # recovery, `preload()` or `check_for_idempotent_mutation()`,
+    # stores `idempotent_mutations` before resolving it.
+    idempotent_mutations_load: Optional[asyncio.Future[None]] = None
 
     # Queues of the streaming readers subscribed to the state
     # instance.

@@ -2611,17 +2611,19 @@ class SidecarStateManager(
         fire-and-forget optimization that returns immediately; the
         actual RPC runs as a background task.
 
-        Results are delivered via the state instance's `state_preload`
-        and `idempotent_mutations_load` futures. `_load()` and
-        `check_for_idempotent_mutation()` await these futures before
-        falling back to their own RPCs.
+        The state is delivered via the state instance's `state_preload`
+        future, which `_load()` takes and awaits before falling back
+        to its own RPC. It stays with the state instance until a call
+        takes it, e.g., the retry of a call that was cancelled after
+        starting the preload, or until the state instance is evicted.
+
+        The idempotent mutations are stored with the state instance
+        once they arrive, as `check_for_idempotent_mutation()` stores
+        them; that awaits the `idempotent_mutations_load` future
+        before falling back to its own RPC.
 
         If state or idempotent mutations are already cached or already
         being loaded, this call is a no-op.
-
-        Unconsumed futures are auto-cleaned after 60 seconds. The
-        cleanup uses future identity so a stale timer never evicts a
-        newer preload's data.
         """
         # Only try and load state if it's not already cached, not
         # already being loaded, or not already preloaded.
@@ -2636,8 +2638,7 @@ class SidecarStateManager(
             entry.state_preload = state_future
 
         # Only try and load idempotent mutations similarly.
-        idempotent_mutations_future: Optional[asyncio.Future[Optional[list[
-            database_pb2.IdempotentMutation]]]] = None
+        idempotent_mutations_future: Optional[asyncio.Future[None]] = None
         if (
             entry.idempotent_mutations is None and
             entry.idempotent_mutations_load is None
@@ -2651,25 +2652,39 @@ class SidecarStateManager(
             # Nothing to preload!
             return
 
-        # Hold the state instance until the database answers, so it
-        # is not evicted with the futures that a call is about to
-        # await. After that, the results are cached like anything
-        # else and may be evicted; the call then loads them itself.
+        # Hold the state instance until the database has answered and
+        # the results are with it, so it is not evicted with the
+        # futures that a call is about to await. After that, the
+        # results are cached like anything else and may be evicted; the
+        # call then loads them itself.
         hold = self._cache(state_type_name).hold((state_type_name, state_ref))
+
+        def forget_futures() -> None:
+            # Take the futures of this preload off the state instance,
+            # so that the next call starts over. A future that a call
+            # has replaced with its own is left alone.
+            if (
+                state_future is not None and
+                entry.state_preload is state_future
+            ):
+                entry.state_preload = None
+            if (
+                idempotent_mutations_future is not None and
+                entry.idempotent_mutations_load
+                is idempotent_mutations_future
+            ):
+                entry.idempotent_mutations_load = None
 
         async def _preload():
             try:
-                try:
-                    response = await self._database_client.preload(
-                        state_type_name,
-                        state_ref,
-                        skip_state=state_future is None,
-                        skip_idempotent_mutations=(
-                            idempotent_mutations_future is None
-                        ),
-                    )
-                finally:
-                    hold.release()
+                response = await self._database_client.preload(
+                    state_type_name,
+                    state_ref,
+                    skip_state=state_future is None,
+                    skip_idempotent_mutations=(
+                        idempotent_mutations_future is None
+                    ),
+                )
                 if response.HasField("timestamp"):
                     self._update_latest_timestamp(response.timestamp)
                 if state_future is not None:
@@ -2678,17 +2693,28 @@ class SidecarStateManager(
                         HasField("actor") else None
                     )
                 if idempotent_mutations_future is not None:
-                    idempotent_mutations_future.set_result(
-                        response.idempotent_mutations
+                    # Nothing else stores the idempotent mutations
+                    # while this future is with the state instance:
+                    # whoever needs them awaits it.
+                    assert entry.idempotent_mutations is None
+                    assert (
+                        entry.idempotent_mutations_load
+                        is idempotent_mutations_future
                     )
-                # Wait 60 seconds for any consumer to come along and
-                # pop the futures, otherwise we'll pop them ourselves
-                # in the `finally`. This allows a method call that
-                # starts a preload but then gets cancelled, e.g., due
-                # to a network issue, can retry and consume the
-                # preload it previously started.
-                await asyncio.sleep(60)
+                    entry.idempotent_mutations = IdempotentMutations(
+                        state_type_name=state_type_name,
+                        state_ref=state_ref,
+                        database_client=self._database_client,
+                        idempotent_mutations=response.idempotent_mutations,
+                    )
+                    entry.idempotent_mutations_load = None
+                    idempotent_mutations_future.set_result(None)
+                # This task ends here, and with it its references to
+                # the response and to the state instance: what a call
+                # has yet to take is held by the state instance alone,
+                # and is freed when that is evicted.
             except asyncio.CancelledError:
+                forget_futures()
                 # Don't swallow cancellations, so the parent
                 # task can be cancelled properly.
                 raise
@@ -2706,21 +2732,9 @@ class SidecarStateManager(
                     not idempotent_mutations_future.done()
                 ):
                     idempotent_mutations_future.set_exception(error)
+                forget_futures()
             finally:
-                # Clean up any unconsumed futures. Identity check
-                # ensures we only pop our own future, not a newer
-                # preload's since we might have waited for 60 seconds.
-                if (
-                    state_future is not None and
-                    entry.state_preload is state_future
-                ):
-                    entry.state_preload = None
-                if (
-                    idempotent_mutations_future is not None and
-                    entry.idempotent_mutations_load
-                    is idempotent_mutations_future
-                ):
-                    entry.idempotent_mutations_load = None
+                hold.release()
 
         # Save a strong reference to the task so the GC doesn't
         # collect it mid-flight; discard once it completes.
@@ -4630,21 +4644,13 @@ class SidecarStateManager(
             if entry.idempotent_mutations is None:
                 # Check for an in progress call to the database (from
                 # another concurrent caller or `preload()`) and await it
-                # if it exists.
-                #
-                # NOTE: we don't take the future here because we want
-                # any other concurrent callers or calls to `preload()`
-                # to not start redundant calls into the database. If the
-                # future resolves and it came from `preload()` (i.e.,
-                # the future has a list of idempotent mutations) then
-                # we'll handle removing the future from the state
-                # instance's `idempotent_mutations_load`.
+                # if it exists. Whoever made that call stores the
+                # idempotent mutations with the state instance and
+                # removes the future.
                 load = entry.idempotent_mutations_load
                 if load is not None:
-                    idempotent_mutations: Optional[list[
-                        database_pb2.IdempotentMutation]] = None
                     try:
-                        idempotent_mutations = await load
+                        await load
                     except asyncio.CancelledError:
                         # Propagate any cancellations, e.g., if the RPC
                         # that instigated this call to
@@ -4657,26 +4663,6 @@ class SidecarStateManager(
                     except Exception:
                         # Fall back to our own RPC.
                         pass
-
-                    # If `idempotent_mutations` is not `None` then
-                    # `preload()` must have completed and we need to
-                    # store the idempotent mutations, unless another
-                    # waiter already took care of that and the state
-                    # instance now has its `idempotent_mutations`.
-                    if (
-                        idempotent_mutations is not None and
-                        entry.idempotent_mutations is None
-                    ):
-                        entry.idempotent_mutations = IdempotentMutations(
-                            state_type_name=state_type_name,
-                            state_ref=state_ref,
-                            database_client=self._database_client,
-                            idempotent_mutations=idempotent_mutations,
-                        )
-                        # Also need to remove future that was created by
-                        # `preload()`.
-                        assert entry.idempotent_mutations_load is load
-                        entry.idempotent_mutations_load = None
 
                 # Need to do our own loading, i.e., either no concurrent
                 # caller or no `preload()` or `preload()` failed.
