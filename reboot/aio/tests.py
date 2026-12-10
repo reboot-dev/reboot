@@ -13,6 +13,7 @@ from reboot.aio.auth.oauth_providers import (
 )
 from reboot.aio.auth.oauth_server import signing_secret
 from reboot.aio.auth.token_verifiers import TokenVerifier
+from reboot.aio.caching import Caching
 from reboot.aio.contexts import EffectValidation
 from reboot.aio.exceptions import InputError
 from reboot.aio.external import ExternalContext, InitializeContext
@@ -303,6 +304,7 @@ class Reboot(reboot.aio.reboot.Reboot):
         libraries: Sequence[AbstractLibrary] = [],
         web_framework: WebFramework,
         token_verifier: Optional[TokenVerifier] = None,
+        caching: Optional[Caching] = None,
         initialize: Optional[Callable[[InitializeContext],
                                       Awaitable[None]]] = None,
         initialize_bearer_token: Optional[str] = None,
@@ -330,6 +332,7 @@ class Reboot(reboot.aio.reboot.Reboot):
         libraries: Sequence[AbstractLibrary] = [],
         web_framework: Optional[WebFramework] = None,
         token_verifier: Optional[TokenVerifier] = None,
+        caching: Optional[Caching] = None,
         initialize: Optional[Callable[[InitializeContext],
                                       Awaitable[None]]] = None,
         initialize_bearer_token: Optional[str] = None,
@@ -374,6 +377,9 @@ class Reboot(reboot.aio.reboot.Reboot):
 
         if token_verifier is not None:
             raise ValueError("Not expecting 'token_verifier'")
+
+        if caching is not None:
+            raise ValueError("Not expecting `caching`")
 
         if initialize is not None:
             raise ValueError("Not expecting 'initialize'")
@@ -450,6 +456,7 @@ class Reboot(reboot.aio.reboot.Reboot):
             libraries=application.libraries,
             web_framework=application.web_framework,
             token_verifier=application.token_verifier,
+            caching=application.caching,
             initialize=application.initialize,
             initialize_bearer_token=application._initialize_bearer_token,
             local_envoy=local_envoy,

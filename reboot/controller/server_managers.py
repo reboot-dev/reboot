@@ -19,6 +19,7 @@ from google.protobuf import json_format
 from pathlib import Path
 from rbt.v1alpha1 import database_pb2, placement_planner_pb2
 from reboot.aio.auth.token_verifiers import TokenVerifier
+from reboot.aio.caching import Caching, available_memory_bytes
 from reboot.aio.contexts import EffectValidation
 from reboot.aio.exceptions import InputError
 from reboot.aio.http import WebFramework
@@ -28,7 +29,11 @@ from reboot.aio.placement import PlanOnlyPlacementClient
 from reboot.aio.resolvers import StaticResolver
 from reboot.aio.servers import ServiceServer
 from reboot.aio.servicers import Serviceable
-from reboot.aio.state_managers import SidecarStateManager
+from reboot.aio.state_managers import (
+    DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+    MEMOIZE_TYPE_NAME,
+    SidecarStateManager,
+)
 from reboot.aio.types import ApplicationId, RoutableAddress, ServerId
 from reboot.controller.servers import ServerSpec
 from reboot.controller.settings import (
@@ -165,6 +170,7 @@ async def _run_server_process(
     token_verifier: Optional[TokenVerifier],
     fifo: Path,
     effect_validation: EffectValidation,
+    caching: Caching,
 ):
     """Helper that runs an instance of a server in its own process.
     """
@@ -186,12 +192,19 @@ async def _run_server_process(
 
         resolver = StaticResolver(envoy_trusted_address)
 
+        # `with_defaults()` gave every cache a capacity.
+        assert caching.shared_capacity_bytes is not None
+
         state_manager = SidecarStateManager(
             database_address=database_address,
             serviceables=serviceables,
             shards=shards,
             placement_client=placement_client,
             application_id=application_id,
+            capacity_bytes_by_state_type=dict(
+                caching.capacity_bytes_by_state_type
+            ),
+            shared_capacity_bytes=caching.shared_capacity_bytes,
         )
 
         # Pass a port of 0 to allow the Server to pick its own
@@ -425,6 +438,9 @@ class RegisteredRevision:
     allowed_origins: Optional[list[str]]
     token_verifier: Optional[TokenVerifier]
     effect_validation: Optional[EffectValidation]
+    # Capacities of the caches that hold state instances in memory,
+    # which the servers of a replica share evenly.
+    caching: Caching
     # The frontend dev server the local Envoy routes to, if any.
     frontend: Optional[FrontendConfig]
 
@@ -552,6 +568,9 @@ class LocalServerManager(ServerManager):
         self._replica_index = (
             int(replica_index_str) if replica_index_str is not None else 0
         )
+
+        # Number of servers in the latest plan that this replica runs.
+        self._replica_server_count = 0
         self._replica_config: Optional[placement_planner_pb2.ReplicaConfig
                                       ] = None
         if replica_config_json is not None:
@@ -637,6 +656,7 @@ class LocalServerManager(ServerManager):
         allowed_origins: Optional[list[str]],
         effect_validation: Optional[EffectValidation],
         frontend: Optional[FrontendConfig] = None,
+        caching: Optional[Caching] = None,
     ):
         """Save the given serviceable definitions so that we can bring up
         corresponding objects if and when a Server requires them."""
@@ -651,6 +671,17 @@ class LocalServerManager(ServerManager):
             token_verifier=token_verifier,
             effect_validation=effect_validation,
             frontend=frontend,
+            caching=(caching or Caching.from_state_types(None)).with_defaults(
+                default_capacity_bytes_by_state_type={
+                    MEMOIZE_TYPE_NAME: DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+                },
+                state_type_names=[
+                    state_type_name for serviceable in serviceables
+                    if (state_type_name := serviceable.state_type_name()
+                       ) is not None
+                ],
+                available_memory_bytes=available_memory_bytes(),
+            ),
         )
 
     @reboot.aio.tracing.function_span()
@@ -670,6 +701,11 @@ class LocalServerManager(ServerManager):
 
             await self._ensure_envoy_if_needed(application_id)
 
+        self._replica_server_count = sum(
+            1 for server in planned_servers
+            if server.replica_index == self._replica_index
+        )
+
         # First update the servers.
         result = await super().set_servers(planned_servers)
 
@@ -680,6 +716,16 @@ class LocalServerManager(ServerManager):
 
     def launched_servers(self) -> dict[ServerId, LaunchedServer]:
         return self._launched_servers
+
+    def _server_caching(self) -> Caching:
+        """Returns the capacities of the caches of one server that
+        this replica runs: an even share of what the revision gives
+        the replica.
+        """
+        assert self._revision is not None
+        return self._revision.caching.split(
+            servers=max(self._replica_server_count, 1)
+        )
 
     async def stop_local_envoy(self):
         """Stop the local Envoy instance, if any."""
@@ -877,12 +923,21 @@ class LocalServerManager(ServerManager):
 
         application_id = ensure_valid_application_id(server.application_id)
 
+        caching = self._server_caching()
+
+        # `with_defaults()` gave every cache a capacity.
+        assert caching.shared_capacity_bytes is not None
+
         state_manager = SidecarStateManager(
             database_address=self._database_address,
             serviceables=serviceables,
             shards=server.shards,
             placement_client=placement_client,
             application_id=application_id,
+            capacity_bytes_by_state_type=dict(
+                caching.capacity_bytes_by_state_type
+            ),
+            shared_capacity_bytes=caching.shared_capacity_bytes,
         )
 
         service_server = ServiceServer(
@@ -1030,6 +1085,7 @@ class LocalServerManager(ServerManager):
             'envoy_trusted_address': self._envoy_trusted_address(),
             'fifo': fifo,
             'effect_validation': effect_validation,
+            'caching': self._server_caching(),
         }
 
         pid = await reboot.nodejs.python.launch_subprocess_server(
@@ -1138,6 +1194,7 @@ class LocalServerManager(ServerManager):
             'envoy_trusted_address': self._envoy_trusted_address(),
             'fifo': fifo,
             'effect_validation': effect_validation,
+            'caching': self._server_caching(),
         }
 
         env = os.environ.copy()

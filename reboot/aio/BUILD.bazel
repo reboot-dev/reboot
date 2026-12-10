@@ -16,12 +16,25 @@ py_library(
 )
 
 py_library(
+    name = "caching_py",
+    srcs = ["caching.py"],
+    srcs_version = "PY3",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":exceptions_py",
+        ":types_py",
+        "@com_github_reboot_dev_reboot//log:log_py",
+    ],
+)
+
+py_library(
     name = "applications_py",
     srcs = ["applications.py"],
     srcs_version = "PY3",
     visibility = ["//visibility:public"],
     deps = [
         requirement("opentelemetry-instrumentation-grpc"),
+        ":caching_py",
         ":exceptions_py",
         ":external_py",
         ":http_py",
@@ -342,6 +355,7 @@ py_library(
     visibility = ["//visibility:public"],
     deps = [
         ":aborted_py",
+        ":caching_py",
         ":caller_id_py",
         ":external_py",
         ":http_py",
@@ -563,6 +577,7 @@ py_library(
     visibility = ["//visibility:public"],
     deps = [
         ":applications_py",
+        ":caching_py",
         ":contexts_py",
         ":external_py",
         ":http_py",
