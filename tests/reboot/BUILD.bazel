@@ -478,6 +478,7 @@ py_test(
         ":test_helpers_py",
         "//reboot:uuidv7_py",
         "//reboot/aio:exceptions_py",
+        "//reboot/aio:memoize_py",
         "//reboot/aio:tests_py",
         "//reboot/std/collections/v1:sorted_map_py",
     ],

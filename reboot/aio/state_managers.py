@@ -66,7 +66,11 @@ from reboot.aio.lock import Lock
 from reboot.aio.once import AsyncOnce
 from reboot.aio.placement import PlacementClient
 from reboot.aio.servicers import RebootServiceable, Serviceable
-from reboot.aio.state_cache import StateCacheEntry
+from reboot.aio.state_cache import (
+    StateCache,
+    StateCacheEntry,
+    StateCacheHold,
+)
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.tracing import asynccontextmanager_span, function_span, span
 from reboot.aio.types import (
@@ -94,6 +98,7 @@ from typing import (
     Awaitable,
     Callable,
     Generator,
+    Iterator,
     Optional,
     TypeAlias,
     TypeVar,
@@ -240,6 +245,25 @@ AuthorizeCallable: TypeAlias = Callable[[Optional[StateT]], Awaitable[None]]
 # timeout mitigates a nested transaction whose server died before
 # sending `RelinquishOwnership`.
 OWNERSHIP_DEADLINE_DEFAULT = timedelta(seconds=30)
+
+MEMOIZE_TYPE_NAME = StateTypeName("reboot.memoize.v1.Memoize")
+
+# Capacity of the cache that holds the `Memoize` state instances,
+# unless a `SidecarStateManager` is given another one. A workflow has
+# one `Memoize` state instance per memoized block and uses each only
+# briefly, when it runs the block and again whenever it is retried, so
+# a workflow with many blocks would otherwise leave as many state
+# instances in memory.
+DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES = 64 * 1024 * 1024
+
+# Capacity of the cache that holds the state instances of every state
+# type without a cache of its own, unless a `SidecarStateManager` is
+# given another one. It bounds the memory of an application that never
+# asked for a bound, which otherwise grows with every state instance
+# it has ever used until it runs out. It is large so that only an
+# application that was heading there notices: an evicted state
+# instance costs a read from the database the next time it is used.
+DEFAULT_SHARED_CACHE_CAPACITY_BYTES = 1024 * 1024 * 1024
 
 
 def _transaction_deadlock_grace() -> timedelta:
@@ -522,6 +546,10 @@ class StateManager(ABC):
             # transaction) and so must abort when asked by the
             # coordinator.
             self.unrecoverable_abort = False
+
+            # Holds the state instance in its cache from when the
+            # transaction joins it until it completes.
+            self.cache_hold: Optional[StateCacheHold] = None
 
             # Snapshots of this state's provisional values, taken when
             # part of the transaction's tree first uses state that was
@@ -2008,7 +2036,21 @@ class SidecarStateManager(
         shards: list[database_pb2.ShardInfo],
         placement_client: PlacementClient,
         application_id: ApplicationId,
+        capacity_bytes_by_state_type: Optional[dict[StateTypeName,
+                                                    int]] = None,
+        shared_capacity_bytes: int = DEFAULT_SHARED_CACHE_CAPACITY_BYTES,
     ) -> None:
+        """
+        :param capacity_bytes_by_state_type: the state types whose
+            state instances are held in a cache of their own, with the
+            capacity of each cache in bytes. `Memoize` state instances
+            are held in a cache of their own with a capacity of
+            `DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES` unless given here.
+        :param shared_capacity_bytes: the capacity in bytes of the
+            cache that the state instances of every other state type
+            share. It is `DEFAULT_SHARED_CACHE_CAPACITY_BYTES` unless
+            given here.
+        """
         self._database_client = DatabaseClient(database_address)
         self._shards = shards
         self._placement_client = placement_client
@@ -2030,10 +2072,22 @@ class SidecarStateManager(
         # may have changed.
         self._actors_list_maybe_changed_events: list[asyncio.Event] = []
 
-        # What is held in memory for each state instance, keyed by its
-        # state type and state ref.
-        self._entries: dict[tuple[StateTypeName, StateRef],
-                            StateCacheEntry] = {}
+        # The cache of each state type that has one of its own, and
+        # the cache that the state instances of every other state type
+        # share.
+        self._caches: dict[StateTypeName, StateCache] = {
+            state_type: StateCache(
+                capacity_bytes=capacity_bytes,
+                name=f"state cache of `{state_type}`",
+            ) for state_type, capacity_bytes in {
+                MEMOIZE_TYPE_NAME: DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+                **(capacity_bytes_by_state_type or {}),
+            }.items()
+        }
+        self._shared_cache = StateCache(
+            capacity_bytes=shared_capacity_bytes,
+            name="shared state cache",
+        )
 
         # Map from transaction UUID to a Future with the participants
         # of the transaction that have been prepared, or `None` to
@@ -2096,11 +2150,19 @@ class SidecarStateManager(
         """Returns what is held in memory for the state instance,
         which starts out empty if nothing was held for it yet.
         """
-        key = (state_type, state_ref)
-        entry = self._entries.get(key)
-        if entry is None:
-            entry = self._entries[key] = StateCacheEntry()
-        return entry
+        return self._cache(state_type).get_or_create((state_type, state_ref))
+
+    def _cache(self, state_type: StateTypeName) -> StateCache:
+        """Returns the cache that holds the state instances of
+        `state_type`."""
+        return self._caches.get(state_type, self._shared_cache)
+
+    def _entries(self) -> Iterator[StateCacheEntry]:
+        """Returns what is held in memory for every state instance."""
+        return itertools.chain(
+            self._shared_cache.values(),
+            *(cache.values() for cache in self._caches.values()),
+        )
 
     @contextmanager
     def _call_in_flight(
@@ -2108,15 +2170,11 @@ class SidecarStateManager(
         state_type: StateTypeName,
         state_ref: StateRef,
     ) -> Generator[None, None, None]:
-        """Holds a reference to the state instance for a call, for the
-        duration of the `with` block.
+        """Holds the state instance in its cache for the duration of
+        the `with` block, so that it is not evicted during the call.
         """
-        entry = self._entry(state_type, state_ref)
-        entry.reference_count += 1
-        try:
+        with self._cache(state_type).hold((state_type, state_ref)):
             yield
-        finally:
-            entry.reference_count -= 1
 
     def _abort_if_presumed_deadlock(
         self,
@@ -2169,7 +2227,7 @@ class SidecarStateManager(
         state_ref)`, keyed by their `root_id`. Returns an empty dict
         if none. Never inserts a new entry.
         """
-        entry = self._entries.get((state_type, state_ref))
+        entry = self._cache(state_type).get((state_type, state_ref))
         return entry.participant_transactions if entry is not None else {}
 
     def _lookup_participant_transaction(
@@ -2209,6 +2267,11 @@ class SidecarStateManager(
             lock.release_exclusive(transaction=transaction)
         else:
             lock.release_shared(transaction=transaction)
+
+        hold = transaction.cache_hold
+        assert hold is not None
+        transaction.cache_hold = None
+        hold.release()
 
     def _can_use_restart_detection(
         self,
@@ -2309,12 +2372,16 @@ class SidecarStateManager(
         if self._timestamp_refresh_task is not None:
             self._timestamp_refresh_task.cancel()
 
+        # Stop evicting from the caches.
+        for cache in (self._shared_cache, *self._caches.values()):
+            await cache.stop()
+
         # Cancel all previously created coordinator commit control loops.
         for task in self._coordinator_commit_control_loop_tasks.values():
             task.cancel()
 
         # Cancel all participant watch tasks.
-        for entry in self._entries.values():
+        for entry in self._entries():
             for transaction in entry.participant_transactions.values():
                 if transaction.watch_task is not None:
                     transaction.watch_task.cancel()
@@ -2330,7 +2397,7 @@ class SidecarStateManager(
         await wait_for_tasks(
             [
                 transaction.watch_task
-                for entry in self._entries.values()
+                for entry in self._entries()
                 for transaction in entry.participant_transactions.values()
             ],
             cancel=False,
@@ -2584,16 +2651,25 @@ class SidecarStateManager(
             # Nothing to preload!
             return
 
+        # Hold the state instance until the database answers, so it
+        # is not evicted with the futures that a call is about to
+        # await. After that, the results are cached like anything
+        # else and may be evicted; the call then loads them itself.
+        hold = self._cache(state_type_name).hold((state_type_name, state_ref))
+
         async def _preload():
             try:
-                response = await self._database_client.preload(
-                    state_type_name,
-                    state_ref,
-                    skip_state=state_future is None,
-                    skip_idempotent_mutations=(
-                        idempotent_mutations_future is None
-                    ),
-                )
+                try:
+                    response = await self._database_client.preload(
+                        state_type_name,
+                        state_ref,
+                        skip_state=state_future is None,
+                        skip_idempotent_mutations=(
+                            idempotent_mutations_future is None
+                        ),
+                    )
+                finally:
+                    hold.release()
                 if response.HasField("timestamp"):
                     self._update_latest_timestamp(response.timestamp)
                 if state_future is not None:
@@ -3670,11 +3746,14 @@ class SidecarStateManager(
 
         queue: asyncio.Queue[_StreamingReaderItem] = asyncio.Queue()
 
+        hold: Optional[StateCacheHold] = None
         if transaction is None:
-            self._entry(
-                state_type_name,
-                state_ref,
-            ).streaming_readers.append(queue)
+            # Hold the state instance while the reader is subscribed, so
+            # that its queue is not evicted with it.
+            hold = self._cache(state_type_name).hold(
+                (state_type_name, state_ref)
+            )
+            hold.entry.streaming_readers.append(queue)
         else:
             assert context.transaction_ids is not None
             transaction.streaming_readers.append(
@@ -3736,12 +3815,11 @@ class SidecarStateManager(
         finally:
             # Remove our queue from the list so that states aren't
             # added to it anymore.
-            if transaction is None:
-                self._entry(
-                    state_type_name,
-                    state_ref,
-                ).streaming_readers.remove(queue)
+            if hold is not None:
+                hold.entry.streaming_readers.remove(queue)
+                hold.release()
             else:
+                assert transaction is not None
                 assert context.transaction_ids is not None
                 transaction.streaming_readers.remove(
                     (context.transaction_ids, queue)
@@ -4547,12 +4625,6 @@ class SidecarStateManager(
             # Likewise, we do this even if the state has not yet been
             # constructed because we might be about to construct the
             # state.
-            #
-            # TODO: in the event we do recover idempotent mutations for
-            # a state that doesn't get constructed, we'll need/want to
-            # remove this entry, but we should do that generically
-            # across all data structures that are storing state via some
-            # LRU like mechanism.
             entry = self._entry(state_type_name, state_ref)
 
             if entry.idempotent_mutations is None:
@@ -4733,10 +4805,11 @@ class SidecarStateManager(
         # the same transaction can wait until we've acquired the lock.
         # The caller's check and this insert have no `await` between
         # them, so we cannot race with another caller.
-        transactions = self._entry(
-            state_type,
-            state_ref,
-        ).participant_transactions
+        # The transaction holds the state instance until it completes,
+        # so that its lock is not evicted while it is in flight.
+        hold = self._cache(state_type).hold((state_type, state_ref))
+        transaction.cache_hold = hold
+        transactions = hold.entry.participant_transactions
         assert transaction.root_id not in transactions
         transactions[transaction.root_id] = transaction
 
@@ -4772,6 +4845,8 @@ class SidecarStateManager(
         except BaseException as exception:
             transaction.acquired_lock.set_exception(exception)
             del transactions[transaction.root_id]
+            transaction.cache_hold = None
+            hold.release()
             raise
         else:
             transaction.acquired_lock.set_result(None)
@@ -6267,10 +6342,14 @@ class SidecarStateManager(
 
             # This transaction should NOT already be recovered. There
             # may not yet be ANY transactions for this state.
-            transactions = self._entry(
-                transaction.state_type,
-                transaction.state_ref,
-            ).participant_transactions
+            # The transaction holds the state instance until it
+            # completes, so that its lock is not evicted while it is in
+            # flight.
+            hold = self._cache(transaction.state_type).hold(
+                (transaction.state_type, transaction.state_ref)
+            )
+            transaction.cache_hold = hold
+            transactions = hold.entry.participant_transactions
             assert transaction.root_id not in transactions
             transactions[transaction.root_id] = transaction
 
