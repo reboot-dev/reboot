@@ -8,6 +8,7 @@ from datetime import timedelta
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.protobuf.wrappers_pb2 import StringValue
+from rbt.std.collections.v1.sorted_map_rbt import SortedMap
 from rbt.v1alpha1 import database_pb2, tasks_pb2
 from rbt.v1alpha1.errors_pb2 import (
     StateAlreadyConstructed,
@@ -15,6 +16,7 @@ from rbt.v1alpha1.errors_pb2 import (
     TransactionShouldRetry,
     Unavailable,
 )
+from reboot.admin.export_import_converters import ExportImportItemConverters
 from reboot.aio.aborted import SystemAborted
 from reboot.aio.bloom_filter import ScalableBloomFilter
 from reboot.aio.contexts import (
@@ -28,6 +30,7 @@ from reboot.aio.contexts import (
 from reboot.aio.headers import Headers
 from reboot.aio.internals.channel_manager import _ChannelManager
 from reboot.aio.internals.contextvars import Servicing, _servicing
+from reboot.aio.internals.middleware import Middleware
 from reboot.aio.internals.tasks_dispatcher import TasksDispatcher
 from reboot.aio.lock import Lock
 from reboot.aio.placement import StaticPlacementClient
@@ -35,6 +38,7 @@ from reboot.aio.resolvers import NoResolver
 from reboot.aio.servicers import RebootServiceable, Servicer
 from reboot.aio.state_managers import (
     Effects,
+    IdempotentMutations,
     SidecarStateManager,
     StateManager,
     presumed_deadlocked_nested_transaction,
@@ -42,6 +46,8 @@ from reboot.aio.state_managers import (
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.types import ApplicationId, StateId, StateRef, StateTypeName
 from reboot.server.database import (
+    SORTED_MAP_ENTRY_TYPE_NAME,
+    SORTED_MAP_TYPE_NAME,
     DatabaseClient,
     DatabaseServer,
     NonexistentTaskId,
@@ -50,7 +56,7 @@ from reboot.uuidv7 import uuid7, uuid7_timestamp_ms
 from tempfile import TemporaryDirectory
 from tests.reboot import greeter_rbt
 from tests.reboot.greeter_servicers import MyGreeterServicer
-from typing import Optional
+from typing import Any, Awaitable, Callable, Optional
 
 
 class ScalableBloomFilterTestCase(unittest.IsolatedAsyncioTestCase):
@@ -169,6 +175,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         context_type: type[ContextT],
         servicer_type: type[Servicer],
         state_id: StateId,
+        idempotency_key: Optional[uuid.UUID] = None,
     ) -> ContextT:
         """Helper for creating a context in these tests; only necessary here
         because StateManager expects contexts."""
@@ -181,6 +188,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             headers=Headers(
                 application_id=ApplicationId('unused'),
                 state_ref=state_ref,
+                idempotency_key=idempotency_key,
             ),
             state_type_name=servicer_type.__state_type_name__,
             method="unused",
@@ -863,6 +871,229 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.state_manager._entry(state_type, state_ref).streaming_readers,
             [],
+        )
+
+    async def test_call_holds_a_reference_while_transactionally(self) -> None:
+        """Test that a call counts as in flight on its state instance
+        for as long as it is inside `transactionally()`, and that
+        overlapping calls on the same state instance each count.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        def transactionally():
+            return self.state_manager.transactionally(
+                self.create_test_context(
+                    ReaderContext, MyGreeterServicer, "test-1234"
+                ),
+                self.create_task_dispatcher_mock(),
+                aborted_type=None,
+            )
+
+        def reference_count() -> int:
+            return self.state_manager._entry(
+                state_type,
+                state_ref,
+            ).reference_count
+
+        self.assertEqual(reference_count(), 0)
+
+        async with transactionally():
+            self.assertEqual(reference_count(), 1)
+            async with transactionally():
+                self.assertEqual(reference_count(), 2)
+            self.assertEqual(reference_count(), 1)
+
+        self.assertEqual(reference_count(), 0)
+
+    async def _assert_counts_as_call_in_flight(
+        self,
+        call: Callable[[], Awaitable[Any]],
+        *,
+        during: tuple[Any, str],
+        state_type: StateTypeName = MyGreeterServicer.__state_type_name__,
+        state_id: StateId = "test-1234",
+    ) -> None:
+        """Helper that runs `call()` and asserts that it counts as a
+        call in flight on the state instance while it uses it.
+
+        `during` is an object and the name of a method of it that
+        `call()` calls while it uses the state instance, e.g., the
+        state manager and `"_store"`. The count is taken each time
+        that method is called.
+        """
+        state_ref = StateRef.from_id(state_type, state_id)
+
+        def reference_count() -> int:
+            return self.state_manager._entry(
+                state_type,
+                state_ref,
+            ).reference_count
+
+        target, method_name = during
+        method = getattr(target, method_name)
+
+        counts: list[int] = []
+
+        def record(*args, **kwargs):
+            counts.append(reference_count())
+            return method(*args, **kwargs)
+
+        self.assertEqual(reference_count(), 0)
+
+        with unittest.mock.patch.object(target, method_name, record):
+            await call()
+
+        self.assertNotEqual(counts, [], f"`{method_name}` was never called")
+        self.assertEqual(set(counts), {1})
+        self.assertEqual(reference_count(), 0)
+
+    async def test_check_for_idempotent_mutation_counts_as_call_in_flight(
+        self
+    ) -> None:
+        context = self.create_test_context(
+            WriterContext,
+            MyGreeterServicer,
+            "test-1234",
+            idempotency_key=uuid.uuid4(),
+        )
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.check_for_idempotent_mutation(context),
+            during=(IdempotentMutations, "get"),
+        )
+
+    async def test_workflow_read_counts_as_call_in_flight(self) -> None:
+        context = self.create_test_context(
+            WorkflowContext, MyGreeterServicer, "test-1234"
+        )
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.
+            read(context, MyGreeterServicer.__state_type__),
+            during=(self.state_manager, "_load"),
+        )
+
+    async def test_workflow_loop_iteration_counts_as_call_in_flight(
+        self
+    ) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        context = self.create_test_context(
+            WorkflowContext, MyGreeterServicer, "test-1234"
+        )
+
+        async def run_one_loop_iteration() -> None:
+            async with self.state_manager.task_workflow(
+                context,
+                TaskEffect(
+                    state_type=state_type,
+                    state_ref=StateRef.from_id(state_type, "test-1234"),
+                    method_name="MyCoolMethod",
+                    request=Empty(),
+                ),
+                on_loop_iteration=(lambda iteration, _: None),
+                validating_effects=False,
+            ):
+                async for iteration in context.loop("Loop"):
+                    # The first iteration is stored as complete when
+                    # the loop moves on to the second.
+                    if iteration == 1:
+                        break
+
+        await self._assert_counts_as_call_in_flight(
+            run_one_loop_iteration,
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_complete_task_counts_as_call_in_flight(self) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        task_effect = TaskEffect(
+            state_type=state_type,
+            state_ref=StateRef.from_id(state_type, "test-1234"),
+            method_name="MyCoolMethod",
+            request=Empty(),
+        )
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.complete_task(
+                task_effect,
+                (StringValue(value="response"), None),
+            ),
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_import_actor_counts_as_call_in_flight(self) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_actor(
+                state_type,
+                StateRef.from_id(state_type, "test-1234"),
+                greeter_rbt.Greeter.State(name="Jonathan"),
+            ),
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_import_task_counts_as_call_in_flight(self) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+        task = TaskEffect(
+            state_type=state_type,
+            state_ref=state_ref,
+            method_name="MyCoolMethod",
+            request=Empty(),
+        ).to_sidecar_task()
+        # A completed task is stored without being dispatched.
+        task.status = database_pb2.Task.Status.COMPLETED
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_task(
+                state_type,
+                state_ref,
+                task,
+                unittest.mock.MagicMock(spec=Middleware),
+            ),
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_import_sorted_map_entry_counts_as_call_in_flight(
+        self
+    ) -> None:
+        converters = unittest.mock.MagicMock(spec=ExportImportItemConverters)
+        converters.get_message.return_value = SortedMap.State()
+
+        # An entry is stored under the lock of the `SortedMap` that it
+        # belongs to, so that is the state instance in use.
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_sorted_map_entry(
+                SORTED_MAP_ENTRY_TYPE_NAME,
+                StateRef.from_id(SORTED_MAP_TYPE_NAME, "test-map").
+                colocate(SORTED_MAP_ENTRY_TYPE_NAME, "test-key"),
+                b"value",
+                converters,
+            ),
+            during=(self.state_manager, "_store"),
+            state_type=SORTED_MAP_TYPE_NAME,
+            state_id="test-map",
+        )
+
+    async def test_import_idempotent_mutation_counts_as_call_in_flight(
+        self
+    ) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_idempotent_mutation(
+                state_type,
+                state_ref,
+                database_pb2.IdempotentMutation(
+                    state_type=state_type,
+                    state_ref=state_ref.to_str(),
+                    key=uuid.uuid4().bytes,
+                ),
+            ),
+            during=(self.state_manager, "_store"),
         )
 
 

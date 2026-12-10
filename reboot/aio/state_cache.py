@@ -89,3 +89,7 @@ class StateCacheEntry:
     # instance.
     streaming_readers: list[asyncio.Queue[_StreamingReaderItem]
                            ] = field(default_factory=list)
+
+    # Number of references held to the state instance by what is using
+    # it: the calls in flight on it.
+    reference_count: int = 0

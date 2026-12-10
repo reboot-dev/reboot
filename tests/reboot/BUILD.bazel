@@ -450,6 +450,7 @@ py_test(
         "//reboot:uuidv7_py",
         "//reboot/aio:exceptions_py",
         "//reboot/aio:tests_py",
+        "//reboot/std/collections/v1:sorted_map_py",
     ],
 )
 
