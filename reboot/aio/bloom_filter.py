@@ -5,6 +5,21 @@ import hashlib
 import math
 from struct import pack, unpack
 
+# Estimate of the memory held for a `BloomFilter` on top of its bit
+# array, which is mostly the salted hash objects that it hashes keys
+# with. Python has no cheap way to ask an object for everything it
+# holds, least of all for memory that a C library allocated, so this
+# is the measured growth of the heap per filter, less the bit array.
+#
+# Adding keys to a filter allocates nothing, so the overhead stays
+# what it was when the filter was made. It measures the same for bit
+# arrays of up to 42 KB. For the bit arrays of hundreds of KB and more
+# that a `ScalableBloomFilter` adds after 11,100 keys it measures 2 to
+# 3 KB higher, because the allocator rounds an array of that size up
+# to whole pages; that is left out, as it is less than 1% of such a
+# filter.
+BLOOM_FILTER_OVERHEAD_BYTES = 1400
+
 
 class BloomFilter:
     """
@@ -116,6 +131,13 @@ class BloomFilter:
         """Return the number of keys stored by this bloom filter."""
         return self._count
 
+    def size_bytes(self) -> int:
+        """Returns an estimate of the memory held for this bloom
+        filter: its bit array, whose size is fixed by its capacity and
+        error rate, plus a fixed overhead.
+        """
+        return BLOOM_FILTER_OVERHEAD_BYTES + self._num_bits // 8
+
     @property
     def capacity(self):
         """Return the capacity of this bloom filter."""
@@ -190,6 +212,12 @@ class ScalableBloomFilter:
             if key in filter:
                 return True
         return False
+
+    def size_bytes(self) -> int:
+        """Returns an estimate of the memory held for the bloom filters
+        added so far, which grows each time another one is added.
+        """
+        return sum(filter.size_bytes() for filter in self._filters)
 
     def add(self, key: bytes):
         if key in self:

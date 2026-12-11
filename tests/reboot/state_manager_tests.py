@@ -8,6 +8,7 @@ from datetime import timedelta
 from google.protobuf.empty_pb2 import Empty
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.protobuf.wrappers_pb2 import StringValue
+from rbt.std.collections.v1.sorted_map_rbt import SortedMap
 from rbt.v1alpha1 import database_pb2, tasks_pb2
 from rbt.v1alpha1.errors_pb2 import (
     StateAlreadyConstructed,
@@ -15,8 +16,12 @@ from rbt.v1alpha1.errors_pb2 import (
     TransactionShouldRetry,
     Unavailable,
 )
+from reboot.admin.export_import_converters import ExportImportItemConverters
 from reboot.aio.aborted import SystemAborted
-from reboot.aio.bloom_filter import ScalableBloomFilter
+from reboot.aio.bloom_filter import (
+    BLOOM_FILTER_OVERHEAD_BYTES,
+    ScalableBloomFilter,
+)
 from reboot.aio.contexts import (
     ContextT,
     EffectValidation,
@@ -28,20 +33,32 @@ from reboot.aio.contexts import (
 from reboot.aio.headers import Headers
 from reboot.aio.internals.channel_manager import _ChannelManager
 from reboot.aio.internals.contextvars import Servicing, _servicing
+from reboot.aio.internals.middleware import Middleware
 from reboot.aio.internals.tasks_dispatcher import TasksDispatcher
 from reboot.aio.lock import Lock
+from reboot.aio.memoize import MemoizeServicer
 from reboot.aio.placement import StaticPlacementClient
 from reboot.aio.resolvers import NoResolver
 from reboot.aio.servicers import RebootServiceable, Servicer
+from reboot.aio.state_cache import (
+    STATE_CACHE_ENTRY_OVERHEAD_BYTES,
+    StateCacheEntry,
+)
 from reboot.aio.state_managers import (
+    IDEMPOTENT_MUTATIONS_OVERHEAD_BYTES,
+    MEMOIZE_TYPE_NAME,
     Effects,
+    IdempotentMutations,
     SidecarStateManager,
     StateManager,
     presumed_deadlocked_nested_transaction,
 )
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.types import ApplicationId, StateId, StateRef, StateTypeName
+from reboot.memoize.v1.memoize_rbt import Memoize
 from reboot.server.database import (
+    SORTED_MAP_ENTRY_TYPE_NAME,
+    SORTED_MAP_TYPE_NAME,
     DatabaseClient,
     DatabaseServer,
     NonexistentTaskId,
@@ -50,7 +67,15 @@ from reboot.uuidv7 import uuid7, uuid7_timestamp_ms
 from tempfile import TemporaryDirectory
 from tests.reboot import greeter_rbt
 from tests.reboot.greeter_servicers import MyGreeterServicer
-from typing import Optional
+from typing import Any, Awaitable, Callable, Optional
+
+# Capacity that the tests give the cache of `Memoize` state instances:
+# room for two that each hold a small message and idempotent mutations
+# whose bloom filter is at its initial size, but not for three.
+TEST_MEMOIZE_CACHE_CAPACITY_BYTES = 2 * (
+    STATE_CACHE_ENTRY_OVERHEAD_BYTES + IDEMPOTENT_MUTATIONS_OVERHEAD_BYTES +
+    ScalableBloomFilter().size_bytes()
+) + 1024
 
 
 class ScalableBloomFilterTestCase(unittest.IsolatedAsyncioTestCase):
@@ -100,6 +125,32 @@ class ScalableBloomFilterTestCase(unittest.IsolatedAsyncioTestCase):
             ScalableBloomFilter.TIGHTENING_RATIO,
         )
 
+    def test_size_bytes_grows_with_each_added_filter(self) -> None:
+        filter = ScalableBloomFilter()
+
+        initial_size_bytes = filter.size_bytes()
+
+        # Filling the first filter leaves the size as it was, because
+        # its bit array is allocated up front.
+        while len(filter._filters[0]) != ScalableBloomFilter.INITIAL_CAPACITY:
+            filter.add(uuid.uuid4().bytes)
+
+        self.assertEqual(filter.size_bytes(), initial_size_bytes)
+
+        # The next key adds a second filter with ten times the
+        # capacity, and so a bit array about ten times the size.
+        filter.add(uuid.uuid4().bytes)
+
+        self.assertEqual(len(filter._filters), 2)
+        self.assertEqual(
+            filter.size_bytes(),
+            initial_size_bytes + filter._filters[1].size_bytes(),
+        )
+        self.assertGreater(
+            filter._filters[1].size_bytes(),
+            9 * (initial_size_bytes - BLOOM_FILTER_OVERHEAD_BYTES),
+        )
+
 
 class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
 
@@ -130,6 +181,9 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
                 server_id="UNUSED",
                 address="UNUSED",
             ),
+            capacity_bytes_by_state_type={
+                MEMOIZE_TYPE_NAME: TEST_MEMOIZE_CACHE_CAPACITY_BYTES,
+            },
         )
         self.channel_manager = _ChannelManager(NoResolver(), secure=False)
 
@@ -159,6 +213,25 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         self.state_manager._recovery_timestamp_ms = None
 
     async def asyncTearDown(self) -> None:
+        # Whatever a test did, every state instance that nothing holds
+        # in its cache must be idle and evictable, and every one that
+        # something holds must be in use.
+        for cache in (
+            self.state_manager._shared_cache,
+            *self.state_manager._caches.values(),
+        ):
+            for state_key, entry in cache._entries.items():
+                self.assertEqual(
+                    entry.reference_count == 0,
+                    entry.is_idle(),
+                    f"'{state_key}' has {entry.reference_count} references "
+                    f"but `is_idle()` is {entry.is_idle()}",
+                )
+                self.assertEqual(
+                    entry.reference_count == 0,
+                    state_key in cache._idle,
+                )
+
         # Shut down (in reverse order of startup) the background work
         # that we started in `asyncSetUp()`.
         await self.state_manager.shutdown_and_wait()
@@ -169,6 +242,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         context_type: type[ContextT],
         servicer_type: type[Servicer],
         state_id: StateId,
+        idempotency_key: Optional[uuid.UUID] = None,
     ) -> ContextT:
         """Helper for creating a context in these tests; only necessary here
         because StateManager expects contexts."""
@@ -181,6 +255,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             headers=Headers(
                 application_id=ApplicationId('unused'),
                 state_ref=state_ref,
+                idempotency_key=idempotency_key,
             ),
             state_type_name=servicer_type.__state_type_name__,
             method="unused",
@@ -844,7 +919,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         self
     ) -> None:
         """Test that a streaming reader whose first load fails leaves
-        nothing subscribed to the state instance.
+        nothing subscribed, so that the state instance can be evicted.
         """
         state_type = MyGreeterServicer.__state_type_name__
         state_ref = StateRef.from_id(state_type, "test-1234")
@@ -861,9 +936,664 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(type(aborted.exception.error), StateNotConstructed)
         self.assertEqual(
-            self.state_manager._entry(state_type, state_ref).streaming_readers,
+            self._held_entry(state_type, state_ref).streaming_readers,
             [],
         )
+        self.assertTrue(self._evict(state_type, state_ref))
+
+    async def test_call_holds_a_reference_while_transactionally(self) -> None:
+        """Test that a call counts as in flight on its state instance
+        for as long as it is inside `transactionally()`, and that
+        overlapping calls on the same state instance each count.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        def transactionally():
+            return self.state_manager.transactionally(
+                self.create_test_context(
+                    ReaderContext, MyGreeterServicer, "test-1234"
+                ),
+                self.create_task_dispatcher_mock(),
+                aborted_type=None,
+            )
+
+        def reference_count() -> int:
+            return self.state_manager._entry(
+                state_type,
+                state_ref,
+            ).reference_count
+
+        self.assertEqual(reference_count(), 0)
+
+        async with transactionally():
+            self.assertEqual(reference_count(), 1)
+            async with transactionally():
+                self.assertEqual(reference_count(), 2)
+            self.assertEqual(reference_count(), 1)
+
+        self.assertEqual(reference_count(), 0)
+
+    async def _assert_counts_as_call_in_flight(
+        self,
+        call: Callable[[], Awaitable[Any]],
+        *,
+        during: tuple[Any, str],
+        state_type: StateTypeName = MyGreeterServicer.__state_type_name__,
+        state_id: StateId = "test-1234",
+    ) -> None:
+        """Helper that runs `call()` and asserts that it counts as a
+        call in flight on the state instance while it uses it.
+
+        `during` is an object and the name of a method of it that
+        `call()` calls while it uses the state instance, e.g., the
+        state manager and `"_store"`. The count is taken each time
+        that method is called.
+        """
+        state_ref = StateRef.from_id(state_type, state_id)
+
+        def reference_count() -> int:
+            return self.state_manager._entry(
+                state_type,
+                state_ref,
+            ).reference_count
+
+        target, method_name = during
+        method = getattr(target, method_name)
+
+        counts: list[int] = []
+
+        def record(*args, **kwargs):
+            counts.append(reference_count())
+            return method(*args, **kwargs)
+
+        self.assertEqual(reference_count(), 0)
+
+        with unittest.mock.patch.object(target, method_name, record):
+            await call()
+
+        self.assertNotEqual(counts, [], f"`{method_name}` was never called")
+        self.assertEqual(set(counts), {1})
+        self.assertEqual(reference_count(), 0)
+
+    async def test_check_for_idempotent_mutation_counts_as_call_in_flight(
+        self
+    ) -> None:
+        context = self.create_test_context(
+            WriterContext,
+            MyGreeterServicer,
+            "test-1234",
+            idempotency_key=uuid.uuid4(),
+        )
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.check_for_idempotent_mutation(context),
+            during=(IdempotentMutations, "get"),
+        )
+
+    async def test_workflow_read_counts_as_call_in_flight(self) -> None:
+        context = self.create_test_context(
+            WorkflowContext, MyGreeterServicer, "test-1234"
+        )
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.
+            read(context, MyGreeterServicer.__state_type__),
+            during=(self.state_manager, "_load"),
+        )
+
+    async def test_workflow_loop_iteration_counts_as_call_in_flight(
+        self
+    ) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        context = self.create_test_context(
+            WorkflowContext, MyGreeterServicer, "test-1234"
+        )
+
+        async def run_one_loop_iteration() -> None:
+            async with self.state_manager.task_workflow(
+                context,
+                TaskEffect(
+                    state_type=state_type,
+                    state_ref=StateRef.from_id(state_type, "test-1234"),
+                    method_name="MyCoolMethod",
+                    request=Empty(),
+                ),
+                on_loop_iteration=(lambda iteration, _: None),
+                validating_effects=False,
+            ):
+                async for iteration in context.loop("Loop"):
+                    # The first iteration is stored as complete when
+                    # the loop moves on to the second.
+                    if iteration == 1:
+                        break
+
+        await self._assert_counts_as_call_in_flight(
+            run_one_loop_iteration,
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_complete_task_counts_as_call_in_flight(self) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        task_effect = TaskEffect(
+            state_type=state_type,
+            state_ref=StateRef.from_id(state_type, "test-1234"),
+            method_name="MyCoolMethod",
+            request=Empty(),
+        )
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.complete_task(
+                task_effect,
+                (StringValue(value="response"), None),
+            ),
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_import_actor_counts_as_call_in_flight(self) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_actor(
+                state_type,
+                StateRef.from_id(state_type, "test-1234"),
+                greeter_rbt.Greeter.State(name="Jonathan"),
+            ),
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_import_task_counts_as_call_in_flight(self) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+        task = TaskEffect(
+            state_type=state_type,
+            state_ref=state_ref,
+            method_name="MyCoolMethod",
+            request=Empty(),
+        ).to_sidecar_task()
+        # A completed task is stored without being dispatched.
+        task.status = database_pb2.Task.Status.COMPLETED
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_task(
+                state_type,
+                state_ref,
+                task,
+                unittest.mock.MagicMock(spec=Middleware),
+            ),
+            during=(self.state_manager, "_store"),
+        )
+
+    async def test_import_sorted_map_entry_counts_as_call_in_flight(
+        self
+    ) -> None:
+        converters = unittest.mock.MagicMock(spec=ExportImportItemConverters)
+        converters.get_message.return_value = SortedMap.State()
+
+        # An entry is stored under the lock of the `SortedMap` that it
+        # belongs to, so that is the state instance in use.
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_sorted_map_entry(
+                SORTED_MAP_ENTRY_TYPE_NAME,
+                StateRef.from_id(SORTED_MAP_TYPE_NAME, "test-map").
+                colocate(SORTED_MAP_ENTRY_TYPE_NAME, "test-key"),
+                b"value",
+                converters,
+            ),
+            during=(self.state_manager, "_store"),
+            state_type=SORTED_MAP_TYPE_NAME,
+            state_id="test-map",
+        )
+
+    async def test_import_idempotent_mutation_counts_as_call_in_flight(
+        self
+    ) -> None:
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._assert_counts_as_call_in_flight(
+            lambda: self.state_manager.import_idempotent_mutation(
+                state_type,
+                state_ref,
+                database_pb2.IdempotentMutation(
+                    state_type=state_type,
+                    state_ref=state_ref.to_str(),
+                    key=uuid.uuid4().bytes,
+                ),
+            ),
+            during=(self.state_manager, "_store"),
+        )
+
+    def _is_held(self, state_type: StateTypeName, state_ref: StateRef) -> bool:
+        """Helper that returns whether anything is held in memory for
+        the state instance.
+        """
+        return (state_type, state_ref) in self.state_manager._cache(state_type)
+
+    def _evict(self, state_type: StateTypeName, state_ref: StateRef) -> bool:
+        """Helper that evicts the state instance from its cache right
+        away, and returns whether nothing is held for it anymore.
+        """
+        return self.state_manager._cache(state_type).evict(
+            (state_type, state_ref)
+        )
+
+    def _held_entry(
+        self,
+        state_type: StateTypeName,
+        state_ref: StateRef,
+    ) -> StateCacheEntry:
+        """Helper that returns what is held in memory for the state
+        instance, which must be something.
+        """
+        entry = self.state_manager._cache(state_type).get(
+            (state_type, state_ref)
+        )
+        assert entry is not None
+        return entry
+
+    async def _write_greeter(
+        self,
+        state_id: StateId,
+        *,
+        idempotency_key: Optional[uuid.UUID] = None,
+    ) -> None:
+        """Helper that calls a writer on a `Greeter` the way a generated
+        method does: checking for an idempotent mutation first and
+        then storing state along with a response.
+        """
+        context = self.create_test_context(
+            WriterContext,
+            MyGreeterServicer,
+            state_id,
+            idempotency_key=idempotency_key,
+        )
+        self.assertIsNone(
+            await self.state_manager.check_for_idempotent_mutation(context)
+        )
+        async with self.state_manager.transactionally(
+            context,
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            async with self.state_manager.writer(
+                context,
+                MyGreeterServicer.__state_type__,
+                self.create_task_dispatcher_mock(),
+                authorize=None,
+                transaction=transaction,
+            ) as (state, writer):
+                await writer.complete(
+                    Effects(
+                        state=greeter_rbt.Greeter.State(
+                            title='Dr',
+                            name='Jonathan',
+                            adjective='best',
+                        ),
+                        response=StringValue(value='stored'),
+                    )
+                )
+
+    async def test_evict_drops_everything_in_memory(self) -> None:
+        """Test that evicting an idle state instance removes
+        everything held in memory for it.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234", idempotency_key=uuid.uuid4())
+
+        entry = self._held_entry(state_type, state_ref)
+        self.assertIsNotNone(entry.state)
+        self.assertIsNotNone(entry.idempotent_mutations)
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+        self.assertFalse(self._is_held(state_type, state_ref))
+
+    async def test_evict_never_seen_is_evicted(self) -> None:
+        """Test that evicting a state instance that was never loaded
+        succeeds and holds nothing for it afterwards.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+        self.assertFalse(self._is_held(state_type, state_ref))
+
+    async def _preload(self, state_type: StateTypeName, state_ref: StateRef):
+        """Helper that preloads the state instance and waits until the
+        task that does so has ended.
+        """
+        self.state_manager.preload(state_type, state_ref)
+        while len(self.state_manager._preload_tasks) > 0:
+            await asyncio.sleep(0.01)
+
+    async def test_preload_leaves_its_results_with_the_state_instance(
+        self
+    ) -> None:
+        """Test that a preload ends once the database has answered,
+        leaving what it loaded with the state instance alone, so that
+        evicting the state instance frees it.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234", idempotency_key=uuid.uuid4())
+        self.assertTrue(self._evict(state_type, state_ref))
+
+        await self._preload(state_type, state_ref)
+
+        entry = self._held_entry(state_type, state_ref)
+        assert entry.state_preload is not None
+        self.assertIsNotNone(entry.state_preload.result())
+        self.assertIsNotNone(entry.idempotent_mutations)
+        self.assertIsNone(entry.idempotent_mutations_load)
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+    async def test_preload_that_fails_leaves_nothing(self) -> None:
+        """Test that a preload that fails leaves nothing with the
+        state instance, so that the next call starts over.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        with unittest.mock.patch.object(
+            self.state_manager._database_client,
+            "preload",
+            side_effect=RuntimeError("Mock preload failure"),
+        ):
+            await self._preload(state_type, state_ref)
+
+        entry = self._held_entry(state_type, state_ref)
+        self.assertIsNone(entry.state_preload)
+        self.assertIsNone(entry.idempotent_mutations)
+        self.assertIsNone(entry.idempotent_mutations_load)
+
+    async def test_reader_after_evict_loads_state_again(self) -> None:
+        """Test that a reader on an evicted state instance sees the
+        message that was stored before the eviction.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234")
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+        async with self.state_manager.reader(
+            self.create_test_context(
+                ReaderContext, MyGreeterServicer, "test-1234"
+            ),
+            MyGreeterServicer.__state_type__,
+            authorize=None,
+        ) as state:
+            self.assertEqual(state.title, 'Dr')
+            self.assertEqual(state.name, 'Jonathan')
+            self.assertEqual(state.adjective, 'best')
+
+        self.assertIsNotNone(self._held_entry(state_type, state_ref).state)
+
+    async def test_idempotent_mutation_found_after_evict(self) -> None:
+        """Test that a mutation performed before an eviction is still
+        recognized as already performed after it.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+        idempotency_key = uuid.uuid4()
+
+        await self._write_greeter("test-1234", idempotency_key=idempotency_key)
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+        idempotent_mutation = (
+            await self.state_manager.check_for_idempotent_mutation(
+                self.create_test_context(
+                    WriterContext,
+                    MyGreeterServicer,
+                    "test-1234",
+                    idempotency_key=idempotency_key,
+                )
+            )
+        )
+
+        assert idempotent_mutation is not None
+        response = StringValue()
+        response.ParseFromString(idempotent_mutation.response)
+        self.assertEqual(response.value, 'stored')
+
+    async def test_evict_refuses_while_writer_holds_lock(self) -> None:
+        """Test that a state instance is not evicted while a writer is
+        running on it, and is evicted once the writer is done.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        async with self.state_manager.writer(
+            self.create_test_context(
+                WriterContext, MyGreeterServicer, "test-1234"
+            ),
+            MyGreeterServicer.__state_type__,
+            self.create_task_dispatcher_mock(),
+            authorize=None,
+        ) as (state, writer):
+            self.assertFalse(self._evict(state_type, state_ref))
+            await writer.complete(
+                Effects(state=greeter_rbt.Greeter.State(name='Jonathan'))
+            )
+            self.assertFalse(self._evict(state_type, state_ref))
+
+        self.assertIsNotNone(self._held_entry(state_type, state_ref).state)
+        self.assertTrue(self._evict(state_type, state_ref))
+
+    async def test_evict_refuses_while_call_is_in_flight(self) -> None:
+        """Test that a state instance is not evicted between a call
+        starting on it and that call taking its lock.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234")
+
+        async with self.state_manager.transactionally(
+            self.create_test_context(
+                WriterContext, MyGreeterServicer, "test-1234"
+            ),
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            self.assertIsNone(transaction)
+            self.assertFalse(
+                self._held_entry(state_type, state_ref).lock.is_locked()
+            )
+            self.assertFalse(self._evict(state_type, state_ref))
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+    async def test_evict_refuses_while_calls_overlap(self) -> None:
+        """Test that a state instance with two calls in flight is not
+        evicted until both of them are done.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        def transactionally():
+            return self.state_manager.transactionally(
+                self.create_test_context(
+                    ReaderContext, MyGreeterServicer, "test-1234"
+                ),
+                self.create_task_dispatcher_mock(),
+                aborted_type=None,
+            )
+
+        async with transactionally():
+            async with transactionally():
+                self.assertFalse(self._evict(state_type, state_ref))
+            self.assertFalse(self._evict(state_type, state_ref))
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+    async def test_evict_refuses_while_in_transaction(self) -> None:
+        """Test that a state instance that a transaction has joined is
+        not evicted.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        # Server recovered at time 1000, transaction created at 2000.
+        self.state_manager._recovery_timestamp_ms = 1000
+
+        async with self.state_manager.transactionally(
+            self.create_transaction_context(
+                "test-1234",
+                database_timestamp_ms=2000,
+            ),
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            assert transaction is not None
+            self.assertFalse(self._evict(state_type, state_ref))
+
+        # The transaction has neither committed nor aborted yet, so it
+        # still holds the state instance.
+        self.assertFalse(self._evict(state_type, state_ref))
+
+    async def test_evict_refuses_while_streaming_reader_subscribed(
+        self
+    ) -> None:
+        """Test that a state instance with a streaming reader is not
+        evicted, and that the reader keeps seeing updates.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        await self._write_greeter("test-1234")
+
+        async with self.state_manager.streaming_reader_idempotency_key(
+            self.create_test_context(
+                ReaderContext, MyGreeterServicer, "test-1234"
+            ),
+            MyGreeterServicer.__state_type__,
+            authorize=None,
+        ) as states:
+            state, _ = await anext(states)
+            self.assertEqual(state.name, 'Jonathan')
+
+            self.assertFalse(self._evict(state_type, state_ref))
+
+            async with self.state_manager.writer(
+                self.create_test_context(
+                    WriterContext, MyGreeterServicer, "test-1234"
+                ),
+                MyGreeterServicer.__state_type__,
+                self.create_task_dispatcher_mock(),
+                authorize=None,
+            ) as (state, writer):
+                await writer.complete(
+                    Effects(state=greeter_rbt.Greeter.State(name='Emily'))
+                )
+
+            state, _ = await anext(states)
+            self.assertEqual(state.name, 'Emily')
+
+        self.assertTrue(self._evict(state_type, state_ref))
+
+    async def _store_memoize(self, state_id: StateId) -> None:
+        """Helper that stores a result in a `Memoize` the way a
+        generated idempotent writer does.
+        """
+        context = self.create_test_context(
+            WriterContext,
+            MemoizeServicer,
+            state_id,
+            idempotency_key=uuid.uuid4(),
+        )
+        self.assertIsNone(
+            await self.state_manager.check_for_idempotent_mutation(context)
+        )
+        async with self.state_manager.transactionally(
+            context,
+            self.create_task_dispatcher_mock(),
+            aborted_type=None,
+        ) as transaction:
+            async with self.state_manager.writer(
+                context,
+                MemoizeServicer.__state_type__,
+                self.create_task_dispatcher_mock(),
+                authorize=None,
+                transaction=transaction,
+            ) as (state, writer):
+                await writer.complete(
+                    Effects(
+                        state=Memoize.State(stored=True, data=b'result'),
+                        response=Empty(),
+                    )
+                )
+
+    async def test_memoize_states_are_held_in_their_own_cache(self) -> None:
+        self.assertEqual(
+            MEMOIZE_TYPE_NAME, MemoizeServicer.__state_type_name__
+        )
+        self.assertIsNot(
+            self.state_manager._cache(MEMOIZE_TYPE_NAME),
+            self.state_manager._cache(MyGreeterServicer.__state_type_name__),
+        )
+
+    async def test_memoize_states_are_evicted_over_capacity(self) -> None:
+        """Test that the least recently used `Memoize` state instance
+        is evicted once their cache holds more than its capacity, and
+        that its stored result is read back from the database
+        afterwards.
+        """
+
+        def state_ref(state_id: StateId) -> StateRef:
+            return StateRef.from_id(MEMOIZE_TYPE_NAME, state_id)
+
+        await self._store_memoize("1")
+        await self._store_memoize("2")
+
+        self.assertTrue(self._is_held(MEMOIZE_TYPE_NAME, state_ref("1")))
+        self.assertTrue(self._is_held(MEMOIZE_TYPE_NAME, state_ref("2")))
+
+        await self._store_memoize("3")
+
+        # The cache's eviction task evicts once the call has ended.
+        while self._is_held(MEMOIZE_TYPE_NAME, state_ref("1")):
+            await asyncio.sleep(0.01)
+
+        self.assertFalse(self._is_held(MEMOIZE_TYPE_NAME, state_ref("1")))
+        self.assertTrue(self._is_held(MEMOIZE_TYPE_NAME, state_ref("2")))
+        self.assertTrue(self._is_held(MEMOIZE_TYPE_NAME, state_ref("3")))
+
+        async with self.state_manager.reader(
+            self.create_test_context(ReaderContext, MemoizeServicer, "1"),
+            MemoizeServicer.__state_type__,
+            authorize=None,
+        ) as state:
+            self.assertTrue(state.stored)
+            self.assertEqual(state.data, b'result')
+
+    async def test_states_of_other_state_types_are_not_evicted(self) -> None:
+        """Test that the state instances of a state type without a
+        cache of its own are held in the shared cache, which a few of
+        them are far from filling.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+
+        state_ids = [f"test-{i}" for i in range(10)]
+
+        for state_id in state_ids:
+            await self._write_greeter(state_id)
+
+        for state_id in state_ids:
+            self.assertTrue(
+                self._is_held(
+                    state_type,
+                    StateRef.from_id(state_type, state_id),
+                )
+            )
 
 
 class PresumedDeadlockedNestedTransactionTest(unittest.TestCase):
@@ -944,6 +1674,35 @@ class LockTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(lock.is_locked())
         self.assertFalse(lock.is_shared_locked())
         self.assertFalse(lock.is_exclusive_locked())
+
+    async def test_idle_only_when_unheld_and_nobody_queued(self) -> None:
+        lock = Lock()
+        self.assertTrue(lock.is_idle())
+
+        await lock.acquire_shared(deadline=None)
+        self.assertFalse(lock.is_idle())
+
+        # An upgrader waiting for another shared holder to release.
+        await lock.acquire_shared(deadline=None)
+        upgrader = asyncio.create_task(lock.upgrade(deadline=None))
+        await asyncio.sleep(0)
+        self.assertFalse(lock.is_idle())
+
+        lock.release_shared()
+        await upgrader
+        self.assertFalse(lock.is_idle())
+
+        # A waiter queued behind the exclusive holder.
+        waiter = asyncio.create_task(lock.acquire_shared(deadline=None))
+        await asyncio.sleep(0)
+        self.assertFalse(lock.is_idle())
+
+        lock.release_exclusive()
+        await waiter
+        self.assertFalse(lock.is_idle())
+
+        lock.release_shared()
+        self.assertTrue(lock.is_idle())
 
     async def test_acquire_shared_grants_immediately(self) -> None:
         lock = Lock()

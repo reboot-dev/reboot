@@ -14,7 +14,7 @@ import traceback
 import uuid
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -66,7 +66,11 @@ from reboot.aio.lock import Lock
 from reboot.aio.once import AsyncOnce
 from reboot.aio.placement import PlacementClient
 from reboot.aio.servicers import RebootServiceable, Serviceable
-from reboot.aio.state_cache import StateCacheEntry
+from reboot.aio.state_cache import (
+    StateCache,
+    StateCacheEntry,
+    StateCacheHold,
+)
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.tracing import asynccontextmanager_span, function_span, span
 from reboot.aio.types import (
@@ -93,6 +97,8 @@ from typing import (
     AsyncIterator,
     Awaitable,
     Callable,
+    Generator,
+    Iterator,
     Optional,
     TypeAlias,
     TypeVar,
@@ -239,6 +245,25 @@ AuthorizeCallable: TypeAlias = Callable[[Optional[StateT]], Awaitable[None]]
 # timeout mitigates a nested transaction whose server died before
 # sending `RelinquishOwnership`.
 OWNERSHIP_DEADLINE_DEFAULT = timedelta(seconds=30)
+
+MEMOIZE_TYPE_NAME = StateTypeName("reboot.memoize.v1.Memoize")
+
+# Capacity of the cache that holds the `Memoize` state instances,
+# unless a `SidecarStateManager` is given another one. A workflow has
+# one `Memoize` state instance per memoized block and uses each only
+# briefly, when it runs the block and again whenever it is retried, so
+# a workflow with many blocks would otherwise leave as many state
+# instances in memory.
+DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES = 64 * 1024 * 1024
+
+# Capacity of the cache that holds the state instances of every state
+# type without a cache of its own, unless a `SidecarStateManager` is
+# given another one. It bounds the memory of an application that never
+# asked for a bound, which otherwise grows with every state instance
+# it has ever used until it runs out. It is large so that only an
+# application that was heading there notices: an evicted state
+# instance costs a read from the database the next time it is used.
+DEFAULT_SHARED_CACHE_CAPACITY_BYTES = 1024 * 1024 * 1024
 
 
 def _transaction_deadlock_grace() -> timedelta:
@@ -521,6 +546,10 @@ class StateManager(ABC):
             # transaction) and so must abort when asked by the
             # coordinator.
             self.unrecoverable_abort = False
+
+            # Holds the state instance in its cache from when the
+            # transaction joins it until it completes.
+            self.cache_hold: Optional[StateCacheHold] = None
 
             # Snapshots of this state's provisional values, taken when
             # part of the transaction's tree first uses state that was
@@ -1725,6 +1754,22 @@ except RuntimeError:
 # indefinitely.
 LOCK_ACQUIRE_DEADLINE_DEFAULT = timedelta(seconds=30)
 
+# Estimate of the memory held for an `IdempotentMutations` on top of
+# its bloom filter and of the workflows that it tracks: the object
+# itself and its two sets while they are empty. This is the measured
+# growth of the heap per `IdempotentMutations`, less its bloom filter.
+IDEMPOTENT_MUTATIONS_OVERHEAD_BYTES = 1300
+
+# Estimates of the memory held for each workflow, and for each
+# iteration of a workflow, that an `IdempotentMutations` tracks as
+# recovered: the ID, for an iteration also the tuple that pairs it
+# with the iteration's number, and their share of the set's table.
+# These are the measured growth of the heap per tracked workflow and
+# per tracked iteration, which varies by about 15% either way as the
+# set's table fills up and is resized.
+RECOVERED_WORKFLOW_BYTES = 180
+RECOVERED_WORKFLOW_ITERATION_BYTES = 265
+
 
 class IdempotentMutations:
     """
@@ -1772,6 +1817,19 @@ class IdempotentMutations:
 
         for idempotent_mutation in idempotent_mutations:
             self._add_to_bloom_filter(idempotent_mutation)
+
+    def size_bytes(self) -> int:
+        """Returns an estimate of the memory held for these idempotent
+        mutations: a fixed overhead, their bloom filter, and the
+        workflows and workflow iterations that they track.
+        """
+        return (
+            IDEMPOTENT_MUTATIONS_OVERHEAD_BYTES +
+            self._bloom_filter.size_bytes() +
+            len(self._recovered_workflow_ids) * RECOVERED_WORKFLOW_BYTES +
+            len(self._recovered_workflow_iterations) *
+            RECOVERED_WORKFLOW_ITERATION_BYTES
+        )
 
     @staticmethod
     def _make_bloom_key(
@@ -1978,7 +2036,21 @@ class SidecarStateManager(
         shards: list[database_pb2.ShardInfo],
         placement_client: PlacementClient,
         application_id: ApplicationId,
+        capacity_bytes_by_state_type: Optional[dict[StateTypeName,
+                                                    int]] = None,
+        shared_capacity_bytes: int = DEFAULT_SHARED_CACHE_CAPACITY_BYTES,
     ) -> None:
+        """
+        :param capacity_bytes_by_state_type: the state types whose
+            state instances are held in a cache of their own, with the
+            capacity of each cache in bytes. `Memoize` state instances
+            are held in a cache of their own with a capacity of
+            `DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES` unless given here.
+        :param shared_capacity_bytes: the capacity in bytes of the
+            cache that the state instances of every other state type
+            share. It is `DEFAULT_SHARED_CACHE_CAPACITY_BYTES` unless
+            given here.
+        """
         self._database_client = DatabaseClient(database_address)
         self._shards = shards
         self._placement_client = placement_client
@@ -2000,10 +2072,22 @@ class SidecarStateManager(
         # may have changed.
         self._actors_list_maybe_changed_events: list[asyncio.Event] = []
 
-        # What is held in memory for each state instance, keyed by its
-        # state type and state ref.
-        self._entries: dict[tuple[StateTypeName, StateRef],
-                            StateCacheEntry] = {}
+        # The cache of each state type that has one of its own, and
+        # the cache that the state instances of every other state type
+        # share.
+        self._caches: dict[StateTypeName, StateCache] = {
+            state_type: StateCache(
+                capacity_bytes=capacity_bytes,
+                name=f"state cache of `{state_type}`",
+            ) for state_type, capacity_bytes in {
+                MEMOIZE_TYPE_NAME: DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+                **(capacity_bytes_by_state_type or {}),
+            }.items()
+        }
+        self._shared_cache = StateCache(
+            capacity_bytes=shared_capacity_bytes,
+            name="shared state cache",
+        )
 
         # Map from transaction UUID to a Future with the participants
         # of the transaction that have been prepared, or `None` to
@@ -2066,11 +2150,31 @@ class SidecarStateManager(
         """Returns what is held in memory for the state instance,
         which starts out empty if nothing was held for it yet.
         """
-        key = (state_type, state_ref)
-        entry = self._entries.get(key)
-        if entry is None:
-            entry = self._entries[key] = StateCacheEntry()
-        return entry
+        return self._cache(state_type).get_or_create((state_type, state_ref))
+
+    def _cache(self, state_type: StateTypeName) -> StateCache:
+        """Returns the cache that holds the state instances of
+        `state_type`."""
+        return self._caches.get(state_type, self._shared_cache)
+
+    def _entries(self) -> Iterator[StateCacheEntry]:
+        """Returns what is held in memory for every state instance."""
+        return itertools.chain(
+            self._shared_cache.values(),
+            *(cache.values() for cache in self._caches.values()),
+        )
+
+    @contextmanager
+    def _call_in_flight(
+        self,
+        state_type: StateTypeName,
+        state_ref: StateRef,
+    ) -> Generator[None, None, None]:
+        """Holds the state instance in its cache for the duration of
+        the `with` block, so that it is not evicted during the call.
+        """
+        with self._cache(state_type).hold((state_type, state_ref)):
+            yield
 
     def _abort_if_presumed_deadlock(
         self,
@@ -2123,7 +2227,7 @@ class SidecarStateManager(
         state_ref)`, keyed by their `root_id`. Returns an empty dict
         if none. Never inserts a new entry.
         """
-        entry = self._entries.get((state_type, state_ref))
+        entry = self._cache(state_type).get((state_type, state_ref))
         return entry.participant_transactions if entry is not None else {}
 
     def _lookup_participant_transaction(
@@ -2163,6 +2267,11 @@ class SidecarStateManager(
             lock.release_exclusive(transaction=transaction)
         else:
             lock.release_shared(transaction=transaction)
+
+        hold = transaction.cache_hold
+        assert hold is not None
+        transaction.cache_hold = None
+        hold.release()
 
     def _can_use_restart_detection(
         self,
@@ -2263,12 +2372,16 @@ class SidecarStateManager(
         if self._timestamp_refresh_task is not None:
             self._timestamp_refresh_task.cancel()
 
+        # Stop evicting from the caches.
+        for cache in (self._shared_cache, *self._caches.values()):
+            await cache.stop()
+
         # Cancel all previously created coordinator commit control loops.
         for task in self._coordinator_commit_control_loop_tasks.values():
             task.cancel()
 
         # Cancel all participant watch tasks.
-        for entry in self._entries.values():
+        for entry in self._entries():
             for transaction in entry.participant_transactions.values():
                 if transaction.watch_task is not None:
                     transaction.watch_task.cancel()
@@ -2284,7 +2397,7 @@ class SidecarStateManager(
         await wait_for_tasks(
             [
                 transaction.watch_task
-                for entry in self._entries.values()
+                for entry in self._entries()
                 for transaction in entry.participant_transactions.values()
             ],
             cancel=False,
@@ -2348,24 +2461,26 @@ class SidecarStateManager(
         *,
         sync: bool = True,
     ) -> None:
-        async with self._entry(state_type,
-                               state_ref).lock.exclusive(deadline=None):
-            pending_task_effect = (
-                None if task.status == database_pb2.Task.Status.COMPLETED else
-                self._get_task_effect_from_sidecar_task(middleware, task)
-            )
-            if pending_task_effect is not None:
-                await middleware.tasks_dispatcher.validate(
-                    [pending_task_effect]
+        with self._call_in_flight(state_type, state_ref):
+            async with self._entry(state_type,
+                                   state_ref).lock.exclusive(deadline=None):
+                pending_task_effect = (
+                    None
+                    if task.status == database_pb2.Task.Status.COMPLETED else
+                    self._get_task_effect_from_sidecar_task(middleware, task)
                 )
-            await self._store(
-                state_type=state_type,
-                state_ref=state_ref,
-                task=task,
-                sync=sync,
-            )
-            if pending_task_effect is not None:
-                middleware.tasks_dispatcher.dispatch([pending_task_effect])
+                if pending_task_effect is not None:
+                    await middleware.tasks_dispatcher.validate(
+                        [pending_task_effect]
+                    )
+                await self._store(
+                    state_type=state_type,
+                    state_ref=state_ref,
+                    task=task,
+                    sync=sync,
+                )
+                if pending_task_effect is not None:
+                    middleware.tasks_dispatcher.dispatch([pending_task_effect])
 
     async def import_actor(
         self,
@@ -2375,14 +2490,15 @@ class SidecarStateManager(
         *,
         sync: bool = True,
     ) -> None:
-        async with self._entry(state_type,
-                               state_ref).lock.exclusive(deadline=None):
-            await self._store(
-                state_type=state_type,
-                state_ref=state_ref,
-                effects=Effects(state=state),
-                sync=sync,
-            )
+        with self._call_in_flight(state_type, state_ref):
+            async with self._entry(state_type,
+                                   state_ref).lock.exclusive(deadline=None):
+                await self._store(
+                    state_type=state_type,
+                    state_ref=state_ref,
+                    effects=Effects(state=state),
+                    sync=sync,
+                )
 
     async def import_sorted_map_entry(
         self,
@@ -2424,14 +2540,15 @@ class SidecarStateManager(
             _colocated_upserts=[(state_id, state)],
         )
 
-        async with self._entry(state_type,
-                               state_ref).lock.exclusive(deadline=None):
-            await self._store(
-                state_type=state_type,
-                state_ref=state_ref,
-                effects=effects,
-                sync=sync,
-            )
+        with self._call_in_flight(state_type, state_ref):
+            async with self._entry(state_type,
+                                   state_ref).lock.exclusive(deadline=None):
+                await self._store(
+                    state_type=state_type,
+                    state_ref=state_ref,
+                    effects=effects,
+                    sync=sync,
+                )
 
     async def import_idempotent_mutation(
         self,
@@ -2441,30 +2558,31 @@ class SidecarStateManager(
         *,
         sync: bool = True,
     ) -> None:
-        async with self._entry(state_type,
-                               state_ref).lock.exclusive(deadline=None):
-            # Recover idempotent mutations before trying to import any
-            # since there is an invariant that we won't do a store on
-            # a state before recovering its idempotent mutations.
-            entry = self._entry(state_type, state_ref)
-            if entry.idempotent_mutations is None:
-                # NOTE: we assume that an import is done before any
-                # other concurrent calls and thus we don't bother with
-                # the `idempotent_mutations_load` machinery here.
-                entry.idempotent_mutations = (
-                    await IdempotentMutations.recover(
-                        state_type,
-                        state_ref,
-                        self._database_client,
+        with self._call_in_flight(state_type, state_ref):
+            async with self._entry(state_type,
+                                   state_ref).lock.exclusive(deadline=None):
+                # Recover idempotent mutations before trying to import any
+                # since there is an invariant that we won't do a store on
+                # a state before recovering its idempotent mutations.
+                entry = self._entry(state_type, state_ref)
+                if entry.idempotent_mutations is None:
+                    # NOTE: we assume that an import is done before any
+                    # other concurrent calls and thus we don't bother with
+                    # the `idempotent_mutations_load` machinery here.
+                    entry.idempotent_mutations = (
+                        await IdempotentMutations.recover(
+                            state_type,
+                            state_ref,
+                            self._database_client,
+                        )
                     )
-                )
 
-            await self._store(
-                state_type=state_type,
-                state_ref=state_ref,
-                idempotent_mutation=idempotent_mutation,
-                sync=sync,
-            )
+                await self._store(
+                    state_type=state_type,
+                    state_ref=state_ref,
+                    idempotent_mutation=idempotent_mutation,
+                    sync=sync,
+                )
 
     @function_span()
     async def _maybe_authorize(
@@ -2493,17 +2611,19 @@ class SidecarStateManager(
         fire-and-forget optimization that returns immediately; the
         actual RPC runs as a background task.
 
-        Results are delivered via the state instance's `state_preload`
-        and `idempotent_mutations_load` futures. `_load()` and
-        `check_for_idempotent_mutation()` await these futures before
-        falling back to their own RPCs.
+        The state is delivered via the state instance's `state_preload`
+        future, which `_load()` takes and awaits before falling back
+        to its own RPC. It stays with the state instance until a call
+        takes it, e.g., the retry of a call that was cancelled after
+        starting the preload, or until the state instance is evicted.
+
+        The idempotent mutations are stored with the state instance
+        once they arrive, as `check_for_idempotent_mutation()` stores
+        them; that awaits the `idempotent_mutations_load` future
+        before falling back to its own RPC.
 
         If state or idempotent mutations are already cached or already
         being loaded, this call is a no-op.
-
-        Unconsumed futures are auto-cleaned after 60 seconds. The
-        cleanup uses future identity so a stale timer never evicts a
-        newer preload's data.
         """
         # Only try and load state if it's not already cached, not
         # already being loaded, or not already preloaded.
@@ -2518,8 +2638,7 @@ class SidecarStateManager(
             entry.state_preload = state_future
 
         # Only try and load idempotent mutations similarly.
-        idempotent_mutations_future: Optional[asyncio.Future[Optional[list[
-            database_pb2.IdempotentMutation]]]] = None
+        idempotent_mutations_future: Optional[asyncio.Future[None]] = None
         if (
             entry.idempotent_mutations is None and
             entry.idempotent_mutations_load is None
@@ -2532,6 +2651,29 @@ class SidecarStateManager(
         if state_future is None and idempotent_mutations_future is None:
             # Nothing to preload!
             return
+
+        # Hold the state instance until the database has answered and
+        # the results are with it, so it is not evicted with the
+        # futures that a call is about to await. After that, the
+        # results are cached like anything else and may be evicted; the
+        # call then loads them itself.
+        hold = self._cache(state_type_name).hold((state_type_name, state_ref))
+
+        def forget_futures() -> None:
+            # Take the futures of this preload off the state instance,
+            # so that the next call starts over. A future that a call
+            # has replaced with its own is left alone.
+            if (
+                state_future is not None and
+                entry.state_preload is state_future
+            ):
+                entry.state_preload = None
+            if (
+                idempotent_mutations_future is not None and
+                entry.idempotent_mutations_load
+                is idempotent_mutations_future
+            ):
+                entry.idempotent_mutations_load = None
 
         async def _preload():
             try:
@@ -2551,17 +2693,28 @@ class SidecarStateManager(
                         HasField("actor") else None
                     )
                 if idempotent_mutations_future is not None:
-                    idempotent_mutations_future.set_result(
-                        response.idempotent_mutations
+                    # Nothing else stores the idempotent mutations
+                    # while this future is with the state instance:
+                    # whoever needs them awaits it.
+                    assert entry.idempotent_mutations is None
+                    assert (
+                        entry.idempotent_mutations_load
+                        is idempotent_mutations_future
                     )
-                # Wait 60 seconds for any consumer to come along and
-                # pop the futures, otherwise we'll pop them ourselves
-                # in the `finally`. This allows a method call that
-                # starts a preload but then gets cancelled, e.g., due
-                # to a network issue, can retry and consume the
-                # preload it previously started.
-                await asyncio.sleep(60)
+                    entry.idempotent_mutations = IdempotentMutations(
+                        state_type_name=state_type_name,
+                        state_ref=state_ref,
+                        database_client=self._database_client,
+                        idempotent_mutations=response.idempotent_mutations,
+                    )
+                    entry.idempotent_mutations_load = None
+                    idempotent_mutations_future.set_result(None)
+                # This task ends here, and with it its references to
+                # the response and to the state instance: what a call
+                # has yet to take is held by the state instance alone,
+                # and is freed when that is evicted.
             except asyncio.CancelledError:
+                forget_futures()
                 # Don't swallow cancellations, so the parent
                 # task can be cancelled properly.
                 raise
@@ -2579,21 +2732,9 @@ class SidecarStateManager(
                     not idempotent_mutations_future.done()
                 ):
                     idempotent_mutations_future.set_exception(error)
+                forget_futures()
             finally:
-                # Clean up any unconsumed futures. Identity check
-                # ensures we only pop our own future, not a newer
-                # preload's since we might have waited for 60 seconds.
-                if (
-                    state_future is not None and
-                    entry.state_preload is state_future
-                ):
-                    entry.state_preload = None
-                if (
-                    idempotent_mutations_future is not None and
-                    entry.idempotent_mutations_load
-                    is idempotent_mutations_future
-                ):
-                    entry.idempotent_mutations_load = None
+                hold.release()
 
         # Save a strong reference to the task so the GC doesn't
         # collect it mid-flight; discard once it completes.
@@ -3229,262 +3370,275 @@ class SidecarStateManager(
     ) -> AsyncIterator[Optional[StateManager.Transaction]]:
         """Override of StateManager.transactionally(...) for
         SidecarStateManager.
+
+        A call counts as in flight on the state instance from the
+        moment this is entered, before it first yields to the event
+        loop, until it exits.
         """
         state_type = context.state_type_name
         state_ref = context._state_ref
 
-        if context.transaction_ids is None:
-            yield None
-            # Nothing else to do after control is returned to this
-            # context manager, just return!
-            return
+        with self._call_in_flight(state_type, state_ref):
+            if context.transaction_ids is None:
+                yield None
+                # Nothing else to do after control is returned to this
+                # context manager, just return!
+                return
 
-        assert context.transaction_parent_ids is not None
-        assert context.transaction_coordinator_state_type is not None
-        assert context.transaction_coordinator_state_ref is not None
-        assert context.transaction_root_id is not None
+            assert context.transaction_parent_ids is not None
+            assert context.transaction_coordinator_state_type is not None
+            assert context.transaction_coordinator_state_ref is not None
+            assert context.transaction_root_id is not None
 
-        # Look up an existing transaction on this state by its root
-        # id. Sibling / parent / nested conflicts all share the same
-        # root id with us, so a single lookup catches them all; truly
-        # unrelated transactions (different root) coexist via the
-        # Lock without further coordination here.
-        transaction: Optional[StateManager.Transaction
-                             ] = self._lookup_participant_transaction(
-                                 state_type,
-                                 state_ref,
-                                 context.transaction_root_id,
-                             )
+            # Look up an existing transaction on this state by its root
+            # id. Sibling / parent / nested conflicts all share the same
+            # root id with us, so a single lookup catches them all;
+            # truly unrelated transactions (different root) coexist via
+            # the Lock without further coordination here.
+            transaction: Optional[StateManager.Transaction
+                                 ] = self._lookup_participant_transaction(
+                                     state_type,
+                                     state_ref,
+                                     context.transaction_root_id,
+                                 )
 
-        if transaction is not None:
-            # Another method on this state within the same transaction
-            # has already started (i.e., calls were made
-            # concurrently). We must wait for that first call to
-            # acquire the per-state lock before we continue here.
-            #
-            # Shield for the same reason as `_committed`:
-            # `acquired_lock` is shared with every other concurrent
-            # call on this state, so a cancellation reaching it would
-            # leave `_transaction_participant_start()` unable to
-            # resolve it.
-            await asyncio.shield(transaction.acquired_lock)
-
-            if transaction.finished():
-                # TODO(benh): add a test case for this!
-                committed_or_aborted = "committed" if transaction.committed(
-                ) else "aborted"
-                raise RuntimeError(
-                    f'Transaction was {committed_or_aborted}; do you have '
-                    'a rogue RPC, e.g., from an asynchronous computation '
-                    'that you forgot to wait for?'
-                )
-            elif transaction.prepared():
-                # TODO(benh): add a test case for when we find out
-                # that a transaction is no longer running due to
-                # trying to watch it and yet we still think we are
-                # running and instead need to stop running.
-                raise RuntimeError(
-                    'Transaction has been prepared; do you have a rogue '
-                    'RPC, e.g., from an asynchronous computation that '
-                    'you forgot to wait for?'
-                )
-            elif transaction.unrecoverable_abort:
-                # Rather than waste cycles on a transaction that will
-                # eventually abort we try and propagate failure sooner.
+            if transaction is not None:
+                # Another method on this state within the same
+                # transaction has already started (i.e., calls were made
+                # concurrently). We must wait for that first call to
+                # acquire the per-state lock before we continue here.
                 #
-                # TODO(while-false): Check code path and add test.
-                raise RuntimeError('Transaction must abort')
-        else:
-            # We are the first call of a transaction to use this
-            # state; create the transaction participant.
-            #
-            # If we can use restart detection for this transaction,
-            # ensure that the last restart was before the start of the
-            # transaction to ensure consistency.
-            root_transaction_id = context.transaction_ids[0]
+                # Shield for the same reason as `_committed`:
+                # `acquired_lock` is shared with every other concurrent
+                # call on this state, so a cancellation reaching it
+                # would leave `_transaction_participant_start()` unable
+                # to resolve it.
+                await asyncio.shield(transaction.acquired_lock)
 
-            using_restart_detection = self._can_use_restart_detection(
-                root_transaction_id, state_type
-            )
-
-            if using_restart_detection:
-                transaction_timestamp_ms = uuid7_timestamp_ms(
-                    root_transaction_id
-                )
-                if (
-                    self._recovery_timestamp_ms is not None and
-                    self._recovery_timestamp_ms > transaction_timestamp_ms
-                ):
-                    # Server recovered after this transaction started,
-                    # which means it may have already participated and
-                    # lost in-memory state when it restarted. Abort with
-                    # `TransactionShouldRetry` (retried like
-                    # `Unavailable`) so the caller retries with a fresh
-                    # transaction; the reason lets the coordinator
-                    # refresh its timestamp, and the retry skips its
-                    # first backoff.
-                    transaction_time = datetime.fromtimestamp(
-                        transaction_timestamp_ms / 1000,
-                        tz=timezone.utc,
-                    ).isoformat()
-                    recovery_time = datetime.fromtimestamp(
-                        self._recovery_timestamp_ms / 1000,
-                        tz=timezone.utc,
-                    ).isoformat()
-                    raise SystemAborted(
-                        TransactionShouldRetry(
-                            reason=TransactionShouldRetry.RESTART_DETECTED,
-                            # The retry is as old as this attempt's
-                            # first attempt.
-                            retry_age=str(
-                                context.transaction_retry_age or
-                                root_transaction_id
-                            ),
-                        ),
-                        message=(
-                            f"Transaction {root_transaction_id} was "
-                            f"created at {transaction_time} but this "
-                            f"server recovered at {recovery_time}; retry "
-                            "required to ensure consistency."
-                        ),
+                if transaction.finished():
+                    # TODO(benh): add a test case for this!
+                    committed_or_aborted = "committed" if transaction.committed(
+                    ) else "aborted"
+                    raise RuntimeError(
+                        f'Transaction was {committed_or_aborted}; do you have '
+                        'a rogue RPC, e.g., from an asynchronous computation '
+                        'that you forgot to wait for?'
                     )
+                elif transaction.prepared():
+                    # TODO(benh): add a test case for when we find out
+                    # that a transaction is no longer running due to
+                    # trying to watch it and yet we still think we are
+                    # running and instead need to stop running.
+                    raise RuntimeError(
+                        'Transaction has been prepared; do you have a rogue '
+                        'RPC, e.g., from an asynchronous computation that '
+                        'you forgot to wait for?'
+                    )
+                elif transaction.unrecoverable_abort:
+                    # Rather than waste cycles on a transaction that
+                    # will eventually abort we try and propagate failure
+                    # sooner.
+                    #
+                    # TODO(while-false): Check code path and add test.
+                    raise RuntimeError('Transaction must abort')
+            else:
+                # We are the first call of a transaction to use this
+                # state; create the transaction participant.
+                #
+                # If we can use restart detection for this transaction,
+                # ensure that the last restart was before the start of
+                # the transaction to ensure consistency.
+                root_transaction_id = context.transaction_ids[0]
 
-            transaction = StateManager.Transaction.from_context(
-                context,
-                tasks_dispatcher,
-                using_restart_detection=using_restart_detection,
-            )
+                using_restart_detection = self._can_use_restart_detection(
+                    root_transaction_id, state_type
+                )
 
-            await self._transaction_participant_start(
-                context,
+                if using_restart_detection:
+                    transaction_timestamp_ms = uuid7_timestamp_ms(
+                        root_transaction_id
+                    )
+                    if (
+                        self._recovery_timestamp_ms is not None and
+                        self._recovery_timestamp_ms > transaction_timestamp_ms
+                    ):
+                        # Server recovered after this transaction
+                        # started, which means it may have already
+                        # participated and lost in-memory state when it
+                        # restarted. Abort with `TransactionShouldRetry`
+                        # (retried like `Unavailable`) so the caller
+                        # retries with a fresh transaction; the reason
+                        # lets the coordinator refresh its timestamp,
+                        # and the retry skips its first backoff.
+                        transaction_time = datetime.fromtimestamp(
+                            transaction_timestamp_ms / 1000,
+                            tz=timezone.utc,
+                        ).isoformat()
+                        recovery_time = datetime.fromtimestamp(
+                            self._recovery_timestamp_ms / 1000,
+                            tz=timezone.utc,
+                        ).isoformat()
+                        raise SystemAborted(
+                            TransactionShouldRetry(
+                                reason=TransactionShouldRetry.RESTART_DETECTED,
+                                # The retry is as old as this attempt's
+                                # first attempt.
+                                retry_age=str(
+                                    context.transaction_retry_age or
+                                    root_transaction_id
+                                ),
+                            ),
+                            message=(
+                                f"Transaction {root_transaction_id} was "
+                                f"created at {transaction_time} but this "
+                                f"server recovered at {recovery_time}; retry "
+                                "required to ensure consistency."
+                            ),
+                        )
+
+                transaction = StateManager.Transaction.from_context(
+                    context,
+                    tasks_dispatcher,
+                    using_restart_detection=using_restart_detection,
+                )
+
+                await self._transaction_participant_start(
+                    context,
+                    state_type,
+                    state_ref,
+                    transaction,
+                )
+
+            assert transaction is not None
+
+            # Always add ourselves as a transaction participant, even if
+            # this is not the first time using this state within the
+            # transaction so that nested transactions will get all of
+            # their participants in order to relinquish ownership.
+            context.participants.add(
                 state_type,
                 state_ref,
-                transaction,
+                # Add ourselves as a read-only transaction participant
+                # iff we have no effects, which means we hold the shared
+                # lock AND we have no idempotency key (that is an
+                # effect, even if we never mutated state) AND we are
+                # using restart detection (without restart detection,
+                # e.g., for types like `SortedMap` we can't elide the
+                # prepare/commit).
+                #
+                # If we later upgrade the lock, e.g., because a
+                # `writer()` on this state gets called or a
+                # `transaction()` has effects that require the exclusive
+                # lock, then we'll update `context.participants` to
+                # indicate that this participant is not read-only which
+                # correctly wins/taints as we merge participants back up
+                # to the coordinator.
+                read_only=(
+                    transaction.mode == Lock.Mode.SHARED and
+                    context.idempotency_key is None and
+                    transaction.using_restart_detection
+                ),
             )
 
-        assert transaction is not None
+            # Call must have "ownership" in order proceed. Unlike
+            # shared/exclusive locks on the state, which synchronize
+            # independent writers/transactions on the same state,
+            # "ownership" allows multiple writers/transactions _within_
+            # the same transaction to execute atomically. Ownership is
+            # claimed and relinquished as part of
+            # `transaction.ownership()`, adhering to the protocol that
+            # enables nested transactions to correctly "commit" or
+            # "abort".
+            async with transaction.ownership(
+                context,
+                lock=self._entry(state_type, state_ref).lock,
+                deadline=OWNERSHIP_DEADLINE_DEFAULT,
+            ):
+                try:
+                    yield transaction
 
-        # Always add ourselves as a transaction participant, even if
-        # this is not the first time using this state within the
-        # transaction so that nested transactions will get all of
-        # their participants in order to relinquish ownership.
-        context.participants.add(
-            state_type,
-            state_ref,
-            # Add ourselves as a read-only transaction participant iff
-            # we have no effects, which means we hold the shared lock
-            # AND we have no idempotency key (that is an effect, even
-            # if we never mutated state) AND we are using restart
-            # detection (without restart detection, e.g., for types
-            # like `SortedMap` we can't elide the prepare/commit).
-            #
-            # If we later upgrade the lock, e.g., because a `writer()`
-            # on this state gets called or a `transaction()` has
-            # effects that require the exclusive lock, then we'll
-            # update `context.participants` to indicate that this
-            # participant is not read-only which correctly wins/taints
-            # as we merge participants back up to the coordinator.
-            read_only=(
-                transaction.mode == Lock.Mode.SHARED and
-                context.idempotency_key is None and
-                transaction.using_restart_detection
-            ),
-        )
-
-        # Call must have "ownership" in order proceed. Unlike
-        # shared/exclusive locks on the state, which synchronize
-        # independent writers/transactions on the same state,
-        # "ownership" allows multiple writers/transactions _within_
-        # the same transaction to execute atomically. Ownership is
-        # claimed and relinquished as part of
-        # `transaction.ownership()`, adhering to the protocol that
-        # enables nested transactions to correctly "commit" or
-        # "abort".
-        async with transaction.ownership(
-            context,
-            lock=self._entry(state_type, state_ref).lock,
-            deadline=OWNERSHIP_DEADLINE_DEFAULT,
-        ):
-            try:
-                yield transaction
-
-                # Now that control has resumed here we're exiting the
-                # context manager so we can validate the user is following
-                # the transaction requirements.
-                self.validate_transaction_participant(context, transaction)
-
-                # The method has returned normally, but it is possible
-                # that it caught and swallowed an unrecoverable abort;
-                # raise so the abort flows back through our caller's
-                # stub, marks the caller unrecoverable too, and
-                # cascades up to the coordinator to abort the whole
-                # transaction.
-                if context.transaction_unrecoverable_abort is not None:
-                    transaction.unrecoverable_abort = True
-                    raise context.transaction_unrecoverable_abort
-            except BaseException as exception:
-                # Transaction doesn't need to abort if this is from
-                # the backend and recoverable, i.e., declared or
-                # generated by Reboot: a caller can catch it and the
-                # transaction can still commit.
-                if (
-                    aborted_type is not None and
-                    aborted_type.is_from_backend_and_recoverable(exception)
-                ):
-                    if context.transaction_unrecoverable_abort is not None:
-                        # We have a recoverable abort, but the
-                        # transaction is already doomed.
-                        transaction.unrecoverable_abort = True
-                        raise context.transaction_unrecoverable_abort
-
-                    # We don't need to abort, but we do need to validate
-                    # the user is following the transaction requirements.
+                    # Now that control has resumed here we're exiting
+                    # the context manager so we can validate the user is
+                    # following the transaction requirements.
                     self.validate_transaction_participant(context, transaction)
 
-                    raise
+                    # The method has returned normally, but it is
+                    # possible that it caught and swallowed an
+                    # unrecoverable abort; raise so the abort flows back
+                    # through our caller's stub, marks the caller
+                    # unrecoverable too, and cascades up to the
+                    # coordinator to abort the whole transaction.
+                    if context.transaction_unrecoverable_abort is not None:
+                        transaction.unrecoverable_abort = True
+                        raise context.transaction_unrecoverable_abort
+                except BaseException as exception:
+                    # Transaction doesn't need to abort if this is from
+                    # the backend and recoverable, i.e., declared or
+                    # generated by Reboot: a caller can catch it and the
+                    # transaction can still commit.
+                    if (
+                        aborted_type is not None and aborted_type.
+                        is_from_backend_and_recoverable(exception)
+                    ):
+                        if context.transaction_unrecoverable_abort is not None:
+                            # We have a recoverable abort, but the
+                            # transaction is already doomed.
+                            transaction.unrecoverable_abort = True
+                            raise context.transaction_unrecoverable_abort
 
-                # All other errors are unrecoverable and abort the
-                # transaction.
-                transaction.unrecoverable_abort = True
-                raise
-            finally:
-                # Start watching the transaction.
-                #
-                # This needs to be done _after_ the servicer method has
-                # completed because if we find out via watching that the
-                # transaction is committed/aborted we will finish the
-                # transaction, remove it from the state's
-                # `participant_transactions` (allowing other
-                # transactions to proceed), and release
-                # the lock, which can not be done until after the
-                # servicer method has completed!
-                #
-                # NOTE: we CAN NOT preemptively finish the transaction,
-                # e.g., to allow other writers or transactions to proceed,
-                # because it's possible that this state type might be
-                # re-involved in the same transaction until the
-                # transaction has finished.
-                #
-                # Also, the watch task may already be started by a
-                # different RPC (or by recovery) and we only want one of
-                # them!
-                #
-                # Finally, the transaction may already be completed if the
-                # coordinator == participant and two phase commit was
-                # successful so we don't need to watch anything.
-                if (
-                    transaction.watch_task is None and
-                    not transaction.finished()
-                ):
-                    transaction.watch_task = asyncio.create_task(
-                        self._transaction_participant_watch(
-                            context.application_id,
-                            context.channel_manager,
-                            transaction,
-                        ),
-                        name=
-                        f'_transaction_participant_watch(...) in {__name__}',
-                    )
+                        # We don't need to abort, but we do need to
+                        # validate the user is following the transaction
+                        # requirements.
+                        self.validate_transaction_participant(
+                            context, transaction
+                        )
+
+                        raise
+
+                    # All other errors are unrecoverable and abort the
+                    # transaction.
+                    transaction.unrecoverable_abort = True
+                    raise
+                finally:
+                    # Start watching the transaction.
+                    #
+                    # This needs to be done _after_ the servicer method
+                    # has completed because if we find out via watching
+                    # that the transaction is committed/aborted we will
+                    # finish the transaction, remove it from the state
+                    # instance's `participant_transactions` (allowing
+                    # other transactions to proceed), and release the
+                    # lock, which can not be done until after the
+                    # servicer method has completed!
+                    #
+                    # NOTE: we CAN NOT preemptively finish the
+                    # transaction, e.g., to allow other writers or
+                    # transactions to proceed, because it's possible
+                    # that this state type might be re-involved in the
+                    # same transaction until the transaction has
+                    # finished.
+                    #
+                    # Also, the watch task may already be started by a
+                    # different RPC (or by recovery) and we only want
+                    # one of them!
+                    #
+                    # Finally, the transaction may already be completed
+                    # if the coordinator == participant and two phase
+                    # commit was successful so we don't need to watch
+                    # anything.
+                    if (
+                        transaction.watch_task is None and
+                        not transaction.finished()
+                    ):
+                        transaction.watch_task = asyncio.create_task(
+                            self._transaction_participant_watch(
+                                context.application_id,
+                                context.channel_manager,
+                                transaction,
+                            ),
+                            name=
+                            f'_transaction_participant_watch(...) in {__name__}',
+                        )
 
     async def _upgrade_lock(
         self,
@@ -3606,11 +3760,14 @@ class SidecarStateManager(
 
         queue: asyncio.Queue[_StreamingReaderItem] = asyncio.Queue()
 
+        hold: Optional[StateCacheHold] = None
         if transaction is None:
-            self._entry(
-                state_type_name,
-                state_ref,
-            ).streaming_readers.append(queue)
+            # Hold the state instance while the reader is subscribed, so
+            # that its queue is not evicted with it.
+            hold = self._cache(state_type_name).hold(
+                (state_type_name, state_ref)
+            )
+            hold.entry.streaming_readers.append(queue)
         else:
             assert context.transaction_ids is not None
             transaction.streaming_readers.append(
@@ -3672,12 +3829,11 @@ class SidecarStateManager(
         finally:
             # Remove our queue from the list so that states aren't
             # added to it anymore.
-            if transaction is None:
-                self._entry(
-                    state_type_name,
-                    state_ref,
-                ).streaming_readers.remove(queue)
+            if hold is not None:
+                hold.entry.streaming_readers.remove(queue)
+                hold.release()
             else:
+                assert transaction is not None
                 assert context.transaction_ids is not None
                 transaction.streaming_readers.remove(
                     (context.transaction_ids, queue)
@@ -3944,62 +4100,65 @@ class SidecarStateManager(
         state_ref = StateRef(task_effect.task_id.state_ref)
         response, status = response_or_status
 
-        async with self._entry(state_type,
-                               state_ref).lock.exclusive(deadline=None):
-            # Store response and mark this Task as completed in
-            # persistent storage. Even though we're writing here, we're
-            # not writing the actor's state.
-            task_response: Optional[any_pb2.Any] = None
-            task_error: Optional[any_pb2.Any] = None
-            if status is not None:
-                assert response is None
+        with self._call_in_flight(state_type, state_ref):
+            async with self._entry(state_type,
+                                   state_ref).lock.exclusive(deadline=None):
+                # Store response and mark this Task as completed in
+                # persistent storage. Even though we're writing here, we're
+                # not writing the actor's state.
+                task_response: Optional[any_pb2.Any] = None
+                task_error: Optional[any_pb2.Any] = None
+                if status is not None:
+                    assert response is None
 
-                task_error = any_pb2.Any()
-                task_error.Pack(status)
-            else:
-                assert response is not None
+                    task_error = any_pb2.Any()
+                    task_error.Pack(status)
+                else:
+                    assert response is not None
 
-                task_response = any_pb2.Any()
-                task_response.Pack(response)
+                    task_response = any_pb2.Any()
+                    task_response.Pack(response)
 
-            assert task_response is not None or task_error is not None
+                assert task_response is not None or task_error is not None
 
-            await self._store(
-                state_type=state_type,
-                state_ref=state_ref,
-                task=database_pb2.Task(
-                    task_id=task_effect.task_id,
-                    method=task_effect.method_name,
-                    status=database_pb2.Task.Status.COMPLETED,
-                    request=task_effect.request.SerializeToString(),
-                    response=task_response,
-                    error=task_error,
-                ),
-            )
-
-            idempotent_mutations = self._entry(
-                state_type,
-                state_ref,
-            ).idempotent_mutations
-            if idempotent_mutations is not None:
-                # Clean up per-workflow tracking so the sets in
-                # `IdempotentMutations` don't grow unboundedly.
-                workflow_id = uuid.UUID(bytes=task_effect.task_id.task_uuid)
-
-                # Since we clean workflow iterations when the iteration
-                # is done and we continue with the next one, we will
-                # miss cleaning up the workflow iteration for the last
-                # iteration of a loop, i.e. when we break/return/raise
-                # an error. If we raise a declared error - we will
-                # eventually call `complete_task()` which should clean
-                # the workflow iteration, but when the error was not
-                # declared - we don't want to clear the workflow
-                # iteration, since we might need it on a workflow retry.
-                idempotent_mutations.complete_workflow_iteration(
-                    workflow_id,
-                    task_effect.iteration,
+                await self._store(
+                    state_type=state_type,
+                    state_ref=state_ref,
+                    task=database_pb2.Task(
+                        task_id=task_effect.task_id,
+                        method=task_effect.method_name,
+                        status=database_pb2.Task.Status.COMPLETED,
+                        request=task_effect.request.SerializeToString(),
+                        response=task_response,
+                        error=task_error,
+                    ),
                 )
-                idempotent_mutations.complete_workflow(workflow_id)
+
+                idempotent_mutations = self._entry(
+                    state_type,
+                    state_ref,
+                ).idempotent_mutations
+                if idempotent_mutations is not None:
+                    # Clean up per-workflow tracking so the sets in
+                    # `IdempotentMutations` don't grow unboundedly.
+                    workflow_id = uuid.UUID(
+                        bytes=task_effect.task_id.task_uuid
+                    )
+
+                    # Since we clean workflow iterations when the iteration
+                    # is done and we continue with the next one, we will
+                    # miss cleaning up the workflow iteration for the last
+                    # iteration of a loop, i.e. when we break/return/raise
+                    # an error. If we raise a declared error - we will
+                    # eventually call `complete_task()` which should clean
+                    # the workflow iteration, but when the error was not
+                    # declared - we don't want to clear the workflow
+                    # iteration, since we might need it on a workflow retry.
+                    idempotent_mutations.complete_workflow_iteration(
+                        workflow_id,
+                        task_effect.iteration,
+                    )
+                    idempotent_mutations.complete_workflow(workflow_id)
 
     @asynccontextmanager
     async def task_workflow(
@@ -4112,31 +4271,32 @@ class SidecarStateManager(
                         if inspect.isawaitable(result):
                             await result
 
-                    async with self._entry(state_type,
-                                           state_ref).lock.exclusive(
-                                               deadline=None
-                                           ):
-                        task_effect.iteration += 1
+                    with self._call_in_flight(state_type, state_ref):
+                        async with self._entry(state_type,
+                                               state_ref).lock.exclusive(
+                                                   deadline=None
+                                               ):
+                            task_effect.iteration += 1
 
-                        await self._store(
-                            state_type=state_type,
-                            state_ref=state_ref,
-                            task=task_effect.to_sidecar_task(),
-                        )
+                            await self._store(
+                                state_type=state_type,
+                                state_ref=state_ref,
+                                task=task_effect.to_sidecar_task(),
+                            )
 
-                    idempotent_mutations = self._entry(
-                        state_type,
-                        state_ref,
-                    ).idempotent_mutations
-                    if idempotent_mutations is not None:
-                        # The completed iteration's mutations will never
-                        # be queried again; drop its tracking entry.
-                        workflow_id = uuid.UUID(
-                            bytes=task_effect.task_id.task_uuid
-                        )
-                        idempotent_mutations.complete_workflow_iteration(
-                            workflow_id, completed_iteration
-                        )
+                        idempotent_mutations = self._entry(
+                            state_type,
+                            state_ref,
+                        ).idempotent_mutations
+                        if idempotent_mutations is not None:
+                            # The completed iteration's mutations will never
+                            # be queried again; drop its tracking entry.
+                            workflow_id = uuid.UUID(
+                                bytes=task_effect.task_id.task_uuid
+                            )
+                            idempotent_mutations.complete_workflow_iteration(
+                                workflow_id, completed_iteration
+                            )
 
                     on_loop_iteration(
                         # The number of the anticipated next iteration.
@@ -4424,6 +4584,12 @@ class SidecarStateManager(
     ) -> Optional[database_pb2.IdempotentMutation]:
         """Override of StateManager.check_for_idempotent_mutation(...)
         for SidecarStateManager.
+
+        A call counts as in flight on the state instance until this
+        returns. A caller that goes on to perform the mutation must
+        enter `transactionally()` without yielding to the event loop
+        in between, so that the state instance has a call in flight
+        without a break from this check until the mutation is stored.
         """
         if context.idempotency_key is None:
             return None
@@ -4434,177 +4600,149 @@ class SidecarStateManager(
         state_type_name = context.state_type_name
         state_ref = context._state_ref
 
-        # If there's an in-flight transaction for this state with a
-        # matching idempotency key, wait for it to finish rather than
-        # starting a duplicate. After it commits the normal check below
-        # will find the cached response. This avoids
-        # https://github.com/reboot-dev/mono/issues/5361.
-        transaction: Optional[StateManager.Transaction]
-        if isinstance(context, TransactionContext) and not context.nested:
-            # Need to check every in-flight transaction on this state
-            # for a matching idempotency key because under a shared
-            # lock multiple transactions may coexist.
-            for transaction in self._lookup_participant_transactions(
-                state_type_name, state_ref
-            ).values():
-                if (
-                    transaction.idempotency_key == context.idempotency_key or
-                    # A prepared transaction recovered after a restart
-                    # has `idempotency_key == None`, but its recovered
-                    # uncommitted idempotent mutations are keyed by the
-                    # idempotency keys of the calls that produced them,
-                    # including the transaction's own, so a key match
-                    # means this call is a duplicate of that
-                    # transaction.
-                    context.idempotency_key in transaction.idempotent_mutations
-                ):
-                    await transaction
-                    break
+        with self._call_in_flight(state_type_name, state_ref):
+            # If there's an in-flight transaction for this state with a
+            # matching idempotency key, wait for it to finish rather
+            # than starting a duplicate. After it commits the normal
+            # check below will find the cached response. This avoids
+            # https://github.com/reboot-dev/mono/issues/5361.
+            transaction: Optional[StateManager.Transaction]
+            if isinstance(context, TransactionContext) and not context.nested:
+                # Need to check every in-flight transaction on this
+                # state for a matching idempotency key because under a
+                # shared lock multiple transactions may coexist.
+                for transaction in self._lookup_participant_transactions(
+                    state_type_name, state_ref
+                ).values():
+                    if (
+                        transaction.idempotency_key == context.idempotency_key
+                        or
+                        # A prepared transaction recovered after a
+                        # restart has `idempotency_key == None`, but its
+                        # recovered uncommitted idempotent mutations are
+                        # keyed by the idempotency keys of the calls
+                        # that produced them, including the
+                        # transaction's own, so a key match means this
+                        # call is a duplicate of that transaction.
+                        context.idempotency_key
+                        in transaction.idempotent_mutations
+                    ):
+                        await transaction
+                        break
 
-        # Recover idempotent mutations on demand if necessary.
-        #
-        # NOTE: we do this even if we are within a transaction because
-        # once this transaction completes we need to have already
-        # recovered the idempotent mutations.
-        #
-        # Likewise, we do this even if the state has not yet been
-        # constructed because we might be about to construct the
-        # state.
-        #
-        # TODO: in the event we do recover idempotent mutations for a
-        # state that doesn't get constructed, we'll need/want to
-        # remove this entry, but we should do that generically across
-        # all data structures that are storing state via some LRU like
-        # mechanism.
-        entry = self._entry(state_type_name, state_ref)
-
-        if entry.idempotent_mutations is None:
-            # Check for an in progress call to the database (from
-            # another concurrent caller or `preload()`) and await it
-            # if it exists.
+            # Recover idempotent mutations on demand if necessary.
             #
-            # NOTE: we don't take the future here because we want any
-            # other concurrent callers or calls to `preload()` to not
-            # start redundant calls into the database. If the future
-            # resolves and it came from `preload()` (i.e., the future
-            # has a list of idempotent mutations) then we'll handle
-            # removing the future from the state's
-            # `idempotent_mutations_load`.
-            load = entry.idempotent_mutations_load
-            if load is not None:
-                idempotent_mutations: Optional[list[
-                    database_pb2.IdempotentMutation]] = None
-                try:
-                    idempotent_mutations = await load
-                except asyncio.CancelledError:
-                    # Propagate any cancellations, e.g., if the RPC
-                    # that instigated this call to
-                    # `check_for_idempotent_mutation()` was cancelled.
-                    #
-                    # NOTE: this doesn't cancel `load` since it is a
-                    # future not a task.
-                    raise
-                except Exception:
-                    # Fall back to our own RPC.
-                    pass
+            # NOTE: we do this even if we are within a transaction
+            # because once this transaction completes we need to have
+            # already recovered the idempotent mutations.
+            #
+            # Likewise, we do this even if the state has not yet been
+            # constructed because we might be about to construct the
+            # state.
+            entry = self._entry(state_type_name, state_ref)
 
-                # If `idempotent_mutations` is not `None` then
-                # `preload()` must have completed and we need to store
-                # the idempotent mutations, unless another waiter
-                # already took care of that and the state now has its
-                # `idempotent_mutations`.
-                if (
-                    idempotent_mutations is not None and
-                    entry.idempotent_mutations is None
-                ):
-                    entry.idempotent_mutations = IdempotentMutations(
-                        state_type_name=state_type_name,
-                        state_ref=state_ref,
-                        database_client=self._database_client,
-                        idempotent_mutations=idempotent_mutations,
-                    )
-                    # Also need to remove future that was created by
-                    # `preload()`.
-                    assert entry.idempotent_mutations_load is load
-                    entry.idempotent_mutations_load = None
-
-            # Need to do our own loading, i.e., either no concurrent
-            # caller or no `preload()` or `preload()` failed.
             if entry.idempotent_mutations is None:
-                # Create a future so concurrent callers and
-                # `preload()` don't also try.
-                load = asyncio.get_event_loop().create_future()
-                entry.idempotent_mutations_load = load
-                try:
-                    entry.idempotent_mutations = (
-                        await IdempotentMutations.recover(
-                            state_type_name,
-                            state_ref,
-                            self._database_client,
+                # Check for an in progress call to the database (from
+                # another concurrent caller or `preload()`) and await it
+                # if it exists. Whoever made that call stores the
+                # idempotent mutations with the state instance and
+                # removes the future.
+                load = entry.idempotent_mutations_load
+                if load is not None:
+                    try:
+                        await load
+                    except asyncio.CancelledError:
+                        # Propagate any cancellations, e.g., if the RPC
+                        # that instigated this call to
+                        # `check_for_idempotent_mutation()` was
+                        # cancelled.
+                        #
+                        # NOTE: this doesn't cancel `load` since it is a
+                        # future not a task.
+                        raise
+                    except Exception:
+                        # Fall back to our own RPC.
+                        pass
+
+                # Need to do our own loading, i.e., either no concurrent
+                # caller or no `preload()` or `preload()` failed.
+                if entry.idempotent_mutations is None:
+                    # Create a future so concurrent callers and
+                    # `preload()` don't also try.
+                    load = asyncio.get_event_loop().create_future()
+                    entry.idempotent_mutations_load = load
+                    try:
+                        entry.idempotent_mutations = (
+                            await IdempotentMutations.recover(
+                                state_type_name,
+                                state_ref,
+                                self._database_client,
+                            )
                         )
-                    )
-                    load.set_result(None)
-                except:
-                    # Loading failed, signal to any waiters that they
-                    # should try themselves. We use `set_exception()`
-                    # (not `cancel()`) so consumers can distinguish
-                    # when they are cancelled.
-                    load.set_exception(RuntimeError("Loading failed"))
-                    raise
-                finally:
-                    # We are responsible for cleaning up our future.
-                    assert entry.idempotent_mutations_load is load
-                    entry.idempotent_mutations_load = None
+                        load.set_result(None)
+                    except:
+                        # Loading failed, signal to any waiters that
+                        # they should try themselves. We use
+                        # `set_exception()` (not `cancel()`) so
+                        # consumers can distinguish when they are
+                        # cancelled.
+                        load.set_exception(RuntimeError("Loading failed"))
+                        raise
+                    finally:
+                        # We are responsible for cleaning up our future.
+                        assert entry.idempotent_mutations_load is load
+                        entry.idempotent_mutations_load = None
 
-        assert entry.idempotent_mutations is not None
+            assert entry.idempotent_mutations is not None
 
-        idempotent_mutation: Optional[database_pb2.IdempotentMutation] = (
-            await entry.idempotent_mutations.get(
-                context.idempotency_key,
-                workflow_id=context.workflow_id,
-                workflow_iteration=context.workflow_iteration,
-            )
-        )
-
-        # If we haven't found an idempotent mutation and we're within
-        # a transaction, check and see if the transaction includes it.
-        if idempotent_mutation is None and context.transaction_ids is not None:
-            assert context.transaction_root_id is not None
-            transaction = self._lookup_participant_transaction(
-                state_type_name,
-                state_ref,
-                context.transaction_root_id,
+            idempotent_mutation: Optional[database_pb2.IdempotentMutation] = (
+                await entry.idempotent_mutations.get(
+                    context.idempotency_key,
+                    workflow_id=context.workflow_id,
+                    workflow_iteration=context.workflow_iteration,
+                )
             )
 
-            if (
-                transaction is not None and
-                context.transaction_root_id == transaction.root_id
-            ):
-                idempotent_mutation = transaction.idempotent_mutations.get(
-                    context.idempotency_key
+            # If we haven't found an idempotent mutation and we're
+            # within a transaction, check and see if the transaction
+            # includes it.
+            if idempotent_mutation is None and context.transaction_ids is not None:
+                assert context.transaction_root_id is not None
+                transaction = self._lookup_participant_transaction(
+                    state_type_name,
+                    state_ref,
+                    context.transaction_root_id,
                 )
 
-        # Trigger reactive readers in the React generated code to
-        # observe the idempotent mutation.  While they might have
-        # _already_ observed this mutation, this is important in order
-        # to ensure we propagate all the way back to the React
-        # generated code which may be waiting for this mutation to be
-        # observed.
-        #
-        # Note that we only do this if we're not in a transaction, as
-        # it is not until the end of the transaction that a React
-        # generated reactive reader would see any updates.
-        if context.transaction_ids is None and idempotent_mutation is not None:
-            state = entry.state
+                if (
+                    transaction is not None and
+                    context.transaction_root_id == transaction.root_id
+                ):
+                    idempotent_mutation = transaction.idempotent_mutations.get(
+                        context.idempotency_key
+                    )
 
-            # If state is `None` then we don't have any reactive
-            # readers otherwise the state will have already been
-            # `_load()`ed.
-            if state is not None:
-                for queue in entry.streaming_readers:
-                    queue.put_nowait((state, context.idempotency_key))
+            # Trigger reactive readers in the React generated code to
+            # observe the idempotent mutation.  While they might have
+            # _already_ observed this mutation, this is important in
+            # order to ensure we propagate all the way back to the React
+            # generated code which may be waiting for this mutation to
+            # be observed.
+            #
+            # Note that we only do this if we're not in a transaction,
+            # as it is not until the end of the transaction that a React
+            # generated reactive reader would see any updates.
+            if context.transaction_ids is None and idempotent_mutation is not None:
+                state = entry.state
 
-        return idempotent_mutation
+                # If state is `None` then we don't have any reactive
+                # readers otherwise the state will have already been
+                # `_load()`ed.
+                if state is not None:
+                    for queue in entry.streaming_readers:
+                        queue.put_nowait((state, context.idempotency_key))
+
+            return idempotent_mutation
 
     async def load_task_response(
         self,
@@ -4622,12 +4760,16 @@ class SidecarStateManager(
     ) -> StateT:
         """Override of StateManager.read(...) for SidecarStateManager."""
         assert_type(context, [WorkflowContext])
-        state = await self._load(context, state_type, authorize=None)
-        # Make a copy of `state` in case the caller happens to set any
-        # fields it won't be seen by any other methods.
-        state_copy = state_type()
-        state_copy.CopyFrom(state)
-        return state_copy
+        with self._call_in_flight(
+            context.state_type_name,
+            context._state_ref,
+        ):
+            state = await self._load(context, state_type, authorize=None)
+            # Make a copy of `state` in case the caller happens to set
+            # any fields it won't be seen by any other methods.
+            state_copy = state_type()
+            state_copy.CopyFrom(state)
+            return state_copy
 
     async def _transaction_participant_start(
         self,
@@ -4649,10 +4791,11 @@ class SidecarStateManager(
         # the same transaction can wait until we've acquired the lock.
         # The caller's check and this insert have no `await` between
         # them, so we cannot race with another caller.
-        transactions = self._entry(
-            state_type,
-            state_ref,
-        ).participant_transactions
+        # The transaction holds the state instance until it completes,
+        # so that its lock is not evicted while it is in flight.
+        hold = self._cache(state_type).hold((state_type, state_ref))
+        transaction.cache_hold = hold
+        transactions = hold.entry.participant_transactions
         assert transaction.root_id not in transactions
         transactions[transaction.root_id] = transaction
 
@@ -4688,6 +4831,8 @@ class SidecarStateManager(
         except BaseException as exception:
             transaction.acquired_lock.set_exception(exception)
             del transactions[transaction.root_id]
+            transaction.cache_hold = None
+            hold.release()
             raise
         else:
             transaction.acquired_lock.set_result(None)
@@ -6183,10 +6328,14 @@ class SidecarStateManager(
 
             # This transaction should NOT already be recovered. There
             # may not yet be ANY transactions for this state.
-            transactions = self._entry(
-                transaction.state_type,
-                transaction.state_ref,
-            ).participant_transactions
+            # The transaction holds the state instance until it
+            # completes, so that its lock is not evicted while it is in
+            # flight.
+            hold = self._cache(transaction.state_type).hold(
+                (transaction.state_type, transaction.state_ref)
+            )
+            transaction.cache_hold = hold
+            transactions = hold.entry.participant_transactions
             assert transaction.root_id not in transactions
             transactions[transaction.root_id] = transaction
 
