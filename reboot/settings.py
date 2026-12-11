@@ -338,6 +338,12 @@ ENVVAR_PYTHON_SERVER_BASE64_ARGS = 'REBOOT_PYTHON_SERVER_BASE64_ARGS'
 ENVVAR_REBOOT_CLOUD_VERSION = 'REBOOT_CLOUD_VERSION'
 ENVVAR_REBOOT_CLOUD_DATABASE_ADDRESS = 'REBOOT_CLOUD_DATABASE_ADDRESS'
 
+# The memory limit of the container that a replica runs in, in bytes.
+# A platform sets this where the container has no way to find out its
+# own limit: in a gVisor sandbox the container sees no limit of its own
+# and the memory of all the containers of its pod together.
+ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES = 'REBOOT_REPLICA_MEMORY_LIMIT_BYTES'
+
 # Environment variable that indicates that we are running `bazel test`, which
 # should be set by the test runner. We rely on this to determine whether or not
 # to print stack traces for Node.js errors.

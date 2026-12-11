@@ -11,6 +11,7 @@ from log.log import get_logger
 from pathlib import Path
 from rbt.v1alpha1 import database_pb2
 from reboot.aio.auth.token_verifiers import TokenVerifier
+from reboot.aio.caching import Caching
 from reboot.aio.caller_id import CallerID
 from reboot.aio.contexts import EffectValidation
 from reboot.aio.exceptions import InputError
@@ -312,6 +313,7 @@ class Reboot:
         libraries: Sequence[AbstractLibrary] = [],
         web_framework: WebFramework,
         token_verifier: Optional[TokenVerifier] = None,
+        caching: Optional[Caching] = None,
         initialize: Optional[Callable[[InitializeContext],
                                       Awaitable[None]]] = None,
         initialize_bearer_token: Optional[str] = None,
@@ -338,6 +340,7 @@ class Reboot:
         libraries: Sequence[AbstractLibrary] = [],
         web_framework: Optional[WebFramework] = None,
         token_verifier: Optional[TokenVerifier] = None,
+        caching: Optional[Caching] = None,
         initialize: Optional[Callable[[InitializeContext],
                                       Awaitable[None]]] = None,
         initialize_bearer_token: Optional[str] = None,
@@ -381,6 +384,11 @@ class Reboot:
           3. Disabled in production.
 
         servers: the number of servers to create.
+
+        caching: the capacities of the caches that hold state
+        instances in memory, which the servers share evenly. Whatever
+        this leaves out gets a default picked from the memory of the
+        machine, as `Application`'s `caching` describes.
         """
         if len(await self._config_tracker.get_application_configs()) > 0:
             raise ValueError(
@@ -511,6 +519,7 @@ class Reboot:
                 serviceables=serviceables,
                 web_framework=web_framework,
                 token_verifier=token_verifier,
+                caching=caching,
                 in_process=self._in_process,
                 local_envoy=local_envoy,
                 local_envoy_port=local_envoy_port,

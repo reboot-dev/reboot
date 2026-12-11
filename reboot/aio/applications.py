@@ -21,6 +21,7 @@ from reboot.aio.auth.token_verifiers import (
     CompoundTokenVerifier,
     TokenVerifier,
 )
+from reboot.aio.caching import Caching, _All, replica_memory_limit_bytes
 from reboot.aio.exceptions import InputError
 from reboot.aio.external import ExternalContext, InitializeContext
 from reboot.aio.http import NodeWebFramework, PythonWebFramework, WebFramework
@@ -29,6 +30,10 @@ from reboot.aio.libraries import AbstractLibrary
 from reboot.aio.reboot import Reboot
 from reboot.aio.servers import ConfigServer
 from reboot.aio.servicers import Serviceable, Servicer
+from reboot.aio.state_managers import (
+    DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+    MEMOIZE_TYPE_NAME,
+)
 from reboot.aio.tracing import function_span
 from reboot.aio.types import ServerId, StateTypeName
 from reboot.cli.common import terminal
@@ -66,6 +71,7 @@ from reboot.settings import (
     ENVVAR_REBOOT_EXPECTED_VERSION,
     ENVVAR_REBOOT_LOCAL_ENVOY,
     ENVVAR_REBOOT_LOCAL_ENVOY_PORT,
+    ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES,
     RBT_APPLICATION_EXIT_CODE_BACKWARDS_INCOMPATIBILITY,
 )
 from reboot.version import REBOOT_VERSION
@@ -257,6 +263,7 @@ class Application:
         title: Optional[str] = None,
         description: Optional[str] = None,
         example_prompts: Optional[list[ExamplePrompt]] = None,
+        caching: Optional[dict[type | _All, int]] = None,
     ):
         """
         :param servicers: the types of Reboot-powered servicers that
@@ -303,6 +310,22 @@ class Application:
             application.
         :param example_prompts: a list of `ExamplePrompt` instances
             for using this application in a chat client.
+        :param caching: how much memory each replica of the
+            application may use to hold state instances in memory, in
+            bytes, e.g., `{Special: Gigabytes(4), ALL: Gigabytes(2)}`.
+            A state type that is a key gets a cache of its own; `ALL`
+            is the cache shared by every state type that is not. A
+            state instance that is evicted from a full cache is loaded
+            from the database again the next time it is used.
+            `Memoize`, which holds the results of `memoize()`, always
+            has a cache of its own: `Megabytes(64)` unless it is a key.
+            If `ALL` is not a key it gets what the other caches leave of
+            half of the memory that a replica has, or 0 if every state
+            type is a key; the application fails to start if nothing is
+            left. The capacities, `Memoize`'s default among them, may
+            add up to at most 80% of that memory, and more than half of
+            it logs a warning. If the memory of a replica cannot be
+            found out, `ALL` must be a key unless every state type is.
 
         TODO(benh): update the initialize function to be run in a
         transaction and ensure that the transaction has finished before
@@ -405,6 +428,7 @@ class Application:
         del legacy_grpc_servicers  # To avoid accidental use of the original list.
         self._initialize = initialize
         self._token_verifier = token_verifier
+        self._caching = Caching.from_state_types(caching)
         self._initialize_bearer_token = initialize_bearer_token
         self._oauth = oauth
         self._oauth_server: Optional[OAuthServer] = None
@@ -584,6 +608,10 @@ class Application:
         return self._token_verifier
 
     @property
+    def caching(self) -> Caching:
+        return self._caching
+
+    @property
     def initialize(
         self,
     ) -> Optional[Callable[[InitializeContext], Awaitable[None]]]:
@@ -628,6 +656,33 @@ class Application:
             # provider for this environment (e.g. `prod=None`) fails
             # the config pod with the selector's actionable message.
             self._oauth.provider.get()
+
+    def _require_caching_to_fit_a_replica(self) -> None:
+        """The serve-time validation of `caching` that a config pod
+        runs: a config pod never brings up a state manager, so enforce
+        here that the capacities take no more of a replica's memory
+        than they may, failing the config pod fast rather than letting
+        replicas roll out that refuse to start. A config pod is no
+        replica, and has a smaller memory limit of its own, so the
+        limit to check against is the one that Reboot Cloud gives it
+        for its replicas.
+        """
+        memory_limit_bytes = replica_memory_limit_bytes()
+        assert memory_limit_bytes is not None, (
+            "Expecting Reboot Cloud to set the environment variable "
+            f"`{ENVVAR_REBOOT_REPLICA_MEMORY_LIMIT_BYTES}` on a config pod"
+        )
+        self._caching.with_defaults(
+            default_capacity_bytes_by_state_type={
+                MEMOIZE_TYPE_NAME: DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES,
+            },
+            state_type_names=[
+                state_type_name for serviceable in self._get_serviceables()
+                if (state_type_name := serviceable.state_type_name()
+                   ) is not None
+            ],
+            available_memory_bytes=memory_limit_bytes,
+        )
 
     def _require_oauth_for_auto_construct(self) -> None:
         """Fail fast if the application has auto-construct servicers but
@@ -1142,6 +1197,7 @@ class Application:
             legacy_grpc_servicers=self.legacy_grpc_servicers,
             web_framework=self.web_framework,
             token_verifier=self.token_verifier,
+            caching=self._caching,
             initialize=initialize,
             initialize_bearer_token=self._initialize_bearer_token,
             local_envoy=local_envoy,
@@ -1271,6 +1327,7 @@ class Application:
             if os.environ.get(ENVVAR_REBOOT_MODE) == REBOOT_MODE_CONFIG:
                 try:
                     self._validate_configuration()
+                    self._require_caching_to_fit_a_replica()
                     server = ConfigServer(
                         serviceables=self._get_serviceables(),
                         allowed_origins=self._allowed_origins,

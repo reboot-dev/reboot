@@ -77,6 +77,10 @@ TEST_MEMOIZE_CACHE_CAPACITY_BYTES = 2 * (
     ScalableBloomFilter().size_bytes()
 ) + 1024
 
+# Capacity that the tests give the cache that every other state type
+# shares, which none of them comes close to filling.
+TEST_SHARED_CACHE_CAPACITY_BYTES = 1024 * 1024 * 1024
+
 
 class ScalableBloomFilterTestCase(unittest.IsolatedAsyncioTestCase):
 
@@ -181,6 +185,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
                 server_id="UNUSED",
                 address="UNUSED",
             ),
+            shared_capacity_bytes=TEST_SHARED_CACHE_CAPACITY_BYTES,
             capacity_bytes_by_state_type={
                 MEMOIZE_TYPE_NAME: TEST_MEMOIZE_CACHE_CAPACITY_BYTES,
             },

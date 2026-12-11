@@ -518,6 +518,26 @@ py_test(
 )
 
 py_test(
+    name = "caching_tests_py",
+    srcs = [":caching_tests.py"],
+    main = "caching_tests.py",
+    deps = [
+        ":greeter_py_reboot",
+        ":greeter_servicers_py",
+        "//reboot/aio:applications_py",
+        "//reboot/aio:caching_py",
+        "//reboot/aio:state_managers_py",
+        "//reboot/aio:tests_py",
+        "//reboot/aio:types_py",
+        "//reboot/controller:server_managers_py",
+        "//reboot:settings_py",
+        "//tests/reboot/pydantic/implicit_constructor_with_defaults:servicer_api_py",
+        "//tests/reboot/pydantic/implicit_constructor_with_defaults:servicer_py",
+        "//tests/reboot/pydantic/implicit_constructor_with_defaults:servicer_py_reboot",
+    ],
+)
+
+py_test(
     name = "tasks_tests_py",
     timeout = "long",
     srcs = [":tasks_tests.py"],

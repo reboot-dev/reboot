@@ -256,15 +256,6 @@ MEMOIZE_TYPE_NAME = StateTypeName("reboot.memoize.v1.Memoize")
 # instances in memory.
 DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES = 64 * 1024 * 1024
 
-# Capacity of the cache that holds the state instances of every state
-# type without a cache of its own, unless a `SidecarStateManager` is
-# given another one. It bounds the memory of an application that never
-# asked for a bound, which otherwise grows with every state instance
-# it has ever used until it runs out. It is large so that only an
-# application that was heading there notices: an evicted state
-# instance costs a read from the database the next time it is used.
-DEFAULT_SHARED_CACHE_CAPACITY_BYTES = 1024 * 1024 * 1024
-
 
 def _transaction_deadlock_grace() -> timedelta:
     """How long a transaction waits on a state held by an older
@@ -2036,20 +2027,19 @@ class SidecarStateManager(
         shards: list[database_pb2.ShardInfo],
         placement_client: PlacementClient,
         application_id: ApplicationId,
+        shared_capacity_bytes: int,
         capacity_bytes_by_state_type: Optional[dict[StateTypeName,
                                                     int]] = None,
-        shared_capacity_bytes: int = DEFAULT_SHARED_CACHE_CAPACITY_BYTES,
     ) -> None:
         """
+        :param shared_capacity_bytes: the capacity in bytes of the
+            cache that the state instances of every state type without
+            a cache of its own share.
         :param capacity_bytes_by_state_type: the state types whose
             state instances are held in a cache of their own, with the
             capacity of each cache in bytes. `Memoize` state instances
             are held in a cache of their own with a capacity of
             `DEFAULT_MEMOIZE_CACHE_CAPACITY_BYTES` unless given here.
-        :param shared_capacity_bytes: the capacity in bytes of the
-            cache that the state instances of every other state type
-            share. It is `DEFAULT_SHARED_CACHE_CAPACITY_BYTES` unless
-            given here.
         """
         self._database_client = DatabaseClient(database_address)
         self._shards = shards
