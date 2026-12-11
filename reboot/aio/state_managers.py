@@ -4486,14 +4486,12 @@ class SidecarStateManager(
                 await self._maybe_authorize(authorize, state_copy)
                 yield (state_copy, idempotency_key)
 
-        state = await self._load(
-            context, state_type, authorize=authorize, from_reader=True
-        )
-
-        states = iterator(state)
-
         try:
-            yield states
+            state = await self._load(
+                context, state_type, authorize=authorize, from_reader=True
+            )
+
+            yield iterator(state)
         finally:
             # Remove our queue from the list so that states aren't
             # added to it anymore.

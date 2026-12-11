@@ -840,6 +840,33 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             assert transaction is not None
             self.assertEqual(transaction.mode, Lock.Mode.EXCLUSIVE)
 
+    async def test_streaming_reader_that_fails_to_load_unsubscribes(
+        self
+    ) -> None:
+        """Test that a streaming reader whose first load fails leaves
+        nothing subscribed to the state instance.
+        """
+        state_type = MyGreeterServicer.__state_type_name__
+        state_ref = StateRef.from_id(state_type, "test-1234")
+
+        with self.assertRaises(SystemAborted) as aborted:
+            async with self.state_manager.streaming_reader_idempotency_key(
+                self.create_test_context(
+                    ReaderContext, MyGreeterServicer, "test-1234"
+                ),
+                MyGreeterServicer.__state_type__,
+                authorize=None,
+            ):
+                pass
+
+        self.assertEqual(type(aborted.exception.error), StateNotConstructed)
+        self.assertEqual(
+            self.state_manager._streaming_readers[state_type].get(
+                state_ref, []
+            ),
+            [],
+        )
+
 
 class PresumedDeadlockedNestedTransactionTest(unittest.TestCase):
     """Which nested transaction, if any, a call waiting for ownership
