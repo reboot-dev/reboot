@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import bitarray  # type: ignore[import]
-import enum
 import grpc
-import hashlib
 import inspect
 import itertools
 import log.log
@@ -46,6 +43,7 @@ from reboot.admin.export_import_converters import ExportImportItemConverters
 from reboot.aio import tracing
 from reboot.aio.aborted import Aborted, SystemAborted
 from reboot.aio.backoff import Backoff
+from reboot.aio.bloom_filter import ScalableBloomFilter
 from reboot.aio.concurrently import concurrently
 from reboot.aio.contexts import (
     Context,
@@ -64,9 +62,11 @@ from reboot.aio.internals.tasks_dispatcher import (
     TaskResponseOrStatus,
     TasksDispatcher,
 )
+from reboot.aio.lock import Lock
 from reboot.aio.once import AsyncOnce
 from reboot.aio.placement import PlacementClient
 from reboot.aio.servicers import RebootServiceable, Serviceable
+from reboot.aio.state_cache import StateCacheEntry
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.tracing import asynccontextmanager_span, function_span, span
 from reboot.aio.types import (
@@ -86,7 +86,6 @@ from reboot.settings import ENVVAR_REBOOT_TRANSACTION_DEADLOCK_GRACE_MS
 from reboot.time import DateTimeWithTimeZone
 from reboot.uuidv7 import uuid7_timestamp_ms
 from reboot.wait_for_tasks import wait_for_tasks
-from struct import pack, unpack
 from typing import (
     Any,
     AsyncContextManager,
@@ -94,12 +93,10 @@ from typing import (
     AsyncIterator,
     Awaitable,
     Callable,
-    Literal,
     Optional,
     TypeAlias,
     TypeVar,
     cast,
-    overload,
 )
 
 logger = log.log.get_logger(__name__)
@@ -1729,751 +1726,6 @@ except RuntimeError:
 LOCK_ACQUIRE_DEADLINE_DEFAULT = timedelta(seconds=30)
 
 
-class Lock:
-    """Async per-state shared/exclusive lock with in-place upgrade.
-
-    - `upgrade(...)` allows a caller that already holds `shared` to be
-      promoted to `exclusive`. A caller can upgrade and skip other
-      `exclusive` waiters, preserving the upgrading transaction's
-      shared-consistent view of state. However, at most one upgrade
-      may be pending per lock; a second `upgrade(...)` raises
-      `SystemAborted(Unavailable())` immediately to avoid the deadlock
-      where two shared holders both want to upgrade.
-
-    - `downgrade()` is the inverse: a caller that holds `exclusive` is
-      demoted to `shared`, granting any queued `shared` waiters that
-      are now compatible (queued `exclusive` waiters stay queued). It
-      is synchronous and never fails.
-
-    - Waiters are FIFO among themselves and a new `shared` request
-      does NOT jump the FIFO queue and join an active shared cohort if
-      an exclusive waiter is queued, to guard against exclusive-waiter
-      starvation.
-
-    - Acquires that exceed `deadline` raise
-      `SystemAborted(Unavailable())`; callers retry the surrounding
-      transaction. Passing `deadline=None` means wait forever or until
-      the task is cancelled.
-
-    - A transaction identifies itself by passing its participant as
-      `transaction` when acquiring, upgrading, downgrading, and
-      releasing; `holders` lists the participants currently holding
-      the lock so that a waiter can tell whether an older transaction
-      holds what it needs. A reader or writer outside any transaction
-      passes none and is only counted.
-
-    - A waiter may pass `grace` and `on_grace`: `on_grace()` is called
-      each time `grace` elapses while the waiter is still queued, and
-      may raise to give up the wait, in which case the waiter is
-      removed and the exception propagates. This is how a transaction
-      that has waited on an older transaction's state for longer than
-      the grace period aborts itself instead of deadlocking.
-
-    - A waiter whose `deadline` elapsed or whose task was cancelled
-      may still be granted the hold it queued for, because a release
-      can reach it before it is resumed to take itself off the queue.
-      It hands that hold straight back as it unwinds, so whoever
-      queued behind it is granted a turn of the event loop later.
-
-    The lock is not `asyncio.Task` aware because it is meant to be
-    used across multiple different calls on the same state, i.e.,
-    across transactions. Instead, it tracks shared as a count and
-    ensures a single exclusive holder.
-    """
-
-    class Mode(enum.Enum):
-        SHARED = "shared"
-        EXCLUSIVE = "exclusive"
-
-    class _Waiter:
-        """A queued request for a hold, and the future that a grant of
-        that hold resolves. Only `_maybe_grant_next()` ever resolves
-        it, and it does so at the moment it takes the waiter off the
-        queue, so a resolved future means this waiter holds the lock,
-        even if whoever queued it has since given up."""
-
-        __slots__ = ("mode", "transaction", "future")
-
-        def __init__(
-            self,
-            mode: Lock.Mode,
-            transaction: Optional['StateManager.Transaction'],
-        ) -> None:
-            self.mode = mode
-            # The participant that becomes a holder when the waiter is
-            # granted, if the waiter identified itself.
-            self.transaction = transaction
-            self.future: asyncio.Future[None] = (
-                asyncio.get_event_loop().create_future()
-            )
-
-    def __init__(self) -> None:
-        # Number of shared holders.
-        self._shared: int = 0
-        # `True` while a holder is in exclusive mode.
-        self._exclusive: bool = False
-        # Pending upgrader, if any.
-        self._upgrader: Optional[Lock._Waiter] = None
-        # The participant holding the lock exclusively, if the holder
-        # is a transaction.
-        self._exclusive_holder: Optional['StateManager.Transaction'] = None
-        # The participants holding the lock shared.
-        self._shared_holders: set['StateManager.Transaction'] = set()
-        # FIFO of shared / exclusive waiters; new arrivals append, the
-        # head is granted next.
-        self._waiters: list[Lock._Waiter] = []
-
-    def is_shared_locked(self) -> bool:
-        return self._shared > 0
-
-    def is_exclusive_locked(self) -> bool:
-        return self._exclusive
-
-    def is_locked(self) -> bool:
-        """`True` if the lock is currently held in any mode."""
-        return self.is_shared_locked() or self.is_exclusive_locked()
-
-    @property
-    def holders(self) -> list['StateManager.Transaction']:
-        """The participants currently holding the lock, in either
-        mode."""
-        holders = list(self._shared_holders)
-        if self._exclusive_holder is not None:
-            holders.append(self._exclusive_holder)
-        return holders
-
-    def _add_shared_holder(
-        self,
-        transaction: Optional['StateManager.Transaction'],
-    ) -> None:
-        if transaction is not None:
-            assert transaction not in self._shared_holders, (
-                f"{transaction!r} already holds the lock shared"
-            )
-            self._shared_holders.add(transaction)
-
-    def _remove_shared_holder(
-        self,
-        transaction: Optional['StateManager.Transaction'],
-    ) -> None:
-        if transaction is not None:
-            assert transaction in self._shared_holders, (
-                f"{transaction!r} does not hold the lock shared"
-            )
-            self._shared_holders.remove(transaction)
-
-    def _set_exclusive_holder(
-        self,
-        transaction: Optional['StateManager.Transaction'],
-    ) -> None:
-        assert self._exclusive_holder is None, (
-            f"{self._exclusive_holder!r} already holds the lock exclusively"
-        )
-        self._exclusive_holder = transaction
-
-    def _unset_exclusive_holder(
-        self,
-        transaction: Optional['StateManager.Transaction'],
-    ) -> None:
-        assert self._exclusive_holder is transaction, (
-            f"{transaction!r} does not hold the lock exclusively"
-        )
-        self._exclusive_holder = None
-
-    async def acquire_shared(
-        self,
-        *,
-        deadline: Optional[timedelta],
-        transaction: Optional['StateManager.Transaction'] = None,
-        grace: Optional[timedelta] = None,
-        on_grace: Optional[Callable[[], None]] = None,
-    ) -> None:
-        if self.try_acquire_shared(transaction=transaction):
-            return
-        await self._wait(
-            mode=Lock.Mode.SHARED,
-            transaction=transaction,
-            deadline=deadline,
-            grace=grace,
-            on_grace=on_grace,
-        )
-
-    async def acquire_exclusive(
-        self,
-        *,
-        deadline: Optional[timedelta],
-        transaction: Optional['StateManager.Transaction'] = None,
-        grace: Optional[timedelta] = None,
-        on_grace: Optional[Callable[[], None]] = None,
-    ) -> None:
-        if self.try_acquire_exclusive(transaction=transaction):
-            return
-        await self._wait(
-            mode=Lock.Mode.EXCLUSIVE,
-            transaction=transaction,
-            deadline=deadline,
-            grace=grace,
-            on_grace=on_grace,
-        )
-
-    async def upgrade(
-        self,
-        *,
-        deadline: Optional[timedelta],
-        transaction: Optional['StateManager.Transaction'] = None,
-        grace: Optional[timedelta] = None,
-        on_grace: Optional[Callable[[], None]] = None,
-    ) -> None:
-        """Atomically promote a held shared hold to exclusive.
-
-        Caller MUST already hold a shared hold, as `transaction` if it
-        identified itself. On success the shared hold is consumed and
-        the caller now holds exclusive, as the exclusive holder. On
-        failure (another upgrade pending, or deadline exceeded), the
-        caller still holds the shared.
-        """
-        assert self._shared > 0, (
-            "upgrade() requires the caller to already hold shared"
-        )
-        # If we are the only shared holder, the upgrade is immediate.
-        # (An upgrader pending here is impossible: an upgrader also
-        # holds a shared, so `self._shared == 1` rules out any other
-        # upgrader.)
-        if self._shared == 1 and not self._exclusive:
-            self._shared = 0
-            self._exclusive = True
-            self._remove_shared_holder(transaction)
-            self._set_exclusive_holder(transaction)
-            return
-        # Otherwise lets `_wait` as an upgrade.
-        await self._wait(
-            upgrade=True,
-            transaction=transaction,
-            deadline=deadline,
-            grace=grace,
-            on_grace=on_grace,
-        )
-
-    def downgrade(
-        self,
-        *,
-        transaction: Optional['StateManager.Transaction'] = None,
-    ) -> None:
-        """Atomically demote a held exclusive hold to shared.
-
-        Caller MUST already hold exclusive, as `transaction` if it
-        identified itself. On return the caller holds shared, as a
-        shared holder, and any queued shared waiters (up to the first
-        queued exclusive waiter) are granted now that they are
-        compatible with the caller's shared hold; queued exclusive
-        waiters stay queued. Synchronous and never fails.
-        """
-        assert self._exclusive, (
-            "downgrade() requires the caller to already hold exclusive"
-        )
-        self._exclusive = False
-        # An exclusive holder rules out any shared holders, so we
-        # become the sole shared holder and then grant the compatible
-        # (shared) waiters.
-        assert self._shared == 0
-        self._shared = 1
-        self._unset_exclusive_holder(transaction)
-        self._add_shared_holder(transaction)
-        self._maybe_grant_next(released=Lock.Mode.EXCLUSIVE)
-
-    def release_shared(
-        self,
-        *,
-        transaction: Optional['StateManager.Transaction'] = None,
-    ) -> None:
-        """Releases a shared hold acquired by `transaction`."""
-        assert self._shared > 0
-        self._shared -= 1
-        self._remove_shared_holder(transaction)
-        self._maybe_grant_next(released=Lock.Mode.SHARED)
-
-    def release_exclusive(
-        self,
-        *,
-        transaction: Optional['StateManager.Transaction'] = None,
-    ) -> None:
-        """Releases the exclusive hold acquired, or upgraded to, by
-        `transaction`."""
-        assert self._exclusive
-        self._exclusive = False
-        self._unset_exclusive_holder(transaction)
-        self._maybe_grant_next(released=Lock.Mode.EXCLUSIVE)
-
-    @asynccontextmanager
-    async def shared(
-        self,
-        *,
-        deadline: Optional[timedelta],
-        transaction: Optional['StateManager.Transaction'] = None,
-    ) -> AsyncIterator[None]:
-        await self.acquire_shared(deadline=deadline, transaction=transaction)
-        try:
-            yield
-        finally:
-            self.release_shared(transaction=transaction)
-
-    @asynccontextmanager
-    async def exclusive(
-        self,
-        *,
-        deadline: Optional[timedelta],
-        transaction: Optional['StateManager.Transaction'] = None,
-    ) -> AsyncIterator[None]:
-        await self.acquire_exclusive(
-            deadline=deadline, transaction=transaction
-        )
-        try:
-            yield
-        finally:
-            self.release_exclusive(transaction=transaction)
-
-    def try_acquire_shared(
-        self,
-        *,
-        transaction: Optional['StateManager.Transaction'] = None,
-    ) -> bool:
-        if self._exclusive or self._upgrader is not None:
-            return False
-        # Exclusive-waiter-starvation guard.
-        if any(waiter.mode == Lock.Mode.EXCLUSIVE for waiter in self._waiters):
-            return False
-        self._shared += 1
-        self._add_shared_holder(transaction)
-        return True
-
-    def try_acquire_exclusive(
-        self,
-        *,
-        transaction: Optional['StateManager.Transaction'] = None,
-    ) -> bool:
-        if self._exclusive or self._shared > 0 or self._upgrader is not None:
-            return False
-        self._exclusive = True
-        self._set_exclusive_holder(transaction)
-        return True
-
-    def _remove_waiter(self, waiter: Lock._Waiter) -> None:
-        try:
-            self._waiters.remove(waiter)
-        except ValueError:
-            pass
-
-    @overload
-    async def _wait(
-        self,
-        *,
-        mode: Lock.Mode,
-        transaction: Optional['StateManager.Transaction'],
-        deadline: Optional[timedelta],
-        grace: Optional[timedelta] = None,
-        on_grace: Optional[Callable[[], None]] = None,
-    ) -> None:
-        ...
-
-    @overload
-    async def _wait(
-        self,
-        *,
-        upgrade: Literal[True],
-        transaction: Optional['StateManager.Transaction'],
-        deadline: Optional[timedelta],
-        grace: Optional[timedelta] = None,
-        on_grace: Optional[Callable[[], None]] = None,
-    ) -> None:
-        ...
-
-    async def _wait(
-        self,
-        *,
-        mode: Optional[Lock.Mode] = None,
-        upgrade: bool = False,
-        transaction: Optional['StateManager.Transaction'],
-        deadline: Optional[timedelta],
-        grace: Optional[timedelta] = None,
-        on_grace: Optional[Callable[[], None]] = None,
-    ) -> None:
-        """
-        Construct a waiter and block until it is granted by
-        `_maybe_grant_next`, calling `on_grace()` each time `grace`
-        elapses while still waiting.
-        """
-        assert (grace is None) == (on_grace is None)
-        assert (mode is None) == upgrade
-        if upgrade:
-            mode = Lock.Mode.EXCLUSIVE
-        assert mode is not None
-
-        waiter = Lock._Waiter(mode, transaction)
-
-        if upgrade:
-            # If we've already got a upgrader that is waiting we fail
-            # fast because otherwise each upgrader would sit on their
-            # shared hold and we'd deadlock.
-            if self._upgrader is not None:
-                raise SystemAborted(
-                    Unavailable(),
-                    message=(
-                        "Cannot upgrade shared lock to exclusive: "
-                        "another transaction is already upgrading "
-                        "the same state; retry the transaction."
-                    ),
-                )
-            self._upgrader = waiter
-        else:
-            self._waiters.append(waiter)
-
-        timeout = deadline.total_seconds() if deadline is not None else None
-        try:
-            # Shielded so that our deadline elapsing, or our task being
-            # cancelled, cancels only our wait on the future and not the
-            # future itself. A grant then stays the only thing that can
-            # resolve it, which is what lets us tell below whether the
-            # hold became ours while we were on our way out.
-            if grace is None or on_grace is None:
-                await asyncio.wait_for(
-                    asyncio.shield(waiter.future), timeout=timeout
-                )
-            else:
-                # Wait one grace period at a time so that `on_grace()`
-                # runs each time one elapses, until granted or until
-                # the deadline, which is the same absolute moment it
-                # would have been without a grace period.
-                loop = asyncio.get_running_loop()
-                cutoff = (
-                    loop.time() + timeout if timeout is not None else None
-                )
-                while True:
-                    step = grace.total_seconds()
-                    if cutoff is not None:
-                        step = min(step, max(0.0, cutoff - loop.time()))
-                    try:
-                        await asyncio.wait_for(
-                            asyncio.shield(waiter.future), timeout=step
-                        )
-                        break
-                    except asyncio.TimeoutError:
-                        if cutoff is not None and loop.time() >= cutoff:
-                            raise
-                        on_grace()
-        except BaseException as exception:
-            if waiter.future.done():
-                # A release reached us before we could take ourselves
-                # off the queue, so the hold is ours, and ours to give
-                # back: nothing else will, and a hold nobody releases
-                # leaves the state this lock guards unusable for the
-                # life of the process.
-                if upgrade:
-                    # An upgrade whose caller is interrupted leaves
-                    # that caller holding the shared hold it upgrades
-                    # from, so hand that back rather than releasing
-                    # the exclusive hold outright.
-                    self.downgrade(transaction=waiter.transaction)
-                elif mode == Lock.Mode.SHARED:
-                    self.release_shared(transaction=waiter.transaction)
-                else:
-                    self.release_exclusive(transaction=waiter.transaction)
-            elif upgrade:
-                # Only a grant takes a waiter out of the upgrade slot,
-                # and a granted waiter took the branch above, so the
-                # slot is still ours to empty.
-                assert self._upgrader is waiter
-                self._upgrader = None
-            else:
-                self._remove_waiter(waiter)
-
-            if isinstance(exception, asyncio.TimeoutError):
-                raise SystemAborted(
-                    Unavailable(),
-                    message=(
-                        f"Timed out waiting {timeout:.1f}s to "
-                        f"{'upgrade to' if upgrade else 'acquire'} "
-                        f"{mode.value} lock; retry the transaction."
-                    ),
-                )
-            raise
-
-    def _maybe_grant_next(self, *, released: Lock.Mode) -> None:
-        """Try to grant the next waiter(s) compatible with the
-        current lock state.
-
-        `released` documents which release happened so we can better
-        capture the invariants that follow.
-        """
-        # Either we just released a shared hold or the exclusive hold,
-        # either way there should not be an exclusive hold.
-        assert not self._exclusive
-
-        if self._upgrader is not None:
-            # If we have an upgrader then we must have just released a
-            # shared hold (because an upgrader should already have a
-            # shared hold). An upgrader can be granted if there are no
-            # other remaining shared holders, bypassing any queued
-            # exclusive waiters.
-            assert released == Lock.Mode.SHARED
-            if self._shared == 1:
-                upgrader = self._upgrader
-                self._upgrader = None
-                self._shared = 0
-                self._exclusive = True
-                self._remove_shared_holder(upgrader.transaction)
-                self._set_exclusive_holder(upgrader.transaction)
-                upgrader.future.set_result(None)
-            # While we have an upgrader nothing else gets granted.
-            return
-
-        # Nothing to do if we released a shared hold but still have
-        # shared holders.
-        if released == Lock.Mode.SHARED and self._shared > 0:
-            return
-
-        # Otherwise we just released exclusive or we just released the
-        # last shared hold.
-        assert released == Lock.Mode.EXCLUSIVE or self._shared == 0
-
-        # Grant waiters in FIFO ordering.
-        while self._waiters:
-            waiter = self._waiters[0]
-            if waiter.mode == Lock.Mode.EXCLUSIVE:
-                # We may have granted a shared waiter below if the
-                # _first_ waiter was not exclusive and thus we've now
-                # hit an exclusive waiter and need to return.
-                if self._shared > 0:
-                    return
-                self._waiters.pop(0)
-                self._exclusive = True
-                self._set_exclusive_holder(waiter.transaction)
-                waiter.future.set_result(None)
-                return
-            # The mode is `Lock.Mode.SHARED`.
-            self._waiters.pop(0)
-            self._shared += 1
-            self._add_shared_holder(waiter.transaction)
-            waiter.future.set_result(None)
-            # Continue granting a cohort of shared waiters up until
-            # the first exclusive waiter.
-
-
-class BloomFilter:
-    """
-    Copied from https://github.com/richard-rogers/pybloom3. We're not
-    using pybloom3 (or one of its forks) because they are scantly
-    maintained and we need to modify it sufficiently enough that
-    extending it is not trivial.
-
-    TODO: move this into a generic place if/when we determine that it
-    is not overly specific to our use for idempotent mutations.
-    """
-
-    def __init__(self, capacity: int, error_rate: float):
-        if not capacity > 0:
-            raise ValueError("`capacity` must be > 0")
-        self._capacity = capacity
-
-        if not (0 < error_rate < 1):
-            raise ValueError("`error_rate` must be between 0 and 1")
-        self._error_rate = error_rate
-
-        # Given:
-        #
-        # M = num_bits
-        # k = num_slices
-        # P = error_rate
-        # n = capacity
-        # k = log2(1/P)
-        #
-        # Solving for m = bits_per_slice:
-        #
-        # n ~= M * ((ln(2) ** 2) / abs(ln(P)))
-        # n ~= (k * m) * ((ln(2) ** 2) / abs(ln(P)))
-        # m ~= n * abs(ln(P)) / (k * (ln(2) ** 2))
-        num_slices = int(math.ceil(math.log(1.0 / error_rate, 2)))
-        bits_per_slice = int(
-            math.ceil(
-                (capacity * abs(math.log(error_rate))) /
-                (num_slices * (math.log(2)**2))
-            )
-        )
-
-        self._num_slices = num_slices
-        self._bits_per_slice = bits_per_slice
-        self._num_bits = num_slices * bits_per_slice
-
-        self._count = 0
-
-        self._make_hashes = BloomFilter.make_hashfuncs(
-            self._num_slices,
-            self._bits_per_slice,
-        )
-
-        self._bitarray = bitarray.bitarray(self._num_bits, endian="little")
-        self._bitarray.setall(0)
-
-    @classmethod
-    def make_hashfuncs(cls, num_slices: int, num_bits: int):
-        if num_bits >= (1 << 31):
-            fmt_code, chunk_size = 'Q', 8
-        elif num_bits >= (1 << 15):
-            fmt_code, chunk_size = 'I', 4
-        else:
-            fmt_code, chunk_size = 'H', 2
-        total_hash_bits = 8 * num_slices * chunk_size
-        if total_hash_bits > 384:
-            hashfn = hashlib.sha512
-        elif total_hash_bits > 256:
-            hashfn = hashlib.sha384
-        elif total_hash_bits > 160:
-            hashfn = hashlib.sha256
-        elif total_hash_bits > 128:
-            hashfn = hashlib.sha1
-        else:
-            hashfn = hashlib.md5
-        fmt = fmt_code * (hashfn().digest_size // chunk_size)
-        num_salts, extra = divmod(num_slices, len(fmt))
-        if extra:
-            num_salts += 1
-        salts = tuple(
-            hashfn(hashfn(pack('I', i)).digest()) for i in range(num_salts)
-        )
-
-        def _make_hashfuncs(key: bytes):
-            assert isinstance(key, bytes)
-            i = 0
-            for salt in salts:
-                h = salt.copy()
-                h.update(key)
-                for uint in unpack(fmt, h.digest()):
-                    yield uint % num_bits
-                    i += 1
-                    if i >= num_slices:
-                        return
-
-        return _make_hashfuncs
-
-    def __contains__(self, key: bytes):
-        """Tests a key's membership in this bloom filter."""
-        hashes = self._make_hashes(key)
-        offset = 0
-        for k in hashes:
-            if not self._bitarray[offset + k]:
-                return False
-            offset += self._bits_per_slice
-        return True
-
-    def __len__(self):
-        """Return the number of keys stored by this bloom filter."""
-        return self._count
-
-    @property
-    def capacity(self):
-        """Return the capacity of this bloom filter."""
-        return self._capacity
-
-    @property
-    def error_rate(self):
-        """Return the error rate of this bloom filter."""
-        return self._error_rate
-
-    def add(self, key: bytes, *, skip_check: bool = False):
-        """
-        Adds a key to this bloom filter. If the key already exists in this
-        filter it will return True. Otherwise False.
-        """
-        # If we're not checking for presence while adding then we need
-        # to prematurely fail if we're at capacity, even if the item
-        # we're adding may already be present. If we are checking for
-        # presence, then we can defer failing until we determine that
-        # we are indeed adding to the filter.
-        if skip_check and self._count == self._capacity:
-            raise IndexError("`BloomFilter` is at capacity")
-
-        hashes = self._make_hashes(key)
-        found_all_bits = True
-        offset = 0
-
-        for k in hashes:
-            if (
-                not skip_check and found_all_bits and
-                not self._bitarray[offset + k]
-            ):
-                found_all_bits = False
-                if self._count == self._capacity:
-                    raise IndexError("`BloomFilter` is at capacity")
-            self._bitarray[offset + k] = True
-            offset += self._bits_per_slice
-
-        if skip_check or not found_all_bits:
-            self._count += 1
-            return False
-        else:
-            return True
-
-
-class ScalableBloomFilter:
-
-    # We'll scale up the bloom filters to maximum 1,000,000 entries
-    # with an error rate of 0.0000001 (which will provide a
-    # probability of 1 in 9,994,083) since that is ~4MB which is a
-    # good size for reading/writing rocksdb values.
-    MAX_CAPACITY = 1_000_000
-    INITIAL_CAPACITY = 100
-    ERROR_RATE = 0.0000001
-    # In order to have an error rate of 0.0000001 even as we add bloom
-    # filters we need to adjust the error rate of each added bloom
-    # filter so that the sum of the error rates converge to
-    # 0.0000001. We do that with a gentle tightening ratio of 0.9
-    # because we're not sure how many filters we may need to add.
-    TIGHTENING_RATIO = 0.9
-
-    def __init__(self):
-        self._filters = [
-            BloomFilter(
-                capacity=self.INITIAL_CAPACITY,
-                error_rate=self.ERROR_RATE,
-            )
-        ]
-
-    def __contains__(self, key: bytes):
-        for filter in reversed(self._filters):
-            if key in filter:
-                return True
-        return False
-
-    def add(self, key: bytes):
-        if key in self:
-            return True
-
-        filter = self._filters[-1]
-
-        # Add another filter if we've run out of capacity.
-        if len(filter) == filter.capacity:
-            filter = BloomFilter(
-                # Increase the capacity 10x, unless we're already at
-                # 1,000,000 entries, in which case keep it that size.
-                capacity=(
-                    filter.capacity if filter.capacity == self.MAX_CAPACITY
-                    else filter.capacity * 10
-                ),
-                # Adjust the error rate with a tightening ratio so we
-                # converge on our desired overall error rate.
-                error_rate=filter.error_rate * self.TIGHTENING_RATIO,
-            )
-            self._filters.append(filter)
-
-        filter.add(
-            key,
-            # We skip the check because we know that the key is not in
-            # the filter (or this is a brand new _empty_ filter).
-            skip_check=True,
-        )
-
-        return False
-
-
 class IdempotentMutations:
     """
     Tracks idempotent mutations for a specific state.
@@ -2748,34 +2000,10 @@ class SidecarStateManager(
         # may have changed.
         self._actors_list_maybe_changed_events: list[asyncio.Event] = []
 
-        # TODO(benh): add a helper class, e.g., ActorData, that
-        # encapsulates all of '_states', '_locks', etc.
-        self._states: defaultdict[StateTypeName,
-                                  dict[StateRef,
-                                       Message]] = defaultdict(lambda: {})
-
-        # Per-state read/write lock, held by writers and transactions,
-        # so that read-only transactions on the same state can run
-        # concurrently while writers and write-mode transactions remain
-        # exclusive.
-        #
-        # TODO(benh): replace this with a semaphore so that we can
-        # free up memory for state_types, actors that are no longer
-        # active.
-        self._locks: defaultdict[StateTypeName, defaultdict[
-            StateRef, Lock]] = defaultdict(lambda: defaultdict(Lock))
-
-        # Transactions that actors of this state manager are
-        # participating in. Each `(state_type, state_ref)` may have
-        # multiple concurrent read-mode transactions or at most one
-        # write-mode transaction; the inner dict is keyed by
-        # `transaction.root_id` so callers look up "their" transaction
-        # by `context.transaction_root_id`.
-        self._participant_transactions: defaultdict[StateTypeName, dict[
-            StateRef, dict[
-                uuid.UUID,
-                StateManager.Transaction,
-            ]]] = defaultdict(lambda: {})
+        # What is held in memory for each state instance, keyed by its
+        # state type and state ref.
+        self._entries: dict[tuple[StateTypeName, StateRef],
+                            StateCacheEntry] = {}
 
         # Map from transaction UUID to a Future with the participants
         # of the transaction that have been prepared, or `None` to
@@ -2796,53 +2024,6 @@ class SidecarStateManager(
         self._coordinator_commit_control_loop_tasks: dict[uuid.UUID,
                                                           asyncio.Task] = {}
 
-        # When a writer is invoked from within a transaction only we
-        # will abstain from taking the lock but we still
-        # want to only execute one writer at a time which we ensure by
-        # having each writer within a transaction take a sublock.
-        self._transaction_writer_locks: defaultdict[StateTypeName, defaultdict[
-            StateRef,
-            asyncio.Lock]] = defaultdict(lambda: defaultdict(asyncio.Lock))
-
-        self._loads: defaultdict[StateTypeName,
-                                 dict[StateRef,
-                                      asyncio.Event]] = defaultdict(dict)
-
-        # Futures for state preloads. `preload()` creates a future
-        # that resolves with `Optional[bytes]` (raw data, or `None` if
-        # the state doesn't exist). `_load()` pops the future and
-        # awaits it before falling back to its own call into the
-        # database.
-        #
-        # NOTE: we've kept the original `_loads` events separate from
-        # `_state_preloads` futures to simplify the addition of the
-        # preload feature.
-        self._state_preloads: defaultdict[
-            StateTypeName,
-            dict[StateRef, asyncio.Future[Optional[bytes]]],
-        ] = defaultdict(dict)
-
-        # Futures for calls to the database to recovery idempotent
-        # mutations. `preload()` creates a future that resolves with
-        # the idempotent mutations; `check_for_idempotent_mutation()`
-        # also creates a future so concurrent callers await it instead
-        # of doing their own recovery but they resolve with `None` to
-        # signal to concurrent callers that nothing else needs to be
-        # done.
-        #
-        # Unlike for state loading, for idempotent mutations we
-        # combined load and preload into a single future because there
-        # was no pre-existing mechanism like there was for state
-        # loading (although arguably that was a bug).
-        self._idempotent_mutations_loads: defaultdict[
-            StateTypeName,
-            dict[
-                StateRef,
-                asyncio.Future[Optional[list[database_pb2.
-                                             IdempotentMutation]]],
-            ],
-        ] = defaultdict(dict)
-
         # Strong references to in-flight preload tasks. The asyncio
         # event loop only keeps weak references to tasks, so a task
         # created via `asyncio.create_task()` without a strong
@@ -2855,20 +2036,6 @@ class SidecarStateManager(
         # complete tasks. Same garbage-collection concern as
         # `_preload_tasks` above.
         self._readonly_coordinator_complete_tasks: set[asyncio.Task] = set()
-
-        # Any streaming readers. We're explicitly using a 'dict' as
-        # the value instead of a 'defaultdict' because we don't want
-        # to construct memory every time we "check" if there is a
-        # queue of streaming readers. That could be a lot of empty
-        # queues because we check for streaming readers on _every_
-        # write!
-        self._streaming_readers: defaultdict[StateTypeName, dict[
-            StateRef,
-            list[asyncio.Queue[_StreamingReaderItem]]]] = defaultdict(dict)
-
-        # Idempotent mutations per state type, state ref, idempotency key.
-        self._idempotent_mutations: defaultdict[StateTypeName, dict[
-            StateRef, IdempotentMutations]] = defaultdict(dict)
 
         # Recovery timestamp from the database, set during
         # `recover()`. Represents the database's clock reading
@@ -2891,6 +2058,20 @@ class SidecarStateManager(
     def latest_timestamp_ms(self) -> Optional[int]:
         return self._latest_timestamp_ms
 
+    def _entry(
+        self,
+        state_type: StateTypeName,
+        state_ref: StateRef,
+    ) -> StateCacheEntry:
+        """Returns what is held in memory for the state instance,
+        which starts out empty if nothing was held for it yet.
+        """
+        key = (state_type, state_ref)
+        entry = self._entries.get(key)
+        if entry is None:
+            entry = self._entries[key] = StateCacheEntry()
+        return entry
+
     def _abort_if_presumed_deadlock(
         self,
         state_type: StateTypeName,
@@ -2907,7 +2088,7 @@ class SidecarStateManager(
         never waits on anything and so does not identify itself to the
         lock), keeps `transaction` waiting.
         """
-        for holder in self._locks[state_type][state_ref].holders:
+        for holder in self._entry(state_type, state_ref).lock.holders:
             # An upgrader is itself among the holders through the
             # shared hold it upgrades from.
             if holder is transaction:
@@ -2942,7 +2123,8 @@ class SidecarStateManager(
         state_ref)`, keyed by their `root_id`. Returns an empty dict
         if none. Never inserts a new entry.
         """
-        return self._participant_transactions[state_type].get(state_ref, {})
+        entry = self._entries.get((state_type, state_ref))
+        return entry.participant_transactions if entry is not None else {}
 
     def _lookup_participant_transaction(
         self,
@@ -2964,26 +2146,19 @@ class SidecarStateManager(
         state_ref: StateRef,
         transaction: StateManager.Transaction,
     ) -> None:
-        """Pop the transaction from `_participant_transactions` and
-        release the lock in the mode the transaction held it.
+        """Pop the transaction from the state instance's
+        `participant_transactions` and release the lock in the mode
+        the transaction held it.
         """
-        transactions = self._participant_transactions[state_type].get(
-            state_ref
-        )
-        assert transactions is not None, (
-            f"No participant transactions for "
-            f"'{state_type}'/'{state_ref.id}'"
-        )
-        popped = transactions.pop(transaction.root_id, None)
+        entry = self._entry(state_type, state_ref)
+        popped = entry.participant_transactions.pop(transaction.root_id, None)
         assert popped is transaction, (
             f"Participant transaction '{transaction.root_id}' for "
             f"'{state_type}'/'{state_ref.id}' was not the one we "
             "expected to remove"
         )
-        if len(transactions) == 0:
-            del self._participant_transactions[state_type][state_ref]
 
-        lock = self._locks[state_type][state_ref]
+        lock = entry.lock
         if transaction.mode == Lock.Mode.EXCLUSIVE:
             lock.release_exclusive(transaction=transaction)
         else:
@@ -3093,11 +2268,10 @@ class SidecarStateManager(
             task.cancel()
 
         # Cancel all participant watch tasks.
-        for state_type_transactions in self._participant_transactions.values():
-            for transactions in state_type_transactions.values():
-                for transaction in transactions.values():
-                    if transaction.watch_task is not None:
-                        transaction.watch_task.cancel()
+        for entry in self._entries.values():
+            for transaction in entry.participant_transactions.values():
+                if transaction.watch_task is not None:
+                    transaction.watch_task.cancel()
 
     async def wait(self) -> None:
         """Waits for this state manager to be fully shut down."""
@@ -3110,10 +2284,8 @@ class SidecarStateManager(
         await wait_for_tasks(
             [
                 transaction.watch_task
-                for state_type_transactions in
-                self._participant_transactions.values()
-                for transactions in state_type_transactions.values()
-                for transaction in transactions.values()
+                for entry in self._entries.values()
+                for transaction in entry.participant_transactions.values()
             ],
             cancel=False,
         )
@@ -3176,7 +2348,8 @@ class SidecarStateManager(
         *,
         sync: bool = True,
     ) -> None:
-        async with self._locks[state_type][state_ref].exclusive(deadline=None):
+        async with self._entry(state_type,
+                               state_ref).lock.exclusive(deadline=None):
             pending_task_effect = (
                 None if task.status == database_pb2.Task.Status.COMPLETED else
                 self._get_task_effect_from_sidecar_task(middleware, task)
@@ -3202,7 +2375,8 @@ class SidecarStateManager(
         *,
         sync: bool = True,
     ) -> None:
-        async with self._locks[state_type][state_ref].exclusive(deadline=None):
+        async with self._entry(state_type,
+                               state_ref).lock.exclusive(deadline=None):
             await self._store(
                 state_type=state_type,
                 state_ref=state_ref,
@@ -3250,7 +2424,8 @@ class SidecarStateManager(
             _colocated_upserts=[(state_id, state)],
         )
 
-        async with self._locks[state_type][state_ref].exclusive(deadline=None):
+        async with self._entry(state_type,
+                               state_ref).lock.exclusive(deadline=None):
             await self._store(
                 state_type=state_type,
                 state_ref=state_ref,
@@ -3266,15 +2441,17 @@ class SidecarStateManager(
         *,
         sync: bool = True,
     ) -> None:
-        async with self._locks[state_type][state_ref].exclusive(deadline=None):
+        async with self._entry(state_type,
+                               state_ref).lock.exclusive(deadline=None):
             # Recover idempotent mutations before trying to import any
             # since there is an invariant that we won't do a store on
             # a state before recovering its idempotent mutations.
-            if state_ref not in self._idempotent_mutations[state_type]:
+            entry = self._entry(state_type, state_ref)
+            if entry.idempotent_mutations is None:
                 # NOTE: we assume that an import is done before any
                 # other concurrent calls and thus we don't bother with
-                # `self._idempotent_mutations_loads` machinery here.
-                self._idempotent_mutations[state_type][state_ref] = (
+                # the `idempotent_mutations_load` machinery here.
+                entry.idempotent_mutations = (
                     await IdempotentMutations.recover(
                         state_type,
                         state_ref,
@@ -3316,8 +2493,8 @@ class SidecarStateManager(
         fire-and-forget optimization that returns immediately; the
         actual RPC runs as a background task.
 
-        Results are delivered via futures in `_state_preloads` and
-        `_idempotent_mutations_loads`. `_load()` and
+        Results are delivered via the state instance's `state_preload`
+        and `idempotent_mutations_load` futures. `_load()` and
         `check_for_idempotent_mutation()` await these futures before
         falling back to their own RPCs.
 
@@ -3330,27 +2507,27 @@ class SidecarStateManager(
         """
         # Only try and load state if it's not already cached, not
         # already being loaded, or not already preloaded.
+        entry = self._entry(state_type_name, state_ref)
+
         state_future: Optional[asyncio.Future[Optional[bytes]]] = None
         if (
-            state_ref not in self._states[state_type_name] and
-            state_ref not in self._loads[state_type_name] and
-            state_ref not in self._state_preloads[state_type_name]
+            entry.state is None and entry.load is None and
+            entry.state_preload is None
         ):
             state_future = asyncio.get_event_loop().create_future()
-            self._state_preloads[state_type_name][state_ref] = state_future
+            entry.state_preload = state_future
 
         # Only try and load idempotent mutations similarly.
         idempotent_mutations_future: Optional[asyncio.Future[Optional[list[
             database_pb2.IdempotentMutation]]]] = None
         if (
-            state_ref not in self._idempotent_mutations[state_type_name] and
-            state_ref not in self._idempotent_mutations_loads[state_type_name]
+            entry.idempotent_mutations is None and
+            entry.idempotent_mutations_load is None
         ):
             idempotent_mutations_future = (
                 asyncio.get_event_loop().create_future()
             )
-            self._idempotent_mutations_loads[state_type_name][
-                state_ref] = idempotent_mutations_future
+            entry.idempotent_mutations_load = idempotent_mutations_future
 
         if state_future is None and idempotent_mutations_future is None:
             # Nothing to preload!
@@ -3408,17 +2585,15 @@ class SidecarStateManager(
                 # preload's since we might have waited for 60 seconds.
                 if (
                     state_future is not None and
-                    self._state_preloads[state_type_name].get(state_ref)
-                    is state_future
+                    entry.state_preload is state_future
                 ):
-                    del self._state_preloads[state_type_name][state_ref]
+                    entry.state_preload = None
                 if (
                     idempotent_mutations_future is not None and
-                    self._idempotent_mutations_loads[state_type_name].
-                    get(state_ref) is idempotent_mutations_future
+                    entry.idempotent_mutations_load
+                    is idempotent_mutations_future
                 ):
-                    del self._idempotent_mutations_loads[state_type_name][
-                        state_ref]
+                    entry.idempotent_mutations_load = None
 
         # Save a strong reference to the task so the GC doesn't
         # collect it mid-flight; discard once it completes.
@@ -3513,7 +2688,8 @@ class SidecarStateManager(
             )
 
         state: Optional[StateT] = cast(
-            StateT, self._states[state_type_name].get(state_ref)
+            StateT,
+            self._entry(state_type_name, state_ref).state,
         )
 
         if transaction is not None:
@@ -3555,7 +2731,7 @@ class SidecarStateManager(
         # which will hold up other readers! Once the state is loaded
         # we want all the readers to be able to begin execution
         # immediately.
-        load = self._loads[state_type_name].get(state_ref)
+        load = self._entry(state_type_name, state_ref).load
         if load is None:
             with span(
                 state_name=state_type_name,
@@ -3563,7 +2739,7 @@ class SidecarStateManager(
                 "loading the state first time"
             ):
                 load = asyncio.Event()
-                self._loads[state_type_name][state_ref] = load
+                self._entry(state_type_name, state_ref).load = load
 
                 try:
                     with span(
@@ -3576,13 +2752,13 @@ class SidecarStateManager(
                         # Check for a future from `preload()` before
                         # calling into the database ourselves.
                         #
-                        # NOTE: we `pop()` the preload here beacuse
+                        # NOTE: we take the preload here because
                         # any other concurrent callers and any other
-                        # calls to `preload()` will see the event in
-                        # `_loads` and wait on that.
-                        preload = self._state_preloads[state_type_name].pop(
-                            state_ref, None
-                        )
+                        # calls to `preload()` will see the state
+                        # instance's `load` event and wait on that.
+                        entry = self._entry(state_type_name, state_ref)
+                        preload = entry.state_preload
+                        entry.state_preload = None
                         if preload is not None:
                             try:
                                 data = await preload
@@ -3633,7 +2809,10 @@ class SidecarStateManager(
 
                         assert state is not None
 
-                        self._states[state_type_name][state_ref] = state
+                        self._entry(
+                            state_type_name,
+                            state_ref,
+                        ).state = state
 
                         if transaction is not None:
                             # Make a copy of `state` so that
@@ -3664,19 +2843,15 @@ class SidecarStateManager(
                             span_name="reboot.aio.state_managers._load() "
                             "- putting new state on queues"
                         ):
-                            queues: Optional[
-                                list[asyncio.Queue[_StreamingReaderItem]]
-                            ] = self._streaming_readers[state_type_name].get(
-                                state_ref
-                            )
-
-                            if queues is not None:
-                                for queue in queues:
-                                    # NOTE: we defer making a reader
-                                    # specific copy of this state until
-                                    # the reader actually reads it to
-                                    # reduce memory usage.
-                                    queue.put_nowait((state, None))
+                            for queue in self._entry(
+                                state_type_name,
+                                state_ref,
+                            ).streaming_readers:
+                                # NOTE: we defer making a reader
+                                # specific copy of this state until
+                                # the reader actually reads it to
+                                # reduce memory usage.
+                                queue.put_nowait((state, None))
 
                             if transaction is not None:
                                 for (
@@ -3725,7 +2900,7 @@ class SidecarStateManager(
 
                         if transaction is not None:
                             # NOTE: no need to copy state here since
-                            # it is not stored in `self._states`.
+                            # it is not stored in the entry.
                             transaction.state = state
 
                         return state
@@ -3734,7 +2909,7 @@ class SidecarStateManager(
                     # doesn't matter whether or not we were actually
                     # able to load any state; no matter what we want
                     # all coroutines waiting on the load to resume.
-                    del self._loads[state_type_name][state_ref]
+                    self._entry(state_type_name, state_ref).load = None
                     load.set()
         else:
             # We'll wait for the load and then recursively try
@@ -3795,7 +2970,7 @@ class SidecarStateManager(
             #
             # TODO(benh): better yet would be to check that the current
             # asyncio context holds the lock ... maybe use a contextvar?
-            assert self._locks[state_type][state_ref].is_locked()
+            assert self._entry(state_type, state_ref).lock.is_locked()
 
             if effects.state is not None:
                 state_copy = type(effects.state)()
@@ -3968,9 +3143,10 @@ class SidecarStateManager(
                 ]
 
             else:
-                state_was_cached = state_ref in self._states[state_type]
-                self._states[state_type][state_ref] = state_copy
-                queues = self._streaming_readers[state_type].get(state_ref)
+                entry = self._entry(state_type, state_ref)
+                state_was_cached = entry.state is not None
+                entry.state = state_copy
+                queues = entry.streaming_readers
 
                 if not state_was_cached:
                     # We MAY have just created a new actor.
@@ -3990,11 +3166,11 @@ class SidecarStateManager(
                 # Invariant here that we've already recovered the
                 # idempotent mutations for this state ref because we
                 # must have checked an idempotent mutation before
-                # executing it (if that invariant is broken we'll get
-                # a `KeyError`).
-                self._idempotent_mutations[state_type][state_ref]
+                # executing it.
+                self._entry(state_type, state_ref).idempotent_mutations
                 if transaction is None else transaction.idempotent_mutations
             )
+            assert idempotent_mutations is not None
             if idempotency_key is None:
                 # We're importing an existing `idempotent_mutation`.
                 idempotency_key = uuid.UUID(bytes=idempotent_mutation.key)
@@ -4226,7 +3402,7 @@ class SidecarStateManager(
         # "abort".
         async with transaction.ownership(
             context,
-            lock=self._locks[state_type][state_ref],
+            lock=self._entry(state_type, state_ref).lock,
             deadline=OWNERSHIP_DEADLINE_DEFAULT,
         ):
             try:
@@ -4277,8 +3453,9 @@ class SidecarStateManager(
                 # This needs to be done _after_ the servicer method has
                 # completed because if we find out via watching that the
                 # transaction is committed/aborted we will finish the
-                # transaction, remove it from '_participant_transactions'
-                # (allowing other transactions to proceed), and release
+                # transaction, remove it from the state's
+                # `participant_transactions` (allowing other
+                # transactions to proceed), and release
                 # the lock, which can not be done until after the
                 # servicer method has completed!
                 #
@@ -4330,7 +3507,7 @@ class SidecarStateManager(
                 transaction,
             )
 
-        await self._locks[state_type][state_ref].upgrade(
+        await self._entry(state_type, state_ref).lock.upgrade(
             deadline=LOCK_ACQUIRE_DEADLINE_DEFAULT,
             transaction=transaction,
             grace=TRANSACTION_DEADLOCK_GRACE,
@@ -4430,10 +3607,10 @@ class SidecarStateManager(
         queue: asyncio.Queue[_StreamingReaderItem] = asyncio.Queue()
 
         if transaction is None:
-            self._streaming_readers[state_type_name].setdefault(
+            self._entry(
+                state_type_name,
                 state_ref,
-                [],
-            ).append(queue)
+            ).streaming_readers.append(queue)
         else:
             assert context.transaction_ids is not None
             transaction.streaming_readers.append(
@@ -4496,9 +3673,10 @@ class SidecarStateManager(
             # Remove our queue from the list so that states aren't
             # added to it anymore.
             if transaction is None:
-                self._streaming_readers[state_type_name][state_ref].remove(
-                    queue
-                )
+                self._entry(
+                    state_type_name,
+                    state_ref,
+                ).streaming_readers.remove(queue)
             else:
                 assert context.transaction_ids is not None
                 transaction.streaming_readers.remove(
@@ -4652,7 +3830,7 @@ class SidecarStateManager(
         # writer lock" so that only one writer will execute at a time
         # within a transaction.
         if transaction is not None:
-            assert self._locks[state_type_name][state_ref].is_locked()
+            assert self._entry(state_type_name, state_ref).lock.is_locked()
             # A writer is very likely to mutate this state, so it
             # needs the lock "exclusive". If the transaction joined in
             # "shared" mode (its first call was a reader), upgrade
@@ -4684,12 +3862,14 @@ class SidecarStateManager(
         # writers.
         if transaction is None:
             lock: AsyncContextManager[None] = (
-                self._locks[state_type_name][state_ref].exclusive(
+                self._entry(state_type_name, state_ref).lock.exclusive(
                     deadline=LOCK_ACQUIRE_DEADLINE_DEFAULT
                 )
             )
         else:
-            lock = self._transaction_writer_locks[state_type_name][state_ref]
+            lock = self._entry(
+                state_type_name, state_ref
+            ).transaction_writer_lock
         async with lock:
             # Every reader/writer gets a copy of their own state so
             # that they can execute concurrently.
@@ -4764,7 +3944,8 @@ class SidecarStateManager(
         state_ref = StateRef(task_effect.task_id.state_ref)
         response, status = response_or_status
 
-        async with self._locks[state_type][state_ref].exclusive(deadline=None):
+        async with self._entry(state_type,
+                               state_ref).lock.exclusive(deadline=None):
             # Store response and mark this Task as completed in
             # persistent storage. Even though we're writing here, we're
             # not writing the actor's state.
@@ -4796,7 +3977,11 @@ class SidecarStateManager(
                 ),
             )
 
-            if state_ref in self._idempotent_mutations[state_type]:
+            idempotent_mutations = self._entry(
+                state_type,
+                state_ref,
+            ).idempotent_mutations
+            if idempotent_mutations is not None:
                 # Clean up per-workflow tracking so the sets in
                 # `IdempotentMutations` don't grow unboundedly.
                 workflow_id = uuid.UUID(bytes=task_effect.task_id.task_uuid)
@@ -4810,13 +3995,11 @@ class SidecarStateManager(
                 # the workflow iteration, but when the error was not
                 # declared - we don't want to clear the workflow
                 # iteration, since we might need it on a workflow retry.
-                self._idempotent_mutations[state_type][
-                    state_ref].complete_workflow_iteration(
-                        workflow_id,
-                        task_effect.iteration,
-                    )
-                self._idempotent_mutations[state_type][
-                    state_ref].complete_workflow(workflow_id)
+                idempotent_mutations.complete_workflow_iteration(
+                    workflow_id,
+                    task_effect.iteration,
+                )
+                idempotent_mutations.complete_workflow(workflow_id)
 
     @asynccontextmanager
     async def task_workflow(
@@ -4929,9 +4112,10 @@ class SidecarStateManager(
                         if inspect.isawaitable(result):
                             await result
 
-                    async with self._locks[state_type][state_ref].exclusive(
-                        deadline=None
-                    ):
+                    async with self._entry(state_type,
+                                           state_ref).lock.exclusive(
+                                               deadline=None
+                                           ):
                         task_effect.iteration += 1
 
                         await self._store(
@@ -4940,16 +4124,19 @@ class SidecarStateManager(
                             task=task_effect.to_sidecar_task(),
                         )
 
-                    if state_ref in (self._idempotent_mutations[state_type]):
+                    idempotent_mutations = self._entry(
+                        state_type,
+                        state_ref,
+                    ).idempotent_mutations
+                    if idempotent_mutations is not None:
                         # The completed iteration's mutations will never
                         # be queried again; drop its tracking entry.
                         workflow_id = uuid.UUID(
                             bytes=task_effect.task_id.task_uuid
                         )
-                        self._idempotent_mutations[state_type][
-                            state_ref].complete_workflow_iteration(
-                                workflow_id, completed_iteration
-                            )
+                        idempotent_mutations.complete_workflow_iteration(
+                            workflow_id, completed_iteration
+                        )
 
                     on_loop_iteration(
                         # The number of the anticipated next iteration.
@@ -5039,11 +4226,13 @@ class SidecarStateManager(
 
         # At this point we should already be executing
         # "transactionally".
-        assert self._participant_transactions[state_type_name][state_ref][
-            transaction.root_id] is transaction
+        assert self._entry(
+            state_type_name,
+            state_ref,
+        ).participant_transactions[transaction.root_id] is transaction
 
         # We should already hold the lock.
-        assert self._locks[state_type_name][state_ref].is_locked()
+        assert self._entry(state_type_name, state_ref).lock.is_locked()
 
         # And we shouldn't have a transaction that must abort, e.g., a
         # transaction that was recovered but not prepared.
@@ -5287,21 +4476,21 @@ class SidecarStateManager(
         # remove this entry, but we should do that generically across
         # all data structures that are storing state via some LRU like
         # mechanism.
-        if state_ref not in self._idempotent_mutations[state_type_name]:
+        entry = self._entry(state_type_name, state_ref)
+
+        if entry.idempotent_mutations is None:
             # Check for an in progress call to the database (from
             # another concurrent caller or `preload()`) and await it
             # if it exists.
             #
-            # NOTE: we don't `pop()` here because we want any other
-            # concurrent callers or calls to `preload()` to not start
-            # redundant calls into the database. If the future
+            # NOTE: we don't take the future here because we want any
+            # other concurrent callers or calls to `preload()` to not
+            # start redundant calls into the database. If the future
             # resolves and it came from `preload()` (i.e., the future
             # has a list of idempotent mutations) then we'll handle
-            # removing the future from
-            # `self._idempotent_mutations_loads`.
-            load = self._idempotent_mutations_loads[state_type_name].get(
-                state_ref
-            )
+            # removing the future from the state's
+            # `idempotent_mutations_load`.
+            load = entry.idempotent_mutations_load
             if load is not None:
                 idempotent_mutations: Optional[list[
                     database_pb2.IdempotentMutation]] = None
@@ -5322,38 +4511,32 @@ class SidecarStateManager(
                 # If `idempotent_mutations` is not `None` then
                 # `preload()` must have completed and we need to store
                 # the idempotent mutations, unless another waiter
-                # already took care of that and `state_ref` is now in
-                # `self._idempotent_mutations`.
+                # already took care of that and the state now has its
+                # `idempotent_mutations`.
                 if (
-                    idempotent_mutations is not None and state_ref
-                    not in self._idempotent_mutations[state_type_name]
+                    idempotent_mutations is not None and
+                    entry.idempotent_mutations is None
                 ):
-                    self._idempotent_mutations[state_type_name][
-                        state_ref] = IdempotentMutations(
-                            state_type_name=state_type_name,
-                            state_ref=state_ref,
-                            database_client=self._database_client,
-                            idempotent_mutations=idempotent_mutations,
-                        )
+                    entry.idempotent_mutations = IdempotentMutations(
+                        state_type_name=state_type_name,
+                        state_ref=state_ref,
+                        database_client=self._database_client,
+                        idempotent_mutations=idempotent_mutations,
+                    )
                     # Also need to remove future that was created by
                     # `preload()`.
-                    assert (
-                        self._idempotent_mutations_loads[state_type_name].
-                        get(state_ref) is load
-                    )
-                    del self._idempotent_mutations_loads[state_type_name][
-                        state_ref]
+                    assert entry.idempotent_mutations_load is load
+                    entry.idempotent_mutations_load = None
 
             # Need to do our own loading, i.e., either no concurrent
             # caller or no `preload()` or `preload()` failed.
-            if state_ref not in self._idempotent_mutations[state_type_name]:
+            if entry.idempotent_mutations is None:
                 # Create a future so concurrent callers and
                 # `preload()` don't also try.
                 load = asyncio.get_event_loop().create_future()
-                self._idempotent_mutations_loads[state_type_name][state_ref
-                                                                 ] = load
+                entry.idempotent_mutations_load = load
                 try:
-                    self._idempotent_mutations[state_type_name][state_ref] = (
+                    entry.idempotent_mutations = (
                         await IdempotentMutations.recover(
                             state_type_name,
                             state_ref,
@@ -5370,15 +4553,13 @@ class SidecarStateManager(
                     raise
                 finally:
                     # We are responsible for cleaning up our future.
-                    assert (
-                        self._idempotent_mutations_loads[state_type_name].
-                        get(state_ref) is load
-                    )
-                    del self._idempotent_mutations_loads[state_type_name][
-                        state_ref]
+                    assert entry.idempotent_mutations_load is load
+                    entry.idempotent_mutations_load = None
+
+        assert entry.idempotent_mutations is not None
 
         idempotent_mutation: Optional[database_pb2.IdempotentMutation] = (
-            await self._idempotent_mutations[state_type_name][state_ref].get(
+            await entry.idempotent_mutations.get(
                 context.idempotency_key,
                 workflow_id=context.workflow_id,
                 workflow_iteration=context.workflow_iteration,
@@ -5414,20 +4595,14 @@ class SidecarStateManager(
         # it is not until the end of the transaction that a React
         # generated reactive reader would see any updates.
         if context.transaction_ids is None and idempotent_mutation is not None:
-            state = self._states[state_type_name].get(state_ref, None)
+            state = entry.state
 
             # If state is `None` then we don't have any reactive
             # readers otherwise the state will have already been
             # `_load()`ed.
             if state is not None:
-                queues = self._streaming_readers[state_type_name].get(
-                    state_ref,
-                    None,
-                )
-
-                if queues is not None:
-                    for queue in queues:
-                        queue.put_nowait((state, context.idempotency_key))
+                for queue in entry.streaming_readers:
+                    queue.put_nowait((state, context.idempotency_key))
 
         return idempotent_mutation
 
@@ -5462,21 +4637,22 @@ class SidecarStateManager(
         transaction: StateManager.Transaction,
     ) -> None:
         """Register `transaction` as a participant transaction on
-        (`state_type`, `state_ref`): insert into
-        `_participant_transactions`, acquire the shared/exclusive
+        (`state_type`, `state_ref`): insert into the state instance's
+        `participant_transactions`, acquire the shared/exclusive
         lock based on `transaction.mode`, resolve
         `transaction.acquired_lock`, persist the legacy
         non-restart-detection record, and add the participant to
         `context.participants` with the correct read-only
         classification."""
-        # Insert into `_participant_transactions` BEFORE acquiring
-        # the lock so that any concurrent calls for the same
-        # transaction can wait until we've acquired the lock. The
-        # caller's check and this insert have no `await` between
+        # Insert into the state instance's `participant_transactions`
+        # BEFORE acquiring the lock so that any concurrent calls for
+        # the same transaction can wait until we've acquired the lock.
+        # The caller's check and this insert have no `await` between
         # them, so we cannot race with another caller.
-        transactions = self._participant_transactions[state_type].setdefault(
-            state_ref, {}
-        )
+        transactions = self._entry(
+            state_type,
+            state_ref,
+        ).participant_transactions
         assert transaction.root_id not in transactions
         transactions[transaction.root_id] = transaction
 
@@ -5495,24 +4671,23 @@ class SidecarStateManager(
 
         try:
             if transaction.mode == Lock.Mode.SHARED:
-                await self._locks[state_type][state_ref].acquire_shared(
+                await self._entry(state_type, state_ref).lock.acquire_shared(
                     deadline=LOCK_ACQUIRE_DEADLINE_DEFAULT,
                     transaction=transaction,
                     grace=TRANSACTION_DEADLOCK_GRACE,
                     on_grace=on_grace,
                 )
             else:
-                await self._locks[state_type][state_ref].acquire_exclusive(
-                    deadline=LOCK_ACQUIRE_DEADLINE_DEFAULT,
-                    transaction=transaction,
-                    grace=TRANSACTION_DEADLOCK_GRACE,
-                    on_grace=on_grace,
-                )
+                await self._entry(state_type,
+                                  state_ref).lock.acquire_exclusive(
+                                      deadline=LOCK_ACQUIRE_DEADLINE_DEFAULT,
+                                      transaction=transaction,
+                                      grace=TRANSACTION_DEADLOCK_GRACE,
+                                      on_grace=on_grace,
+                                  )
         except BaseException as exception:
             transaction.acquired_lock.set_exception(exception)
             del transactions[transaction.root_id]
-            if len(transactions) == 0:
-                del self._participant_transactions[state_type][state_ref]
             raise
         else:
             transaction.acquired_lock.set_result(None)
@@ -6385,7 +5560,7 @@ class SidecarStateManager(
             transaction.relinquish_ownership(
                 uuid.UUID(bytes=request.transaction_id),
                 aborted=request.aborted,
-                lock=self._locks[state_type][state_ref],
+                lock=self._entry(state_type, state_ref).lock,
             )
 
         return transactions_pb2.RelinquishOwnershipResponse()
@@ -6667,26 +5842,31 @@ class SidecarStateManager(
                 # it SHOULD NOT RAISE.
 
                 try:
-                    queues = self._streaming_readers[state_type].get(state_ref)
+                    entry = self._entry(state_type, state_ref)
 
-                    state_was_cached = state_ref in self._states[state_type]
+                    queues = entry.streaming_readers
+
+                    state_was_cached = entry.state is not None
                     if transaction.state is not None:
-                        self._states[state_type][state_ref] = transaction.state
+                        entry.state = transaction.state
                     else:
-                        # This can occur during the recovery process, when the
-                        # transaction is already prepared. In that case, we expect
-                        # `transaction.state` to be `None` and we also expect that
-                        # there will not be any state stored in `self._states`. Once
-                        # the transaction gets committed then a subsequent reader
-                        # or writer will retrieve the committed state from disk
-                        # storage which will properly store it in `self._states`.
+                        # This can occur during the recovery process,
+                        # when the transaction is already prepared. In
+                        # that case, we expect `transaction.state` to
+                        # be `None` and we also expect that the state
+                        # instance holds no state. Once the
+                        # transaction gets committed then a subsequent
+                        # reader or writer will retrieve the committed
+                        # state from disk storage which will properly
+                        # store it in the entry.
                         #
-                        # Additionally, during recover we do not expect to have any
-                        # active streaming readers so `queues` should be `None`.
-                        assert queues is None
-                        assert self._states[state_type].get(state_ref) is None
+                        # Additionally, during recover we do not
+                        # expect to have any active streaming readers
+                        # so `queues` should be empty.
+                        assert len(queues) == 0
+                        assert entry.state is None
 
-                    if queues is not None:
+                    if len(queues) > 0:
                         # Without a state there are no queues, see above.
                         assert transaction.state is not None
                         for queue in queues:
@@ -6736,16 +5916,16 @@ class SidecarStateManager(
                     # detection of their own code).
                     if len(transaction.idempotent_mutations) > 0:
                         # A transaction that executed on this server
-                        # has always populated this cache entry via
+                        # has always recovered the state instance's
+                        # idempotent mutations via
                         # `check_for_idempotent_mutation()`, but a
                         # transaction recovered after a restart
-                        # commits without any prior lookup, so the
-                        # entry may be absent. In that case skipping
+                        # commits without any prior lookup, so they
+                        # may be absent. In that case skipping
                         # the update is safe: any later lookup
                         # recovers from the database, which as of the
                         # commit above includes these mutations.
-                        idempotent_mutations = self._idempotent_mutations[
-                            state_type].get(state_ref)
+                        idempotent_mutations = entry.idempotent_mutations
                         if idempotent_mutations is not None:
                             idempotent_mutations.update(
                                 transaction.idempotent_mutations
@@ -7003,22 +6183,27 @@ class SidecarStateManager(
 
             # This transaction should NOT already be recovered. There
             # may not yet be ANY transactions for this state.
-            transactions = self._participant_transactions[
-                transaction.state_type].setdefault(transaction.state_ref, {})
+            transactions = self._entry(
+                transaction.state_type,
+                transaction.state_ref,
+            ).participant_transactions
             assert transaction.root_id not in transactions
             transactions[transaction.root_id] = transaction
 
             # The lock should not be held yet as recovery
             # _must_ occur before we start serving and we expect at
             # most one transaction per state during recovery!
-            assert not self._locks[transaction.state_type][
-                transaction.state_ref].is_locked()
+            lock = self._entry(
+                transaction.state_type,
+                transaction.state_ref,
+            ).lock
 
-            await self._locks[transaction.state_type
-                             ][transaction.state_ref].acquire_exclusive(
-                                 deadline=None,
-                                 transaction=transaction,
-                             )
+            assert not lock.is_locked()
+
+            await lock.acquire_exclusive(
+                deadline=None,
+                transaction=transaction,
+            )
 
             # TODO(benh): don't just "watch" the transaction, also
             # proactively tell the coordinator if this transaction has

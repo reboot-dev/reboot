@@ -16,6 +16,7 @@ from rbt.v1alpha1.errors_pb2 import (
     Unavailable,
 )
 from reboot.aio.aborted import SystemAborted
+from reboot.aio.bloom_filter import ScalableBloomFilter
 from reboot.aio.contexts import (
     ContextT,
     EffectValidation,
@@ -28,13 +29,12 @@ from reboot.aio.headers import Headers
 from reboot.aio.internals.channel_manager import _ChannelManager
 from reboot.aio.internals.contextvars import Servicing, _servicing
 from reboot.aio.internals.tasks_dispatcher import TasksDispatcher
+from reboot.aio.lock import Lock
 from reboot.aio.placement import StaticPlacementClient
 from reboot.aio.resolvers import NoResolver
 from reboot.aio.servicers import RebootServiceable, Servicer
 from reboot.aio.state_managers import (
     Effects,
-    Lock,
-    ScalableBloomFilter,
     SidecarStateManager,
     StateManager,
     presumed_deadlocked_nested_transaction,
@@ -861,9 +861,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(type(aborted.exception.error), StateNotConstructed)
         self.assertEqual(
-            self.state_manager._streaming_readers[state_type].get(
-                state_ref, []
-            ),
+            self.state_manager._entry(state_type, state_ref).streaming_readers,
             [],
         )
 

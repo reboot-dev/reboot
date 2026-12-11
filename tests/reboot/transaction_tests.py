@@ -29,8 +29,9 @@ from reboot.aio.headers import (
     Headers,
 )
 from reboot.aio.internals.contextvars import Servicing, _servicing
+from reboot.aio.lock import Lock
 from reboot.aio.resolvers import NoResolver
-from reboot.aio.state_managers import Lock, SidecarStateManager, StateManager
+from reboot.aio.state_managers import SidecarStateManager, StateManager
 from reboot.aio.stubs import (
     NestedTransactionUnaryRetriedCall,
     Stub,
@@ -3195,9 +3196,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 # Let's check that the account does not exist but that the call
                 # is a reader call.
                 self.assertEqual(type(context), ReaderContext)
-                self.assertNotIn(
-                    context._state_ref,
-                    state_manager._states[context.state_type_name],
+                self.assertIsNone(
+                    state_manager._entry(
+                        context.state_type_name,
+                        context._state_ref,
+                    ).state
                 )
 
                 # Let's check that the abort flags are correctly
@@ -3276,9 +3279,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
 
                 # Let's check that the account does exist and this is a reader
                 # call.
-                self.assertIn(
-                    context._state_ref,
-                    state_manager._states[context.state_type_name],
+                self.assertIsNotNone(
+                    state_manager._entry(
+                        context.state_type_name,
+                        context._state_ref,
+                    ).state
                 )
                 self.assertEqual(type(context), ReaderContext)
 
@@ -3355,9 +3360,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNotNone(transaction)
 
                 # The account should not exist as the `Open` call is mocked.
-                self.assertNotIn(
-                    context._state_ref,
-                    state_manager._states[context.state_type_name],
+                self.assertIsNone(
+                    state_manager._entry(
+                        context.state_type_name,
+                        context._state_ref,
+                    ).state
                 )
                 self.assertEqual(type(context), TransactionContext)
 
