@@ -36,12 +36,6 @@ class TestPresence(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.rbt = Reboot()
         await self.rbt.start()
-        await self.rbt.up(
-            Application(
-                servicers=[MemoizeServicer],
-                libraries=[presence_library()],
-            )
-        )
 
     async def asyncTearDown(self) -> None:
         await self.rbt.stop()
@@ -98,6 +92,13 @@ class TestPresence(unittest.IsolatedAsyncioTestCase):
         return connect_task
 
     async def test_mouse_position_basic(self) -> None:
+        await self.rbt.up(
+            Application(
+                servicers=[MemoizeServicer],
+                libraries=[presence_library()],
+            )
+        )
+
         context = await self.rbt.create_external_context_as(
             name=f"test-{self.id()}"
         )
@@ -111,6 +112,13 @@ class TestPresence(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.top, 2)
 
     async def test_fail_toggle(self) -> None:
+        await self.rbt.up(
+            Application(
+                servicers=[MemoizeServicer],
+                libraries=[presence_library()],
+            )
+        )
+
         context = await self.rbt.create_external_context_as(
             name=f"test-{self.id()}"
         )
@@ -125,6 +133,13 @@ class TestPresence(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(isinstance(aborted.exception.error, NotFound))
 
     async def test_fail_connect(self) -> None:
+        await self.rbt.up(
+            Application(
+                servicers=[MemoizeServicer],
+                libraries=[presence_library()],
+            )
+        )
+
         context = await self.rbt.create_external_context_as(
             name=f"test-{self.id()}"
         )
@@ -147,6 +162,13 @@ class TestPresence(unittest.IsolatedAsyncioTestCase):
         connect_task.cancel()
 
     async def test_fail_subscribe(self) -> None:
+        await self.rbt.up(
+            Application(
+                servicers=[MemoizeServicer],
+                libraries=[presence_library()],
+            )
+        )
+
         context = await self.rbt.create_external_context_as(
             name=f"test-{self.id()}"
         )
@@ -170,6 +192,13 @@ class TestPresence(unittest.IsolatedAsyncioTestCase):
         Test that calling `Subscribe` multiple times with the same subscriber ID
         does not result in multiple subscribers being added to the list.
         """
+        await self.rbt.up(
+            Application(
+                servicers=[MemoizeServicer],
+                libraries=[presence_library()],
+            )
+        )
+
         context = await self.rbt.create_external_context_as(
             name=f"test-{self.id()}"
         )
@@ -217,6 +246,13 @@ class TestPresence(unittest.IsolatedAsyncioTestCase):
         Test that we can successfully connect a single subscriber and verify
         that the state is updated correctly.
         """
+        await self.rbt.up(
+            Application(
+                servicers=[MemoizeServicer],
+                libraries=[presence_library()],
+            )
+        )
+
         context = await self.rbt.create_external_context_as(
             name=f"test-{self.id()}"
         )
