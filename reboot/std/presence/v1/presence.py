@@ -80,8 +80,9 @@ DEFAULT_AUTHORIZER: Authorizer | AuthorizerRule = allow_if(
 
 class PresenceServicer(Presence.singleton.Servicer):
 
-    # A class attribute, so the last `presence_library(...)` call sets
-    # it for every application in the process.
+    # Singleton authorizer as class variable.
+    # Discussion here for singleton authorizer vs subclassing the servicer:
+    # https://github.com/reboot-dev/mono/pull/5140#issuecomment-3667592432
     _authorizer: Authorizer | AuthorizerRule = DEFAULT_AUTHORIZER
 
     def authorizer(self):
