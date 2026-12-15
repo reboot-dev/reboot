@@ -41,8 +41,20 @@ fi
 # volume.
 chown dev:dev /workspaces
 
-# Start Docker-in-Docker, in the background.
-/usr/local/share/docker-init.sh >/var/log/docker-init.stdout 2>/var/log/docker-init.stderr &
+# Start Docker-in-Docker, in the background. `docker-init.sh` returns
+# once the daemon answers or it has given up on starting it; in the
+# latter case, print what the daemon logged, since nothing else would
+# show why every later `docker` command fails.
+(
+  /usr/local/share/docker-init.sh \
+    >/var/log/docker-init.stdout 2>/var/log/docker-init.stderr || true
+  if ! docker info >/dev/null 2>&1; then
+    echo "warning: Docker-in-Docker failed to start; 'docker' commands in" \
+      "this container will fail. Its logs end with:" >&2
+    tail -n 40 /var/log/docker-init.stdout /var/log/docker-init.stderr \
+      /tmp/dockerd.log /tmp/containerd.log >&2 || true
+  fi
+) &
 
 # Execute what was passed as arguments to this script, as the `dev` user.
 # Getting the quoting just right is tricky: to make sure that the command is
