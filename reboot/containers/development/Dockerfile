@@ -50,7 +50,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #
 # Our addition is that we set an entrypoint that starts Docker before the user
 # is handed control; see the final notes below.
-ARG DIND_VERSION=2.6.0
+#
+# From version 4.0.0 on, the `docker-init.sh` that this script installs
+# picks the `iptables-nft` backend when the host's kernel has no
+# `ip_tables` module (e.g. an Ubuntu 26.04 host); with the legacy
+# backend `dockerd` can't start on such a host. Releases after 4.1.3
+# source helper files that sit next to `install.sh`, so installing one
+# of those takes more than this single download.
+ARG DIND_VERSION=4.1.3
 RUN curl --retry 5 --retry-all-errors -f https://raw.githubusercontent.com/devcontainers/features/feature_docker-in-docker_${DIND_VERSION}/src/docker-in-docker/install.sh -o /tmp/install_dind.sh \
   && chmod +x /tmp/install_dind.sh \
   # Skip the script's `buildx` GitHub download, since the `moby-buildx`
@@ -72,6 +79,11 @@ RUN curl --retry 5 --retry-all-errors -f https://raw.githubusercontent.com/devco
 # used as a Dev Container, the docker-in-docker feature mounts its
 # own named volume here instead.
 VOLUME /var/lib/docker
+
+# The same holds for /var/lib/containerd: `docker-init.sh` runs its own
+# `containerd`, which keeps the image layers that the inner
+# containers' overlays are mounted from in that directory.
+VOLUME /var/lib/containerd
 
 ### Non-root user.
 #
