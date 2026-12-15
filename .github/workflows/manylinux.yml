@@ -72,9 +72,6 @@ jobs:
           target: manylinux-${{ inputs.container-type }}
           tags: manylinux-${{ inputs.container-type }}:latest
           load: true
-          # Use GitHub Actions cache for faster builds.
-          cache-from: type=gha,scope=manylinux-${{ inputs.container-type }}-${{ inputs.arch }}
-          cache-to: type=gha,mode=max,scope=manylinux-${{ inputs.container-type }}-${{ inputs.arch }}
           build-args: |
             TARGETARCH=${{ inputs.arch }}
 
