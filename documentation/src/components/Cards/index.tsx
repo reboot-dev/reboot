@@ -1,7 +1,8 @@
 import Link from "@docusaurus/Link";
 import clsx from "clsx";
 import { paramCase } from "param-case";
-import React, { PropsWithChildren, ReactNode } from "react";
+import type { ReactNode } from "react";
+import styles from "./styles.module.css";
 
 export function CardSection({
   id,
@@ -9,28 +10,20 @@ export function CardSection({
   children,
   description,
   className,
-  hasSubSections = false,
   HeadingTag = "h3",
 }: {
   id?: string;
-  title: string;
+  title?: string;
   children: ReactNode;
   description?: ReactNode;
-  hasSubSections?: boolean;
   HeadingTag?: keyof JSX.IntrinsicElements;
   className?: string;
 }) {
   return (
-    <div
-      className={clsx(
-        "homepage-section",
-        hasSubSections && "has-sub-sections",
-        className
-      )}
-    >
+    <div className={clsx(styles.section, className)}>
       {title && <HeadingTag id={id ?? paramCase(title)}>{title}</HeadingTag>}
-      {description && <p className="section-description">{description}</p>}
-      <div className="section-content">{children}</div>
+      {description && <p>{description}</p>}
+      <div className={styles.cards}>{children}</div>
     </div>
   );
 }
@@ -43,7 +36,7 @@ export function Card({
   to,
   tag,
   className,
-}: PropsWithChildren<{
+}: {
   id?: string;
   icon?: JSX.Element;
   title: string;
@@ -51,31 +44,24 @@ export function Card({
   to: string;
   tag?: {
     label: string;
-    color: string;
     description: string;
   };
   className?: string;
-}>) {
+}) {
   return (
-    <Link to={to} className={clsx("homepage-card", className)}>
-      {icon && <div className="icon">{icon}</div>}
-      <div className="card-content">
-        <div className="title" id={id && paramCase(title)}>
+    <Link to={to} className={clsx(styles.card, className)}>
+      <div className={styles.head}>
+        {icon && <span className={styles.icon}>{icon}</span>}
+        <span className={styles.title} id={id && paramCase(title)}>
           {title}
-        </div>
-        {description && <div className="description">{description}</div>}
-      </div>
-      {tag && (
-        <div className="tag absolute right-0 top-0 h-16 w-16">
-          <span
-            className="absolute right-[-28px] top-[-2px] w-[80px] rotate-45 transform bg-gray-600 py-1 text-center font-semibold text-white"
-            style={{ backgroundColor: tag.color }}
-            title={tag.description}
-          >
+        </span>
+        {tag && (
+          <span className={styles.tag} title={tag.description}>
             {tag.label}
           </span>
-        </div>
-      )}
+        )}
+      </div>
+      {description && <div className={styles.description}>{description}</div>}
     </Link>
   );
 }

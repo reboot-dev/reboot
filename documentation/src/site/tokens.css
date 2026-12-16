@@ -1,0 +1,170 @@
+/*
+ * Design tokens. Every color, type, spacing and radius value the site
+ * uses is defined here, and components refer to these properties
+ * rather than to literal values.
+ * The phone breakpoint is `max-width: 700px`; custom properties cannot
+ * appear in media queries, so that one number is repeated where used.
+ */
+:root {
+  /* Surfaces. */
+  --color-page: #f7f5ed;
+  --color-panel: #fcfbf7;
+  --color-card: #ffffff;
+
+  /* Ink: navy and its two tints. */
+  --color-ink: #103761;
+  --color-ink-68: rgba(16, 55, 97, 0.68);
+  --color-ink-46: rgba(16, 55, 97, 0.46);
+
+  /*
+   * Secondary text. Navy at 68% over the cream page measures 4.45:1,
+   * just under WCAG AA for body text, so text uses this solid color:
+   * navy at 70% over cream, 4.7:1 on cream and higher on panels and
+   * cards. `--color-ink-46` measures 2.5:1 and is for non-text marks
+   * only (rules, disabled strokes, decorative glyphs).
+   */
+  --color-text-muted: #55708b;
+
+  /* Lines. Always 1px. */
+  --color-hairline: rgba(16, 55, 97, 0.12);
+  /* The fill behind inline code in running text: white on the cream
+     page, so the chip reads as its own surface rather than a shadow. */
+  --color-code-inline: #ffffff;
+  --color-border: rgba(16, 55, 97, 0.18);
+  --color-border-strong: rgba(16, 55, 97, 0.2);
+
+  /* Brand green: a fill only, never text or a 1px stroke. */
+  --color-green: #aedc91;
+  /* Dark green: link hover and status text. */
+  --color-green-ink: #2e6b3f;
+
+  /* Primary button hover. */
+  --color-ink-hover: #0b2a4b;
+
+  /* Pale green: the ground behind a good outcome. */
+  --color-green-wash: #e3f3d8;
+  /* Red: a bad outcome, as a fill under cream text or as text. */
+  --color-red: #b42318;
+
+  /*
+   * Method kinds. Use these as dot and edge colors. As text they fall
+   * short of 4.5:1 in places (reader on cream, workflow everywhere),
+   * so label a kind with ink text beside its dot.
+   */
+  --kind-reader: #287f63;
+  --kind-writer: #2062c5;
+  --kind-transaction: #8a40bf;
+  --kind-workflow: #c6780f;
+  /* The fill behind a transaction label. */
+  --kind-transaction-wash: #f1e6f8;
+
+  /* The code surface. */
+  --code-background: #0f1b2b;
+  --code-text: #e8ebef;
+  --code-keyword: #aedc91;
+  --code-string: #f2c784;
+  --code-comment: #8a99ae;
+  /* The bar that names a file, and a diff's added and removed lines. */
+  --code-bar: #1b2a3e;
+  --code-added: #17352f;
+  --code-removed: #3a2230;
+  /* Counts of added and removed lines, as GitHub colors them. */
+  --diff-count-added: #1a7f37;
+  --diff-count-removed: #d1242f;
+
+  /* The dotted canvas behind model views. */
+  --canvas-dot: rgba(16, 55, 97, 0.14);
+  /* The box around a package's types, on that canvas. */
+  --canvas-box: rgba(241, 237, 224, 0.6);
+
+  /*
+   * Families. Each named face is followed by a local fallback whose
+   * metrics are adjusted to match it (see `fonts.css`), so text does
+   * not shift when the web font swaps in.
+   */
+  --font-sans: "DM Sans Variable", "DM Sans Fallback", system-ui, sans-serif;
+  --font-display: "Space Grotesk Variable", "Space Grotesk Fallback", system-ui,
+    sans-serif;
+  --font-mono: "DM Mono", "DM Mono Fallback", ui-monospace, Menlo, monospace;
+
+  /* Type scale, desktop. Phone overrides follow below. */
+  --text-h1: 50px;
+  --text-h2: 44px;
+  --text-h3: 19px;
+  --text-lead: 18px;
+  --text-quote: 30px;
+  --text-body: 16px;
+  --text-small: 14px;
+  --text-fine: 13.5px;
+  --text-code: 13px;
+  --text-mono: 12.5px;
+  --text-label: 12px;
+
+  --leading-h1: 1.08;
+  --leading-h2: 1.1;
+  --leading-h3: 1.25;
+  --leading-lead: 1.55;
+  --leading-body: 1.6;
+  --leading-code: 1.6;
+
+  --tracking-h1: -0.02em;
+  --tracking-h2: -0.015em;
+  --tracking-label: 0.1em;
+  --tracking-bar: 0.08em;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Spacing, on a 4px base. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-11: 44px;
+  --space-12: 48px;
+  --space-14: 56px;
+  --space-18: 72px;
+  --space-24: 96px;
+
+  /* Layout. */
+  --column: 1120px;
+  --gutter: 32px;
+  --nav-height: 64px;
+  --panel-bar-height: 40px;
+  --section-space: 96px;
+  --section-rule-gap: 40px;
+  --measure: 66ch;
+
+  /* Radius family. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  /* Controls. */
+  --control-height: 40px;
+  --control-height-small: 34px;
+  --control-height-large: 52px;
+
+  /* Motion. */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-fast: 120ms;
+  --duration-base: 240ms;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --text-h1: 36px;
+    --text-h2: 30px;
+    --text-lead: 16.5px;
+    --text-quote: 23px;
+    --gutter: 20px;
+    --section-space: 56px;
+    --section-rule-gap: 28px;
+  }
+}

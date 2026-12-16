@@ -1,0 +1,19 @@
+.withContents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px;
+  gap: var(--space-8);
+}
+
+.page {
+  min-width: 0;
+}
+
+@media (max-width: 1100px) {
+  .withContents {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .contents {
+    display: none;
+  }
+}
