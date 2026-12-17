@@ -321,7 +321,7 @@ time), use `conftest.py` instead — see
 
 ## One Test Method per User Story
 
-The app skill's build flow requires
+The build steps require
 backend unit tests covering each user-facing user story **before**
 running the app for the user. The structure that works best is:
 

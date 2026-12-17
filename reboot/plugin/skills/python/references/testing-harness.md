@@ -277,9 +277,8 @@ external-context `name`). The harness is fresh per test, but using
 The harness exercises the full RPC path — not Servicer instances
 directly. That means the same context-type rules, error semantics,
 and serialization apply. If a test passes, the wiring is correct.
-This is exactly why "write tests for each user story before
-handing the app off" is in the app skill's build
-flow: the tests catch contract bugs that a manual click-through
+This is exactly why the build steps have a scenario for each user
+story before the app is handed off: the tests catch contract bugs that a manual click-through
 won't surface for several minutes.
 
 ## Asserting a Typed Error — and Keeping `mypy` Happy

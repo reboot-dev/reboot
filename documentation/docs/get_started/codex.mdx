@@ -4,9 +4,10 @@ import TabItem from "@theme/TabItem";
 # Build with Codex
 
 Build a Reboot app with [Codex](https://developers.openai.com/codex/)
-and the Reboot plugin. You describe what you want, approve the design,
-and Codex scaffolds the whole project: API definition, backend
-servicers, frontend, sign-in, tests, and local development setup.
+and the Reboot plugin. You describe what you want, review the features,
+the model and the scenarios, and Codex writes the project: API
+definition, backend servicers, frontend, sign-in, tests, and local
+development setup.
 
 ## Install the Reboot plugin
 
@@ -125,18 +126,27 @@ The skills scaffold web frontends and MCP Apps. A
 
 If your description doesn't say, it asks first.
 
-## What it does before it writes code
+## How it builds
 
-The builder settles the design first. It will:
+Codex builds the app with you, in four phases. At the end of each one
+it shows you the result and waits for you to say it is right:
 
-1. Analyze your description and propose a state model.
-2. Map out the types, methods, the pages or UIs the frontend needs,
-   and how users sign in.
-3. State that design back to you — so you can redirect it before the
-   code exists.
+1. **Features.** One to three features to start with, each a title and
+   a description, on the [dashboard](/develop_locally)'s Features page.
+2. **Model.** The state types the features need, with their properties
+   and methods, on the dashboard's Models page.
+3. **Scenarios.** What must happen in each situation, on the Features
+   page. A change to your web app always has a scenario that tests it
+   in the browser.
+4. **Implementation.** Codex writes the code until every scenario
+   passes, then starts the app for you to try.
 
-Then it scaffolds the project, builds it, writes and runs backend
-tests, and starts the app.
+You make the decisions: how your business works, and everything in the
+model. Codex tells you the choices and what each one leads to, and asks
+again before it changes the model or a scenario you agreed on.
+
+To get a whole app in one go, without these reviews, ask for a
+prototype.
 
 :::info The agent-driven path builds a Python backend
 The skills scaffold a Python backend. If you want a **TypeScript**
@@ -202,11 +212,12 @@ registering a provider anywhere. Before you deploy, pick a
 
 ## Test and run
 
-Codex writes backend unit tests covering your app's user stories and
-runs them before handing the app off — they help make sure the app
-works, and keeps working.
+Codex runs the scenarios you agreed on before handing the app off —
+they help make sure the app works, and keeps working. A scenario that
+uses the web app records a video and screenshots, which the
+dashboard's Features page shows.
 
-Once the tests pass it starts everything the app needs:
+Once the scenarios pass it starts everything the app needs:
 
 * the Reboot backend (`rbt dev run`), serving your API at
   `http://localhost:9991`;
@@ -225,15 +236,15 @@ example prompts.
 
 ## Iterate
 
-The same skill modifies an existing app:
+The same skill modifies an existing app, one feature at a time:
 
 ```
 Add due dates to todos, and a filter for what's overdue.
 ```
 
-Codex reads the current Reboot project, proposes a plan, waits for
-your approval, then updates the API, servicers, React pages, and
-tests.
+Codex reads the current Reboot project and goes through the same
+phases, showing you only what changes: the model, then the scenarios,
+then the running app.
 
 ## Run it again later
 

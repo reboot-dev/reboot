@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reboot Prototype"
+  short_description: "Build a whole Reboot app from a description in one go"
+  default_prompt: "Use Reboot Prototype to build a whole Reboot application from a description in one go."

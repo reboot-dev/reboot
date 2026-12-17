@@ -329,8 +329,8 @@ Feature: Users can sign in
   skipped with that reason, and the dashboard marks it in red and
   filters by it.
 
-The `feature` skill (`../../feature/SKILL.md`) is the workflow that
-puts these tags on and takes them off.
+The [`build` skill](../../build/SKILL.md) puts these tags on and takes
+them off.
 
 ## Custom Steps Are Plain Reboot Code
 

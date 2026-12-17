@@ -159,6 +159,22 @@ CASES: list[tuple[str, str, dict, Decision]] = [
         Decision.APPROVE,
     ),
     (
+        "Skill: reboot:build is approved",
+        "Skill",
+        {
+            "skill": "reboot:build"
+        },
+        Decision.APPROVE,
+    ),
+    (
+        "Skill: reboot:prototype is approved",
+        "Skill",
+        {
+            "skill": "reboot:prototype"
+        },
+        Decision.APPROVE,
+    ),
+    (
         "Skill: reboot:mcp-app is approved",
         "Skill",
         {

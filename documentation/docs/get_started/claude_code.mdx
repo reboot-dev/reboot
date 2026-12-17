@@ -5,9 +5,10 @@ import TabItem from "@theme/TabItem";
 
 Build a Reboot app with
 [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview)
-and the Reboot plugin. You describe what you want, approve the design,
-and Claude Code scaffolds the whole project: API definition, backend
-servicers, frontend, sign-in, tests, and local development setup.
+and the Reboot plugin. You describe what you want, review the features,
+the model and the scenarios, and Claude Code writes the project: API
+definition, backend servicers, frontend, sign-in, tests, and local
+development setup.
 
 ## Install the Reboot plugin
 
@@ -105,21 +106,34 @@ skills directly:
 /reboot:mcp-app Build me a todo-list app I can use from Claude and ChatGPT
 ```
 
-Or `/reboot:app` with a description, which asks which frontend you
-want and then hands off.
+Or `/reboot:build` with a description, which asks which frontend you
+want.
 
-## What it does before it writes code
+## How it builds
 
-The skill settles the design first. It will:
+Claude Code builds the app with you, in four phases. At the end of
+each one it shows you the result and waits for you to say it is right:
 
-1. Analyze your description and propose a state model.
-2. Map out which types and methods your app needs, which pages or UIs
-   the frontend has, and how users sign in.
-3. State that design back to you — so you can redirect it before the
-   code exists.
+1. **Features.** One to three features to start with, each a title and
+   a description, on the [dashboard](/develop_locally)'s Features page.
+2. **Model.** The state types the features need, with their properties
+   and methods, on the dashboard's Models page.
+3. **Scenarios.** What must happen in each situation, on the Features
+   page. A change to your web app always has a scenario that tests it
+   in the browser.
+4. **Implementation.** Claude Code writes the code until every scenario
+   passes, then starts the app for you to try.
 
-Then it scaffolds the project, builds it, writes and runs backend
-tests, and starts the app.
+You make the decisions: how your business works, and everything in the
+model. Claude Code tells you the choices and what each one leads to,
+and asks again before it changes the model or a scenario you agreed on.
+
+To get a whole app in one go, without these reviews, use the
+`prototype` skill:
+
+```
+/reboot:prototype Build me a todo-list app I can use in a browser
+```
 
 :::info The agent-driven path builds a Python backend
 The skills scaffold a Python backend. If you want a **TypeScript**
@@ -185,11 +199,12 @@ registering a provider anywhere. Before you deploy, pick a
 
 ## Test and run
 
-Claude Code writes backend unit tests covering your app's user stories
-and runs them before handing the app off — they help make sure the app
-works, and keeps working.
+Claude Code runs the scenarios you agreed on before handing the app
+off — they help make sure the app works, and keeps working. A scenario
+that uses the web app records a video and screenshots, which the
+dashboard's Features page shows.
 
-Once the tests pass it starts everything the app needs:
+Once the scenarios pass it starts everything the app needs:
 
 * the Reboot backend (`rbt dev run`), serving your API at
   `http://localhost:9991`;
@@ -208,14 +223,15 @@ example prompts.
 
 ## Iterate
 
-The same skill modifies an existing app:
+The same skill modifies an existing app, one feature at a time:
 
 ```
-/reboot:web-app Add due dates to todos, and a filter for what's overdue
+/reboot:build Add due dates to todos, and a filter for what's overdue
 ```
 
-It reads your current code, plans the changes, and waits for approval
-before editing.
+It reads your current code and goes through the same phases, showing
+you only what changes: the model, then the scenarios, then the running
+app.
 
 ## Run it again later
 

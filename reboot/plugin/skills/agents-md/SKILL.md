@@ -1,6 +1,6 @@
 ---
 name: agents-md
-description: Give a Reboot application an `AGENTS.md`, the project's map and rules for any coding agent, and a `CLAUDE.md` that imports it. Use when creating a Reboot app (the app skill's build calls this at its first step), when working in an existing Reboot project (one with a `.rbtrc`) that has no `AGENTS.md`, and whenever a change moves a file, changes a command, or teaches a rule the next session needs.
+description: Give a Reboot application an `AGENTS.md`, the project's map and rules for any coding agent, and a `CLAUDE.md` that imports it. Use when creating a Reboot app (the `build` and `prototype` skills call this), when working in an existing Reboot project (one with a `.rbtrc`) that has no `AGENTS.md`, and whenever a change moves a file, changes a command, or teaches a rule the next session needs.
 argument-hint: [<project-directory>]
 allowed-tools: Bash, Read, Write, Glob, Grep, Edit
 ---
@@ -80,8 +80,10 @@ the Reboot plugin installed, its skills know Reboot best.
 
 ## Rules
 
-1. A feature starts as a `@wip` feature file agreed in plain English,
-   before the API or the code changes.
+1. A feature starts as a `@wip` feature file. The developer agrees on
+   its title and description, then on the API, then on its scenarios,
+   before the code changes. The API and the scenarios change only with
+   their agreement.
 2. Once the app has persisted state or is deployed, the API only grows:
    add fields, methods and types, and never remove or rename one
    (schema evolution, in Reboot's docs).
@@ -106,4 +108,4 @@ Leave rule 5 out until the project has a rule of its own.
 
 A change that moves a file, adds a state type, page or UI, changes a
 command, or teaches a rule updates `AGENTS.md` in the same change (the
-app skill's [Update Flow](../app/SKILL.md#update-flow) includes it).
+build's [Update Flow](../build/references/build-steps.md#update-flow) includes it).
