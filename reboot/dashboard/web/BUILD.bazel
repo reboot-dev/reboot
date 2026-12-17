@@ -21,6 +21,7 @@ ts_project(
         "src/main.tsx",
         "src/markdown.ts",
         "src/pane_target.ts",
+        "src/portrait.ts",
         "src/recordings.tsx",
     ],
     declaration = True,

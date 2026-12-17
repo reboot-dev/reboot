@@ -56,6 +56,7 @@ import {
   PRESENCE_ID,
 } from "./constants";
 import { useAppearance } from "./appearance";
+import { usePortrait } from "./portrait";
 import {
   AgentIcon,
   ChevronLeftIcon,
@@ -619,6 +620,13 @@ const NAV_WIDTH = { default: 250, min: 170, max: 520, handle: 14 };
 // way. The minimum is a floor: the pane asks for more when the heading
 // it shows needs more to stay on one line.
 const PANE_WIDTH = { default: 380, min: 260, max: 720, handle: 14 };
+
+// The types pane's heights where it sits under the page rather
+// than beside it, collapsing to the same handle. The default and
+// the maximum are shares of the window's height, as `Panel` reads a
+// string, since a window that is stacked is as tall as it happens to
+// be; the minimum is the pane's header and a few lines under it.
+const PANE_HEIGHT = { default: "45", min: 140, max: "80" };
 
 // The sidebar is the first panel of the shell so that the border
 // between it and the document is a `Separator`, which the library
@@ -3696,13 +3704,31 @@ const Overview: FC<{
 
   const typesPanel = usePanelRef();
 
+  // In a window taller than it is wide, every page is stacked: the
+  // sidebar is a bar across the top, and the types pane sits under
+  // the page rather than beside it. The call graph is the page that
+  // needs the window's whole width, and the other pages are stacked
+  // with it so that the three pages' names stay where they are from
+  // one page to the next. The bar has no room for the features
+  // page's list of features, which the features page itself lists.
+  const stacked = usePortrait();
+
+  // How tall the types pane is while the page is stacked, as a share
+  // of the height, for the next time it opens. Kept for as long as the page is open rather
+  // than with the preferences: those keep the pane's width, which is
+  // a different thing. A ref rather than state: `Panel` reads its
+  // `defaultSize` once, and a new one in the middle of a drag ends
+  // the drag.
+  const paneHeight = useRef(PANE_HEIGHT.default);
+
   useEffect(() => {
     // Never resizes a drawer dragged shut: another tab's stored
-    // width must not pop it open.
-    if (typesPanel.current?.isCollapsed() !== true) {
+    // width must not pop it open. Nor a stacked one, whose size is a
+    // height.
+    if (!stacked && typesPanel.current?.isCollapsed() !== true) {
       typesPanel.current?.resize(paneWidth);
     }
-  }, [paneWidth, typesPanel]);
+  }, [paneWidth, typesPanel, stacked]);
 
   // The narrowest the pane may be dragged: the floor, or what the
   // heading it shows needs to stay on one line when that is more,
@@ -3723,6 +3749,7 @@ const Overview: FC<{
   useEffect(() => {
     const panel = typesPanel.current;
     if (
+      !stacked &&
       !paneCollapsed &&
       panel != null &&
       !panel.isCollapsed() &&
@@ -3730,7 +3757,7 @@ const Overview: FC<{
     ) {
       panel.resize(paneMinWidth);
     }
-  }, [paneMinWidth, paneCollapsed, typesPanel]);
+  }, [paneMinWidth, paneCollapsed, typesPanel, stacked]);
 
   const target = useTarget();
 
@@ -3873,6 +3900,14 @@ const Overview: FC<{
     // closes, not while the developer drags: the drag already moves
     // the panel.
   }, [navWidth, navPanel, paneOpen]);
+
+  // A pane that closes while it is shut opens the next time a type
+  // is chosen: only turning the window makes it again as it was.
+  useEffect(() => {
+    if (!paneOpen) {
+      setPaneCollapsed(false);
+    }
+  }, [paneOpen]);
 
   // The method the graph lights, from the pane's target.
   const chosenMethodId = chosenMethodIdOf(paneTarget);
@@ -4190,64 +4225,78 @@ const Overview: FC<{
 
   return (
     <CarriedSearchContext.Provider value={carriedSearch}>
+      {stacked && (
+        <nav className="nav-bar">
+          <RebootBrand onFullscreen={onFullscreen} />
+          <PageSelector isNew={isNew} search={carriedSearch} />
+        </nav>
+      )}
       <Group
-        className="shell"
-        orientation="horizontal"
+        className={stacked ? "shell is-stacked" : "shell"}
+        orientation={stacked ? "vertical" : "horizontal"}
         // The layout also changes when the panel mounts with the stored
-        // width; only a drag or a resize key writes the width back.
+        // width; only a drag or a resize key writes the width back, and
+        // only where what was dragged is a width.
         onLayoutChanged={(_layout, { isUserInteraction }) => {
-          if (isUserInteraction) {
+          if (isUserInteraction && !stacked) {
             onNavResized();
             onPaneResized();
           }
         }}
       >
-        <Panel
-          className="nav-panel"
-          panelRef={navPanel}
-          defaultSize={navWidth}
-          minSize={NAV_WIDTH.min}
-          maxSize={NAV_WIDTH.max}
-          collapsible
-          collapsedSize={NAV_WIDTH.handle}
-          // The two sidebars keep their pixel widths when the window
-          // changes size; the document between them takes the difference.
-          groupResizeBehavior="preserve-pixel-size"
-          onResize={({ inPixels }) => {
-            const width = Math.round(inPixels);
-            setNavCollapsed(width < NAV_WIDTH.min);
-            // A collapsed width is never remembered: the sidebar
-            // reopens at the width it was dragged shut from.
-            if (width >= NAV_WIDTH.min) {
-              onNavResizing(width);
-            }
-          }}
-        >
-          {navCollapsed ? (
-            <button
-              type="button"
-              className="nav-handle"
-              onClick={() => navPanel.current?.expand()}
-              title="Show the sidebar"
-              aria-label="Show the sidebar"
+        {!stacked && (
+          <>
+            <Panel
+              className="nav-panel"
+              panelRef={navPanel}
+              // The sidebar is made again when the page stops being
+              // stacked, and one that was dragged shut stays shut.
+              defaultSize={navCollapsed ? NAV_WIDTH.handle : navWidth}
+              minSize={NAV_WIDTH.min}
+              maxSize={NAV_WIDTH.max}
+              collapsible
+              collapsedSize={NAV_WIDTH.handle}
+              // The two sidebars keep their pixel widths when the window
+              // changes size; the document between them takes the
+              // difference.
+              groupResizeBehavior="preserve-pixel-size"
+              onResize={({ inPixels }) => {
+                const width = Math.round(inPixels);
+                setNavCollapsed(width < NAV_WIDTH.min);
+                // A collapsed width is never remembered: the sidebar
+                // reopens at the width it was dragged shut from.
+                if (width >= NAV_WIDTH.min) {
+                  onNavResizing(width);
+                }
+              }}
             >
-              <ChevronRightIcon />
-            </button>
-          ) : (
-            <nav>
-              <RebootBrand onFullscreen={onFullscreen} />
-              <PageSelector isNew={isNew} search={carriedSearch} />
-              {page === "features" && (
-                <NavLinks
-                  heading="features"
-                  links={featureLinks}
-                  page="features"
-                />
+              {navCollapsed ? (
+                <button
+                  type="button"
+                  className="nav-handle"
+                  onClick={() => navPanel.current?.expand()}
+                  title="Show the sidebar"
+                  aria-label="Show the sidebar"
+                >
+                  <ChevronRightIcon />
+                </button>
+              ) : (
+                <nav>
+                  <RebootBrand onFullscreen={onFullscreen} />
+                  <PageSelector isNew={isNew} search={carriedSearch} />
+                  {page === "features" && (
+                    <NavLinks
+                      heading="features"
+                      links={featureLinks}
+                      page="features"
+                    />
+                  )}
+                </nav>
               )}
-            </nav>
-          )}
-        </Panel>
-        <Separator className="nav-resizer" />
+            </Panel>
+            <Separator className="nav-resizer" />
+          </>
+        )}
         <Panel className="pane-panel">
           <div
             className={
@@ -4376,25 +4425,49 @@ const Overview: FC<{
           </div>
         </Panel>
         {paneTarget !== undefined && (
-          <>
+          // Keyed by which way the page is laid out, so the pane is
+          // made again when that changes: a `Panel` reads its
+          // `defaultSize` once, and a width is not a height.
+          <Fragment key={stacked ? "below" : "beside"}>
             <Separator className="nav-resizer" />
             <Panel
               className="types-panel"
               panelRef={typesPanel}
-              defaultSize={paneWidth}
-              minSize={paneMinWidth}
-              maxSize={PANE_WIDTH.max}
+              // No narrower than the heading already needs: made with
+              // less than its minimum, the pane is given the difference
+              // out of the sidebar instead of out of the graph. A pane
+              // that was shut when the window turned stays shut.
+              defaultSize={
+                paneCollapsed
+                  ? PANE_WIDTH.handle
+                  : stacked
+                  ? paneHeight.current
+                  : Math.max(paneWidth, paneMinWidth)
+              }
+              minSize={stacked ? PANE_HEIGHT.min : paneMinWidth}
+              maxSize={stacked ? PANE_HEIGHT.max : PANE_WIDTH.max}
               collapsible
               collapsedSize={PANE_WIDTH.handle}
-              groupResizeBehavior="preserve-pixel-size"
-              onResize={({ inPixels }) => {
-                const width = Math.round(inPixels);
-                const collapsed = width <= PANE_WIDTH.handle;
+              // Beside the graph the pane keeps its width when the
+              // window changes size; under it, it keeps its share of
+              // the height, since a shorter window has less of that
+              // to give either of them.
+              groupResizeBehavior={
+                stacked ? "preserve-relative-size" : "preserve-pixel-size"
+              }
+              onResize={({ inPixels, asPercentage }) => {
+                const size = Math.round(inPixels);
+                const collapsed = size <= PANE_WIDTH.handle;
                 setPaneCollapsed(collapsed);
-                // A collapsed width is never remembered: the drawer
-                // reopens at the width it was dragged shut from.
-                if (!collapsed) {
-                  onPaneResizing(width);
+                // A collapsed size is never remembered: the drawer
+                // reopens at the size it was dragged shut from.
+                if (collapsed) {
+                  return;
+                }
+                if (stacked) {
+                  paneHeight.current = String(asPercentage);
+                } else {
+                  onPaneResizing(size);
                 }
               }}
             >
@@ -4402,7 +4475,17 @@ const Overview: FC<{
                 <button
                   type="button"
                   className="types-handle"
-                  onClick={() => typesPanel.current?.expand()}
+                  onClick={() => {
+                    // Stacked, the library brings the drawer back at
+                    // its minimum rather than at the height it was
+                    // shut from, so it is put back at that height.
+                    // Read first: reopening writes the height.
+                    const height = paneHeight.current;
+                    typesPanel.current?.expand();
+                    if (stacked) {
+                      typesPanel.current?.resize(height);
+                    }
+                  }}
                   title="Show the types pane"
                   aria-label="Show the types pane"
                 >
@@ -4442,7 +4525,7 @@ const Overview: FC<{
                 </div>
               )}
             </Panel>
-          </>
+          </Fragment>
         )}
       </Group>
       <StatusBar live={live} response={response} />

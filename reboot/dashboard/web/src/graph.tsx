@@ -60,6 +60,7 @@ import {
 } from "./callgraph";
 import { AgentIcon } from "./icons";
 import type { Kind } from "./link_properties_to_data_types";
+import { usePortrait } from "./portrait";
 import {
   labelOfKind,
   packageOfStateTypeName,
@@ -1396,69 +1397,74 @@ const LegendLine: FC<{ dashPattern?: string }> = ({ dashPattern }) => (
 
 // What the colours and line styles mean, one entry per thing the
 // graph says without words. A `<details>`, so it folds down to its
-// title once the reader knows it.
-const Legend: FC = () => (
-  <Panel position="top-right">
-    <details className="graph-legend" open>
-      <summary className="eyebrow">Legend</summary>
-      <div className="graph-legend-rows">
-        {(["reader", "writer", "transaction", "workflow"] as Kind[]).map(
-          (kind) => (
-            <div
-              className={`graph-legend-row ${classNameOfKind(kind)}`}
-              key={kind}
-            >
-              <span className="graph-method-dot" aria-hidden="true" />
-              <span>{labelOfKind(kind)}</span>
-            </div>
-          )
-        )}
-        <div className={`graph-legend-row ${classNameOfKind(undefined)}`}>
-          <span className="graph-method-dot" aria-hidden="true" />
-          <span>
-            <em>unknown</em>
-          </span>
+// title once the reader knows it. It starts folded in a window
+// taller than it is wide, where the graph has the window's width to
+// itself but little of it, and an open legend covers a third.
+const Legend: FC = () => {
+  const portrait = usePortrait();
+  return (
+    <Panel position="top-right">
+      <details className="graph-legend" open={!portrait}>
+        <summary className="eyebrow">Legend</summary>
+        <div className="graph-legend-rows">
+          {(["reader", "writer", "transaction", "workflow"] as Kind[]).map(
+            (kind) => (
+              <div
+                className={`graph-legend-row ${classNameOfKind(kind)}`}
+                key={kind}
+              >
+                <span className="graph-method-dot" aria-hidden="true" />
+                <span>{labelOfKind(kind)}</span>
+              </div>
+            )
+          )}
+          <div className={`graph-legend-row ${classNameOfKind(undefined)}`}>
+            <span className="graph-method-dot" aria-hidden="true" />
+            <span>
+              <em>unknown</em>
+            </span>
+          </div>
+          <div
+            className={`graph-legend-row ${classNameOfKind(
+              "workflow"
+            )} graph-tool`}
+          >
+            <span className="graph-method-dot" aria-hidden="true" />
+            <span>an agent's tool</span>
+          </div>
         </div>
-        <div
-          className={`graph-legend-row ${classNameOfKind(
-            "workflow"
-          )} graph-tool`}
-        >
-          <span className="graph-method-dot" aria-hidden="true" />
-          <span>an agent's tool</span>
+        <div className="graph-legend-rows">
+          <div className="graph-legend-row">
+            <LegendLine />
+            <span>calls</span>
+          </div>
+          <div className="graph-legend-row">
+            <LegendLine
+              dashPattern={HOW_DASH[Servicer_Method_Call_How.SCHEDULE]}
+            />
+            <span>schedules · spawns</span>
+          </div>
+          <div className="graph-legend-row">
+            <LegendLine dashPattern={WORKFLOW_DASH} />
+            <span>a workflow's calls</span>
+          </div>
         </div>
-      </div>
-      <div className="graph-legend-rows">
-        <div className="graph-legend-row">
-          <LegendLine />
-          <span>calls</span>
+        <div className="graph-legend-rows">
+          <div className="graph-legend-row">
+            <AgentIcon className="graph-agent-icon" />
+            <span>an agent, which runs land on</span>
+          </div>
         </div>
-        <div className="graph-legend-row">
-          <LegendLine
-            dashPattern={HOW_DASH[Servicer_Method_Call_How.SCHEDULE]}
-          />
-          <span>schedules · spawns</span>
+        <div className="graph-legend-rows">
+          <div className="graph-legend-row">
+            <span className="graph-method-factory">factory</span>
+            <span>constructs the state</span>
+          </div>
         </div>
-        <div className="graph-legend-row">
-          <LegendLine dashPattern={WORKFLOW_DASH} />
-          <span>a workflow's calls</span>
-        </div>
-      </div>
-      <div className="graph-legend-rows">
-        <div className="graph-legend-row">
-          <AgentIcon className="graph-agent-icon" />
-          <span>an agent, which runs land on</span>
-        </div>
-      </div>
-      <div className="graph-legend-rows">
-        <div className="graph-legend-row">
-          <span className="graph-method-factory">factory</span>
-          <span>constructs the state</span>
-        </div>
-      </div>
-    </details>
-  </Panel>
-);
+      </details>
+    </Panel>
+  );
+};
 
 // Not `group`: React Flow styles a node of its own `group` type.
 const nodeTypes = {
@@ -1563,6 +1569,53 @@ const GraphCanvas: FC<{
     // the page's life.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // In a window taller than it is wide the types pane opens under
+  // the graph rather than beside it, and takes the half of the
+  // canvas the graph was framed in the middle of. So there the graph
+  // keeps its place in the middle of what is left: as the canvas
+  // changes size, the view moves by half the change. Beside the
+  // graph the pane only covers its right edge, and the view is left
+  // where the reader put it.
+  const portrait = usePortrait();
+  const canvas = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = canvas.current;
+    if (element === null || !portrait) {
+      return;
+    }
+    let last: { width: number; height: number } | null = null;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (last !== null) {
+        const viewport = getViewport();
+        setViewport({
+          ...viewport,
+          x: viewport.x + (width - last.width) / 2,
+          y: viewport.y + (height - last.height) / 2,
+        });
+      }
+      last = { width, height };
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [portrait, getViewport, setViewport]);
+
+  // Turning the window changes the canvas's shape too much for the
+  // old framing to mean anything, so the graph is framed whole again,
+  // once the panels have their new sizes.
+  const framedPortrait = useRef(portrait);
+  useEffect(() => {
+    if (framedPortrait.current === portrait) {
+      return;
+    }
+    framedPortrait.current = portrait;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        fitView({ padding: 0.15, duration: framingDuration() });
+      });
+    });
+  }, [portrait, fitView]);
 
   // The layout run whose answer still matters. A snapshot arriving
   // while the last is being laid out starts another layout, and only
@@ -1978,6 +2031,7 @@ const GraphCanvas: FC<{
 
   return (
     <ReactFlow
+      ref={canvas}
       nodes={shownNodes}
       edges={shownEdges}
       nodeTypes={nodeTypes}

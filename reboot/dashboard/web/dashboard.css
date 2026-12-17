@@ -3481,6 +3481,112 @@ html.mcp-card .step-screenshot {
   flex-basis: 100%;
 }
 
+/* --- A window taller than it is wide --- */
+
+/* The sidebar as a bar across the top: the mark, then the pages in a
+   row. It is the same `nav` with the same links, so it takes the
+   sidebar's rules and undoes the ones that make it a column. */
+.nav-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-right: none;
+  border-bottom: 1px solid var(--border);
+  overflow: auto hidden;
+}
+
+.nav-bar .brand {
+  flex: none;
+  padding-right: 14px;
+}
+
+.nav-bar .page-selector {
+  display: flex;
+  gap: 2px;
+}
+
+.nav-bar .page-link {
+  display: flex;
+}
+
+/* In a row a bolder name is a wider one, which would move the names
+   after it from one page to the next. The fill and the ink still say
+   which page is being read. */
+.nav-bar .page-link.current .nav-name {
+  font-weight: 500;
+}
+
+/* A page with nothing new has an empty count, which in a column
+   holds the count's place and in a row is only a gap. The name is
+   then the whole link, rounded all the way round. */
+.nav-bar .nav-count:empty {
+  display: none;
+}
+
+.nav-bar .nav-name:has(+ .nav-count:empty) {
+  border-radius: var(--radius);
+}
+
+.nav-bar .nav-count {
+  padding-left: 0;
+}
+
+/* The separator lies along the top of the types pane rather than
+   down its side. */
+.shell.is-stacked .nav-resizer {
+  width: auto;
+  height: 9px;
+  margin: -4px 0;
+}
+
+.shell.is-stacked .nav-resizer::after {
+  inset: 3px 0;
+}
+
+.shell.is-stacked .pane-panel,
+.shell.is-stacked .types-panel {
+  min-height: 0;
+}
+
+/* The drawer's handle runs along its top, and its arrow points down
+   to shut it and up to bring it back. */
+.shell.is-stacked .types-drawer {
+  flex-direction: column;
+}
+
+.shell.is-stacked .types-drawer .types-handle {
+  width: 100%;
+  height: 14px;
+}
+
+.shell.is-stacked .types-handle {
+  border-left: none;
+  border-top: 1px solid var(--border);
+}
+
+.shell.is-stacked .types-handle .icon {
+  transform: rotate(90deg);
+}
+
+.shell.is-stacked .types-drawer .types-pane {
+  min-height: 0;
+  border-left: none;
+  animation-name: types-pane-up;
+}
+
+@keyframes types-pane-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
 /* --- Motion --- */
 
 /* Nothing on the page has to move to be understood, so a reader who
