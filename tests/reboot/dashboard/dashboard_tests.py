@@ -273,6 +273,16 @@ _FEATURE = feature_pb2.Feature(
     scenarios=[_scenario(line) for line in _SCENARIO_LINES],
 )
 
+# A feature as it is first written: a title and a description, with
+# no scenarios yet.
+_NEW_FEATURE_FILENAME = 'tests/returns.feature'
+_NEW_FEATURE = feature_pb2.Feature(
+    keyword='Feature',
+    name='People can return what they bought',
+    description='A shopper brings an item back and gets a refund.',
+    tags=['@wip'],
+)
+
 
 def _scenario_path(line: int) -> str:
     """The route of a scenario, and so the `id` of its row."""
@@ -395,9 +405,8 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
 
     async def _record_feature(self) -> None:
         """Writes one feature file's scenarios straight into the
-        application, beside the state types the page needs before it
-        shows anything. Reading feature files is covered by
-        `features_watcher_tests`."""
+        application, beside its state types. Reading feature files is
+        covered by `features_watcher_tests`."""
         await self._record_state_types()
         at = Timestamp()
         at.GetCurrentTime()
@@ -949,6 +958,71 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             [name for name, focused in links if not focused],
             [],
         )
+
+    async def test_a_feature_shows_before_any_state_type(self) -> None:
+        # A feature is written before the API declares anything, so
+        # the page shows it then, and still shows it once the API
+        # declares a state type.
+        at = Timestamp()
+        at.GetCurrentTime()
+        context = self.rbt.create_external_context(
+            name=self.id(), app_internal=True
+        )
+        await Dashboard.ref(DASHBOARD_ID).UpdateFeatures(
+            context,
+            features={_NEW_FEATURE_FILENAME: _NEW_FEATURE},
+            check=Check(at=at),
+        )
+
+        waiting = (By.XPATH, '//p[contains(., "Waiting for your API")]')
+
+        def text_of(driver, class_name):
+            return WebDriverWait(driver, 60).until(
+                expected_conditions.presence_of_element_located(
+                    (By.CLASS_NAME, class_name)
+                )
+            ).get_attribute('textContent')
+
+        def feature_shown(driver):
+            driver.get(f'{self.url}/#/features')
+            return (
+                text_of(driver, 'feature-summary-name'),
+                text_of(driver, 'feature-summary-description'),
+            )
+
+        def before_any_state_type(driver):
+            shown = feature_shown(driver)
+            driver.get(f'{self.url}/#/models')
+            WebDriverWait(driver, 60).until(
+                expected_conditions.presence_of_element_located(waiting)
+            )
+            return shown
+
+        def after_a_state_type(driver):
+            WebDriverWait(driver, 60).until(
+                expected_conditions.invisibility_of_element_located(waiting)
+            )
+            return feature_shown(driver)
+
+        expected = (_NEW_FEATURE.name, _NEW_FEATURE.description)
+
+        # One browser for both halves, so the second half is the page
+        # that was already open when the state type arrived.
+        driver = await asyncio.to_thread(_new_driver)
+        try:
+            self.assertEqual(
+                await asyncio.to_thread(before_any_state_type, driver),
+                expected,
+            )
+
+            await self._record_state_types()
+
+            self.assertEqual(
+                await asyncio.to_thread(after_a_state_type, driver),
+                expected,
+            )
+        finally:
+            await asyncio.to_thread(driver.quit)
 
     async def test_a_call_edge_names_its_methods(self) -> None:
         # The graph draws one edge per call, and more than one may
