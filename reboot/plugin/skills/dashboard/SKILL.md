@@ -1,6 +1,6 @@
 ---
 name: dashboard
-description: Start the Reboot developer dashboard (`rbt dashboard`) for a project and open it in the browser. Puts the minimum files in place (a `pyproject.toml` depending on `reboot[dev]`, a `.rbtrc`, the API directory), starts the dashboard in a background shell if one is not already serving (it opens itself in the browser), and hands the user its URL. Use this while BUILDING an app — the dashboard watches the API directory from before anything is running, so the developer watches the API take shape as it is written. Not for running an app (see the run skill).
+description: Start the Reboot developer dashboard (`rbt dashboard`) for a project and show it to the developer. Puts the minimum files in place (a `pyproject.toml` depending on `reboot[dev]`, a `.rbtrc`, the API directory), starts the dashboard in a background shell if one is not already serving, shows it in Claude Desktop's Browser pane when the session has one (otherwise it opens itself in the system browser), and always tells the user its URL, to open themselves if they do not see it. Use this while BUILDING an app — the dashboard watches the API directory from before anything is running, so the developer watches the API take shape as it is written. Not for running an app (see the run skill).
 argument-hint: [<project-directory>]
 allowed-tools: Bash, Read, Write, Glob, Grep, Edit
 ---
@@ -21,7 +21,7 @@ allowed-tools: Bash, Read, Write, Glob, Grep, Edit
 > Linux, ask to run `rbt` commands outside the sandbox; inside it they
 > hang (openai/codex#24933).
 
-The developer dashboard is a browser page, served by
+The developer dashboard is a web page, served by
 `rbt dashboard`, that shows a Reboot application's API (the Models
 page), its features as the `.feature` files under `tests/`
 specify them (the Features page, with each feature's rules and
@@ -101,7 +101,7 @@ write has it; see `../python/references/lifecycle-rbtrc.md`) it is
 `https://dashboard-<app>.localhost/`, `<app>` being the `.rbtrc`'s
 `dev run --application-name`, through the portless proxy, which
 must be running: check on it, and start it, as the run skill's
-"Named URLs with portless" section says, before Step 4. Without
+"Named URLs with portless" section says, before Step 5. Without
 that line, or with `--config=ports`, it is `http://127.0.0.1:9871/`.
 Either forwards to
 wherever its page is. Probe it:
@@ -111,24 +111,66 @@ curl -sf -o /dev/null --max-time 2 https://dashboard-<app>.localhost/
 ```
 
 If that succeeds, a dashboard is already up — do not start a second
-one. Surface the URL and stop.
+one. Skip Step 5 and show the one that is up, as Step 6 says.
 
 (Without portless, if port 9871 is held by something that is _not_
 this project's dashboard — rare — start on another port with
 `--port=<port>`. Under portless the port is a free one behind the
 name.)
 
-## Step 4 — Start the dashboard
+## Step 4 — Where the page will be shown
 
-From the project root, in its own background shell:
+The dashboard is shown in one of two places, and which one decides
+how Step 5 starts it. Look at your own tools:
+
+- **You have Claude Desktop's Browser pane**: any tool whose name
+  starts with `mcp__Claude_Browser__`. A tool that is only listed as
+  deferred (its name is shown but it cannot be called yet) counts.
+  Before Step 6, load the pane's tools with one `ToolSearch` call:
+  query `mcp__Claude_Browser__`, `max_results` 64; and the tool that
+  brings the pane on screen with another: query
+  `select:mcp__ccd_view__show_pane`. The session runs
+  in the Claude desktop app on the developer's own machine, and the
+  dashboard belongs in the pane beside the conversation, not in a
+  browser window somewhere else.
+- **You do not**: a terminal, an IDE, Codex, or any other session
+  with no such tool. The dashboard goes to the system browser, which
+  `rbt dashboard` opens itself.
+
+Go by the tools and nothing else. Do not work out the client from
+environment variables: a desktop session over SSH has no pane, and an
+organization can turn the pane off, so a session can be in the desktop
+app and still have nowhere to show the page. Tools named
+`mcp__remote-devices__Claude_Browser__*` do not count either. Their
+names do not start with the prefix, and that pane is on the
+developer's computer while this session, and the dashboard it starts,
+run on another machine the pane cannot reach.
+
+## Step 5 — Start the dashboard
+
+From the project root, in its own background shell. With the Browser
+pane, where you show the page yourself:
+
+```sh
+uv run rbt dashboard --no-open
+```
+
+`--no-open` keeps `rbt dashboard` from opening the system browser as
+well. Reboot 1.8.0 and earlier does not have the flag. The version is
+the `reboot` pin in `pyproject.toml` (Step 2), or what
+`uv run rbt --version` prints if the pin is not one exact version. On
+1.8.0 or earlier, start it without the flag, and it opens one tab in
+the system browser besides the pane.
+
+Without the Browser pane:
 
 ```sh
 uv run rbt dashboard
 ```
 
-It takes the API directory from the `generate <dir>` line in
-`.rbtrc` (Step 2), spelled relative to the project root — that is how
-file names are shown in the dashboard.
+Either way it takes the API directory from the `generate <dir>` line
+in `.rbtrc` (Step 2), spelled relative to the project root — that is
+how file names are shown in the dashboard.
 
 It prints `Your dashboard is at <URL>` immediately and keeps
 running; wait
@@ -139,7 +181,7 @@ code changes.
 It also serves the dashboard as MCP Apps at `/mcp`, which Claude or
 ChatGPT can show once they can reach it: the whole dashboard, and a
 card of one feature or one state type, inline, for when the user asks
-about a specific one; a listing tool gives the host the ids. Step 6
+about a specific one; a listing tool gives the host the ids. Step 7
 hands the user the steps for that once the app is built.
 
 If it fails to come up (for example the local Envoy check fails
@@ -148,23 +190,51 @@ the user declined portless and the proxy is not running: then
 `uv run rbt dashboard --config=ports`, on the plain port), warn
 the user in one sentence and continue the build without it.
 
-## Step 5 — Hand over the URL
+## Step 6 — Show it and hand over the URL
 
-Do not open the page yourself. `rbt dashboard` opens it in the
-browser once it is serving, unless a tab is already showing it or
-the developer chose "Don't reopen automatically"; opening it as well
-gives the developer two tabs.
+**With the Browser pane**, as soon as the probe from Step 3 succeeds,
+do all of these, in this order, before you write or run anything else:
 
-Tell the user the dashboard is up and what it is for — e.g.
-"Developer dashboard (watch the API as I build it) at
-https://dashboard-<app>.localhost/. It can also open in Claude or
-ChatGPT; I'll give you the steps once the app is built." — and get on
-with the build.
+1. List the pane's tabs with `tabs_context`. A tab already at the
+   dashboard's origin is the dashboard, left open by an earlier step
+   or session: keep it and open nothing.
+2. Otherwise open it: call `preview_start` with `url` set to the
+   dashboard's URL, which opens a tab in the pane and returns the
+   tab's `tabId`. If the pane has no `preview_start`, call
+   `tabs_create` and then `navigate` on the new tab with the URL.
+3. Call `mcp__ccd_view__show_pane` with `pane` set to `preview`, in
+   both cases above. Opening a tab loads the page and can leave the
+   pane hidden; this call puts it on screen.
+4. Send the user the message with the URL, described below.
 
-If the developer expected a window and none appeared, give them the
+Open it once. Never open the system browser as well (no `open`,
+`xdg-open` or `python3 -m webbrowser`), and do not open the page again
+when the dashboard or the application restarts: the page reconnects by
+itself. The page is for the developer; do not read or screenshot it to
+check on it, since the probe already says it is serving.
+
+If the pane refuses the page (under portless, a certificate the pane
+does not trust is the likely reason), or has no tool that opens one,
+say so in one sentence and give the URL, which the developer can open
+in any browser.
+
+**Without the Browser pane**, do not open the page yourself.
+`rbt dashboard` opens it in the browser once it is serving, unless a
+tab is already showing it or the developer chose "Don't reopen
+automatically"; opening it as well gives the developer two tabs.
+
+Either way, tell the user the dashboard is up, what it is for, and
+where it is — e.g. "Developer dashboard (watch the API as I build it)
+at https://dashboard-<app>.localhost/. Open that URL if you don't see
+it. It can also open in Claude or ChatGPT; I'll give you the steps
+once the app is built." Never leave the URL out: nothing confirms that
+the page loaded in front of the developer, and they cannot ask about a
+window they do not know they should have. Then get on with the build.
+
+If the developer says later that they see no dashboard, give them the
 URL; that always works.
 
-## Step 6 — Required final hand-over: the connector
+## Step 7 — Required final hand-over: the connector
 
 Required final hand-over: if you started the developer dashboard,
 include the `cloudflared` command and the Claude and ChatGPT connector

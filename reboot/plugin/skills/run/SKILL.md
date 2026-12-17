@@ -1,6 +1,6 @@
 ---
 name: run
-description: Run an existing Reboot application locally. Detects whether the project is an MCP App or a standalone Web App, makes sure dependencies and secrets are in place, then starts every process the app needs — for an MCP App a Cloudflare quick tunnel (so external MCP clients can reach the dev server) via the bundled `cloudflared` shim, the backend (`rbt dev run`), and the frontend dev server (for MCP Apps it also opens the setup wizard, from which the user can launch MCPJam on demand). Use this to bring an app back up, e.g. at the start of a new session.
+description: Run an existing Reboot application locally. Detects whether the project is an MCP App or a standalone Web App, makes sure dependencies and secrets are in place, then starts every process the app needs — for an MCP App a Cloudflare quick tunnel (so external MCP clients can reach the dev server) via the bundled `cloudflared` shim, the backend (`rbt dev run`), and the frontend dev server (for MCP Apps it also opens the setup wizard, from which the user can launch MCPJam on demand). In Claude Desktop the app's pages open in the Browser pane beside the conversation, not in the system browser. Use this to bring an app back up, e.g. at the start of a new session.
 argument-hint: [<project-directory>]
 allowed-tools: Bash, Read, Write, Glob, Grep, Edit, AskUserQuestion
 ---
@@ -256,6 +256,45 @@ or on a plain port otherwise:
 cd frontend && npm run dev:ports
 ```
 
+### Where the app's pages open
+
+The pages this skill opens for the user, an MCP App's setup wizard
+and a Web App's web app, are shown in one of two places. Look at your
+own tools:
+
+- **You have Claude Desktop's Browser pane**: any tool whose name
+  starts with `mcp__Claude_Browser__`. A tool that is only listed as
+  deferred (its name is shown but it cannot be called yet) counts.
+  Before opening a page, load the pane's tools with one `ToolSearch`
+  call: query `mcp__Claude_Browser__`, `max_results` 64; and the tool
+  that brings the pane on screen with another: query
+  `select:mcp__ccd_view__show_pane`. The session
+  runs in the Claude desktop app on the user's own machine, and pages
+  belong in the pane beside the conversation. Open a page there by
+  calling `preview_start` with `url` set to the page's URL; it opens
+  a tab and returns the tab's `tabId`. If the pane has no
+  `preview_start`, call `tabs_create` and then `navigate` on the new
+  tab with the URL. First list the tabs with `tabs_context`, and if
+  one is already at that origin, keep it and open nothing. Either
+  way, then call `mcp__ccd_view__show_pane` with `pane` set to
+  `preview`: opening a tab loads the page and can leave the pane
+  hidden. Never launch the system browser as well.
+- **You do not**: a terminal, an IDE, Codex, or any other session
+  with no such tool. Pages go to the system browser, as the sections
+  below say.
+
+Go by the tools and nothing else. Do not work out the client from
+environment variables: a desktop session over SSH has no pane, and an
+organization can turn the pane off. Tools named
+`mcp__remote-devices__Claude_Browser__*` do not count either. Their
+names do not start with the prefix, and that pane is on the user's
+computer while this session, and the servers it starts, run on
+another machine the pane cannot reach.
+
+If the pane refuses a page (under portless, a certificate the pane
+does not trust is the likely reason), or has no tool that opens one,
+say so in one sentence and give the user the URL instead.
+
 ### Setup wizard — MCP Apps only
 
 An MCP App's backend serves an interactive **setup wizard** at
@@ -270,7 +309,9 @@ Once the backend logs show it is serving traffic, do two things:
 
 1. **Tell the user the wizard exists and what it's for** — e.g.
    "Setup wizard (connect an MCP client) at http://localhost:9991".
-2. **Open it once in the browser**, best-effort:
+2. **Open it once.** With Claude Desktop's Browser pane, in the
+   pane, as [Where the app's pages open](#where-the-apps-pages-open)
+   says. Without it, in the system browser, best-effort:
 
    ```sh
    "$BROWSER" http://localhost:9991 || xdg-open http://localhost:9991 || \
@@ -280,7 +321,8 @@ Once the backend logs show it is serving traffic, do two things:
 Open the wizard **exactly once, at first startup — never on
 reloads.** The backend runs under `--watch` and reprints its
 "serving traffic" banner every time it hot-reloads on a code change;
-re-opening a browser tab on each reload would be hostile. Because
+re-opening a browser tab, or a tab in the pane, on each reload would
+be hostile. Because
 you open it as a one-shot step during initial startup (not from a
 loop that watches for the backend coming back up), this is naturally
 satisfied — just don't add any reload-driven re-open.
@@ -292,6 +334,19 @@ wizard is how you point a client at it, so open it even for a
 **tools-only app** with no `UI()` methods: connecting MCPJam or
 Claude through the wizard is exactly how the user tries those MCP
 tools out.
+
+### Web app — Web Apps only, and only in the Browser pane
+
+With Claude Desktop's Browser pane, open a **Web App**'s web app in
+the pane once the backend and the frontend dev server are both up: at
+the backend's URL (`https://<app>.localhost/` with portless,
+`http://localhost:9991/` without), as
+[Where the app's pages open](#where-the-apps-pages-open) says. Exactly
+once, at first startup, never on reloads: the page reloads itself when
+the code changes.
+
+Without the pane, open nothing: the user gets the URL in Step 6 and
+opens it where they like.
 
 ### MCPJam inspector — on demand, never during startup
 
@@ -336,7 +391,8 @@ Confirm every process is up from its logs, then give the user:
   step above);
 - for a Web App — the backend's URL, where the web app is served
   (`https://<app>.localhost/` with portless, `http://localhost:9991/`
-  without), and a first page to open.
+  without), and a first page to open. With Claude Desktop's Browser
+  pane the web app is already open there; say so.
 
 > **Always start every process the app needs.** An MCP App needs
 > backend and frontend; a Web App needs the same. (MCPJam is not in
