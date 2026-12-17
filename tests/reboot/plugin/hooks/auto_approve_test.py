@@ -716,6 +716,14 @@ REBOOT_DEV_CASES: list[tuple[str, str, Where, Decision]] = [
         Decision.APPROVE,
     ),
     (
+        # What the `dashboard` skill starts it with when it shows the
+        # page in Claude Desktop's Browser pane.
+        "dev: uv run rbt dashboard with --no-open",
+        "uv run rbt dashboard --no-open",
+        Where.PROJECT,
+        Decision.APPROVE,
+    ),
+    (
         # The space-separated spelling leaves `api` as a bare word
         # rather than part of a flag, so the hook must defer.
         "dev: uv run rbt dashboard with a positional argument",

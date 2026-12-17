@@ -575,11 +575,23 @@ also do what your front end adds to it: the table in
    [`agents-md` skill](../agents-md/SKILL.md), naming the API and
    servicer files the design settled on.
 2. `uv sync`.
-3. Start the developer dashboard — load the
-   [`dashboard` skill](../dashboard/SKILL.md) and follow it — so
-   the user can watch the API take shape while you write it. If it
-   fails to come up, say so in one sentence and keep building; do
-   not stop to debug it.
+3. Start the developer dashboard and show it to the user, so they
+   can watch the API take shape while you write it. Load the
+   [`dashboard` skill](../dashboard/SKILL.md) and follow it. Do not
+   start step 4, or write any file it needs, until you have done
+   each of these, in this order:
+
+   1. Started `rbt dashboard` in its own background shell, and
+      waited until its URL answers.
+   2. With Claude Desktop's Browser pane: called `preview_start`
+      with the dashboard's URL, then `mcp__ccd_view__show_pane` with
+      `pane` set to `preview`. Both calls, every time:
+      `preview_start` loads the page and can leave the pane hidden.
+   3. Sent the user a message with the dashboard's URL in it.
+
+   If the dashboard fails to come up, say so in one sentence and go
+   on to step 4; do not stop to debug it.
+
 4. Write the API definition (`api/<pkg>/v1/<name>.py`). Pydantic
    rules live in `python/references/api-pydantic.md`; method
    marker → context-type rules in
@@ -640,7 +652,7 @@ also do what your front end adds to it: the table in
     relevance. A dashboard URL, or instructions saved in a README, do
     not satisfy this requirement.
     The steps are the [`dashboard` skill](../dashboard/SKILL.md)'s
-    [Required final hand-over: the connector](../dashboard/SKILL.md#step-6--required-final-hand-over-the-connector).
+    [Required final hand-over: the connector](../dashboard/SKILL.md#step-7--required-final-hand-over-the-connector).
     What to hand over for each front end is the run skill's
     [Hand off](../run/SKILL.md#step-6--hand-off).
     Offer the features the build plan left for later, so the user

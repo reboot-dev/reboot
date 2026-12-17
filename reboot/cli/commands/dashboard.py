@@ -56,6 +56,7 @@ from reboot.settings import (
     ENVVAR_REBOOT_OAUTH_SIGNING_SECRET,
 )
 from reboot.version import REBOOT_VERSION
+from reboot.wait_for_tasks import wait_for_tasks
 from typing import Optional
 
 # The dashboard application's name, which names its state directory
@@ -94,6 +95,19 @@ def register_dashboard(parser: ArgumentParser):
             "application's, from `dev run --application-name` in "
             f'{parser.dot_rc_filename}. Requires the `portless` CLI on '
             'PATH with its proxy started (`portless proxy start`).'
+        ),
+    )
+
+    parser.subcommand('dashboard').add_argument(
+        '--open',
+        type=bool,
+        default=True,
+        help=(
+            'open the dashboard in the browser once it is serving, unless '
+            'a page is already showing it or its "Don\'t reopen '
+            'automatically" notice said not to. `--no-open` leaves '
+            'showing it to whoever started `rbt dashboard`, such as a '
+            'coding agent that shows it in a browser pane of its own.'
         ),
     )
 
@@ -585,10 +599,12 @@ async def dashboard(
             '#the-dashboard-in-claude-or-chatgpt\n'
         )
 
-        open_task = asyncio.create_task(
-            _open_when_serving(origin=origin, portless_name=portless_name),
-            name=f'_open_when_serving(...) in {__name__}',
-        )
+        open_task: Optional[asyncio.Task] = None
+        if args.open:
+            open_task = asyncio.create_task(
+                _open_when_serving(origin=origin, portless_name=portless_name),
+                name=f'_open_when_serving(...) in {__name__}',
+            )
 
         try:
             await _run_dashboard(
@@ -597,7 +613,7 @@ async def dashboard(
                 subprocesses=subprocesses,
             )
         finally:
-            open_task.cancel()
+            await wait_for_tasks([open_task], cancel=True)
 
     return 0
 
