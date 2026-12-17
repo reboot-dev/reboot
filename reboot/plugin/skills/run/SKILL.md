@@ -1,6 +1,6 @@
 ---
 name: run
-description: Run an existing Reboot application locally. Detects whether the project is an MCP App or a standalone Web App, makes sure dependencies and secrets are in place, then starts every process the app needs — for an MCP App a Cloudflare quick tunnel (so external MCP clients can reach the dev server) via the bundled `cloudflared` shim, the backend (`rbt dev run`), and the frontend dev server (for MCP Apps it also opens the setup wizard, from which the user can launch MCPJam on demand). In Claude Desktop the app's pages open in the Browser pane beside the conversation, not in the system browser. Use this to bring an app back up, e.g. at the start of a new session.
+description: Run an existing Reboot application locally. Detects whether the project is an MCP App or a standalone Web App, makes sure dependencies and secrets are in place, then starts every process the app needs — for an MCP App a Cloudflare quick tunnel (so external MCP clients can reach the dev server) via the bundled `cloudflared` shim, the backend (`rbt dev run`), and the frontend dev server (for MCP Apps it also opens the setup wizard, from which the user can launch MCPJam on demand). In Claude Desktop the app's pages open in the Browser pane beside the conversation, not in the system browser. In a cloud session, which is not supported, it stops and tells the user to develop locally, and goes on, opening nothing, only if they insist. Use this to bring an app back up, e.g. at the start of a new session.
 argument-hint: [<project-directory>]
 allowed-tools: Bash, Read, Write, Glob, Grep, Edit, AskUserQuestion
 ---
@@ -35,6 +35,12 @@ from last time.
 > build, see the [`app` skill](../app/SKILL.md) — its
 > [Step-by-Step Build Flow](../app/SKILL.md#step-by-step-build-flow)
 > defers here to run the app.
+
+> **A cloud session is not supported.** If
+> `printenv CLAUDE_CODE_REMOTE` prints `true`, or you have tools named
+> `mcp__remote-devices__Claude_Browser__*`, do what the first case
+> under [Where the app's pages open](#where-the-apps-pages-open) says
+> before Step 1.
 
 ## Step 1 — Locate the project
 
@@ -259,9 +265,25 @@ cd frontend && npm run dev:ports
 ### Where the app's pages open
 
 The pages this skill opens for the user, an MCP App's setup wizard
-and a Web App's web app, are shown in one of two places. Look at your
-own tools:
+and a Web App's web app, are shown in one of two places, or, in a
+cloud session, nowhere. Check in this order:
 
+- **The session runs in the cloud**: `printenv CLAUDE_CODE_REMOTE`
+  prints `true`, or you have tools named
+  `mcp__remote-devices__Claude_Browser__*`. The app runs on a machine
+  that is not the user's. Their browser cannot reach it, and neither
+  can the Browser pane those tools drive, which is on their computer.
+  A cloud session is not supported. Unless the user has already said
+  in this conversation that they want to continue anyway, stop before
+  starting anything and tell them so: "Reboot isn't supported in a
+  cloud session. Use local development instead, so that you can view
+  your dashboard and your application on localhost." Then end your
+  turn. Go on only if they answer that they want to continue anyway.
+  They may have their own way around the limitation; that is outside
+  what these skills support, so do not suggest one, set one up or walk
+  them through it. Once they have said so, start the app and open
+  nothing. An MCP App's tunnel is a separate matter: start it as the
+  sections below say, and hand over its URL if it comes up.
 - **You have Claude Desktop's Browser pane**: any tool whose name
   starts with `mcp__Claude_Browser__`. A tool that is only listed as
   deferred (its name is shown but it cannot be called yet) counts.
@@ -279,17 +301,17 @@ own tools:
   way, then call `mcp__ccd_view__show_pane` with `pane` set to
   `preview`: opening a tab loads the page and can leave the pane
   hidden. Never launch the system browser as well.
-- **You do not**: a terminal, an IDE, Codex, or any other session
-  with no such tool. Pages go to the system browser, as the sections
-  below say.
+- **Neither**: a terminal, an IDE, Codex, or any other session with
+  no such tool. Pages go to the system browser, as the sections below
+  say.
 
-Go by the tools and nothing else. Do not work out the client from
-environment variables: a desktop session over SSH has no pane, and an
-organization can turn the pane off. Tools named
-`mcp__remote-devices__Claude_Browser__*` do not count either. Their
-names do not start with the prefix, and that pane is on the user's
-computer while this session, and the servers it starts, run on
-another machine the pane cannot reach.
+For the pane, go by the tools and nothing else. Do not work out the
+client from environment variables: `CLAUDE_CODE_REMOTE` says that the
+session is in the cloud and nothing about a pane, a desktop session
+over SSH has no pane, and an organization can turn the pane off. Tools
+named `mcp__remote-devices__Claude_Browser__*` are not the pane: their
+names do not start with the prefix, and they mark a cloud session, as
+above.
 
 If the pane refuses a page (under portless, a certificate the pane
 does not trust is the likely reason), or has no tool that opens one,
@@ -317,6 +339,8 @@ Once the backend logs show it is serving traffic, do two things:
    "$BROWSER" http://localhost:9991 || xdg-open http://localhost:9991 || \
      python3 -m webbrowser http://localhost:9991
    ```
+
+   In a cloud session, do not open it at all.
 
 Open the wizard **exactly once, at first startup — never on
 reloads.** The backend runs under `--watch` and reprints its
@@ -346,7 +370,8 @@ once, at first startup, never on reloads: the page reloads itself when
 the code changes.
 
 Without the pane, open nothing: the user gets the URL in Step 6 and
-opens it where they like.
+opens it where they like. In a cloud session they cannot open it, as
+[Where the app's pages open](#where-the-apps-pages-open) says.
 
 ### MCPJam inspector — on demand, never during startup
 
@@ -393,6 +418,11 @@ Confirm every process is up from its logs, then give the user:
   (`https://<app>.localhost/` with portless, `http://localhost:9991/`
   without), and a first page to open. With Claude Desktop's Browser
   pane the web app is already open there; say so.
+
+In a cloud session, give each of these URLs as an address on the cloud
+machine, not as a link for the user to open, and say nothing was
+opened for them. An MCP App's tunnel URL, if its tunnel came up, is
+the one they can reach.
 
 > **Always start every process the app needs.** An MCP App needs
 > backend and frontend; a Web App needs the same. (MCPJam is not in

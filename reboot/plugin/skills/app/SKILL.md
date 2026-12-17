@@ -49,6 +49,12 @@ for all of them:
   propose without asking ("build it as you propose") takes the first
   option of every question it leaves unanswered.
 
+> **A cloud session is not supported.** If
+> `printenv CLAUDE_CODE_REMOTE` prints `true`, or you have tools named
+> `mcp__remote-devices__Claude_Browser__*`, do what the `dashboard`
+> skill's [In a cloud session](../dashboard/SKILL.md#in-a-cloud-session)
+> says before Step 0.
+
 ## Step 0 — Settle the Front End
 
 **Before anything else, settle which front end the app has.** If the
@@ -589,8 +595,9 @@ also do what your front end adds to it: the table in
       `preview_start` loads the page and can leave the pane hidden.
    3. Sent the user a message with the dashboard's URL in it.
 
-   If the dashboard fails to come up, say so in one sentence and go
-   on to step 4; do not stop to debug it.
+   In a cloud session, do only the first, and say what the
+   `dashboard` skill says to. If the dashboard fails to come up, say
+   so in one sentence and go on to step 4; do not stop to debug it.
 
 4. Write the API definition (`api/<pkg>/v1/<name>.py`). Pydantic
    rules live in `python/references/api-pydantic.md`; method
@@ -600,7 +607,8 @@ also do what your front end adds to it: the table in
    by `/#/models`: `https://dashboard-<app>.localhost/#/models`, or
    `http://127.0.0.1:9871/#/models` without portless. With Claude
    Desktop's Browser pane, call `navigate` on the dashboard's tab
-   with that URL; without the pane, give the URL in your message.
+   with that URL; without the pane, give the URL in your message; in
+   a cloud session, where the developer cannot see it, skip this.
    How is in the `dashboard` skill's
    [Showing a specific part of the dashboard](../dashboard/SKILL.md#showing-a-specific-part-of-the-dashboard).
 5. `uv run rbt generate`. Don't read what it wrote: the signature
@@ -648,7 +656,8 @@ also do what your front end adds to it: the table in
     the user at the dashboard's Features page to review the features,
     at the dashboard's URL followed by `/#/features`, the way step 4
     showed the model: `navigate` on the dashboard's tab with Claude
-    Desktop's Browser pane, the URL in your message without it.
+    Desktop's Browser pane, the URL in your message without it, and
+    neither in a cloud session.
 13. Run the app — load the [`run` skill](../run/SKILL.md) and
     follow it. It is the single canonical "start the app"
     procedure: it detects the app type, makes sure dependencies

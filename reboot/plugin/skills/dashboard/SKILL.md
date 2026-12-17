@@ -1,6 +1,6 @@
 ---
 name: dashboard
-description: Start the Reboot developer dashboard (`rbt dashboard`) for a project and show it to the developer. Puts the minimum files in place (a `pyproject.toml` depending on `reboot[dev]`, a `.rbtrc`, the API directory), starts the dashboard in a background shell if one is not already serving, shows it in Claude Desktop's Browser pane when the session has one (otherwise it opens itself in the system browser), and always tells the user its URL, to open themselves if they do not see it. Use this while BUILDING an app — the dashboard watches the API directory from before anything is running, so the developer watches the API take shape as it is written. Not for running an app (see the run skill).
+description: Start the Reboot developer dashboard (`rbt dashboard`) for a project and show it to the developer. Puts the minimum files in place (a `pyproject.toml` depending on `reboot[dev]`, a `.rbtrc`, the API directory), starts the dashboard in a background shell if one is not already serving, shows it in Claude Desktop's Browser pane when the session has one (otherwise it opens itself in the system browser), and always tells the user its URL, to open themselves if they do not see it. In a cloud session, which is not supported, it stops and tells the user to develop locally, and goes on only if they insist. Use this while BUILDING an app — the dashboard watches the API directory from before anything is running, so the developer watches the API take shape as it is written. Not for running an app (see the run skill).
 argument-hint: [<project-directory>]
 allowed-tools: Bash, Read, Write, Glob, Grep, Edit
 ---
@@ -42,6 +42,11 @@ the user asks for the dashboard while an app is being built.
 > The dashboard is optional: if any step below fails, tell the user
 > the dashboard is not available and carry on with whatever you were
 > building. Do not stop the build to debug it.
+
+> **A cloud session is not supported.** If
+> `printenv CLAUDE_CODE_REMOTE` prints `true`, or you have tools named
+> `mcp__remote-devices__Claude_Browser__*`, do what
+> [In a cloud session](#in-a-cloud-session) says before Step 1.
 
 ## Step 1 — Locate the project
 
@@ -120,36 +125,65 @@ name.)
 
 ## Step 4 — Where the page will be shown
 
-The dashboard is shown in one of two places, and which one decides
-how Step 5 starts it. Look at your own tools:
+The dashboard is shown in one of two places, or, in a cloud session,
+nowhere, and which it is decides how Step 5 starts it. Check in this
+order:
 
-- **You have Claude Desktop's Browser pane**: any tool whose name
-  starts with `mcp__Claude_Browser__`. A tool that is only listed as
-  deferred (its name is shown but it cannot be called yet) counts.
-  Before Step 6, load the pane's tools with one `ToolSearch` call:
-  query `mcp__Claude_Browser__`, `max_results` 64; and the tool that
-  brings the pane on screen with another: query
-  `select:mcp__ccd_view__show_pane`. The session runs
-  in the Claude desktop app on the developer's own machine, and the
-  dashboard belongs in the pane beside the conversation, not in a
-  browser window somewhere else.
-- **You do not**: a terminal, an IDE, Codex, or any other session
-  with no such tool. The dashboard goes to the system browser, which
-  `rbt dashboard` opens itself.
+1. **The session runs in the cloud**: `printenv CLAUDE_CODE_REMOTE`
+   prints `true`, or you have tools named
+   `mcp__remote-devices__Claude_Browser__*`. This session, the
+   dashboard and any app the `run` skill starts are on a machine that
+   is not the developer's. Their browser cannot reach it, and neither
+   can the Browser pane those tools drive, which is on their computer.
+   Nothing can be shown, and a cloud session is not supported: see
+   [In a cloud session](#in-a-cloud-session).
+2. **You have Claude Desktop's Browser pane**: any tool whose name
+   starts with `mcp__Claude_Browser__`. A tool that is only listed as
+   deferred (its name is shown but it cannot be called yet) counts.
+   Before Step 6, load the pane's tools with one `ToolSearch` call:
+   query `mcp__Claude_Browser__`, `max_results` 64; and the tool that
+   brings the pane on screen with another: query
+   `select:mcp__ccd_view__show_pane`. The session runs
+   in the Claude desktop app on the developer's own machine, and the
+   dashboard belongs in the pane beside the conversation, not in a
+   browser window somewhere else.
+3. **Neither**: a terminal, an IDE, Codex, or any other session with
+   no such tool. The dashboard goes to the system browser, which
+   `rbt dashboard` opens itself.
 
-Go by the tools and nothing else. Do not work out the client from
-environment variables: a desktop session over SSH has no pane, and an
-organization can turn the pane off, so a session can be in the desktop
-app and still have nowhere to show the page. Tools named
-`mcp__remote-devices__Claude_Browser__*` do not count either. Their
-names do not start with the prefix, and that pane is on the
-developer's computer while this session, and the dashboard it starts,
-run on another machine the pane cannot reach.
+For the pane, go by the tools and nothing else. Do not work out the
+client from environment variables: `CLAUDE_CODE_REMOTE` says that the
+session is in the cloud and nothing about a pane, a desktop session
+over SSH has no pane, and an organization can turn the pane off, so a
+session can be in the desktop app and still have nowhere to show the
+page. Tools named `mcp__remote-devices__Claude_Browser__*` are not the
+pane: their names do not start with the prefix, and they mark a cloud
+session, as above.
+
+### In a cloud session
+
+A cloud session is not supported. Unless the user has already said in
+this conversation that they want to continue anyway, stop now, before
+doing anything else, and tell them so. For example:
+
+> Reboot isn't supported in a cloud session. Use local development
+> instead, so that you can view your dashboard and your application
+> on localhost.
+
+Then end your turn. Do not start the dashboard, and do not go on with
+the build.
+
+Go on only if the user answers that they want to continue anyway. They
+may have their own way around the limitation; that is outside what
+these skills support, so do not suggest one, set one up or walk them
+through it. Once they have said so, do not raise it again: the
+dashboard is still started (Step 5), and no page is opened (Step 6).
 
 ## Step 5 — Start the dashboard
 
 From the project root, in its own background shell. With the Browser
-pane, where you show the page yourself:
+pane, where you show the page yourself, and in a cloud session, where
+there is no browser to open:
 
 ```sh
 uv run rbt dashboard --no-open
@@ -162,7 +196,7 @@ the `reboot` pin in `pyproject.toml` (Step 2), or what
 1.7.2 or earlier, start it without the flag, and it opens one tab in
 the system browser besides the pane.
 
-Without the Browser pane:
+With neither:
 
 ```sh
 uv run rbt dashboard
@@ -212,14 +246,21 @@ does not trust is the likely reason), or has no tool that opens one,
 say so in one sentence and give the URL, which the developer can open
 in any browser.
 
-**Without the Browser pane**, do not open the page yourself.
-`rbt dashboard` opens it in the browser once it is serving, unless a
-tab is already showing it or the developer chose "Don't reopen
-automatically"; opening it as well gives the developer two tabs.
+**With neither**, do not open the page yourself. `rbt dashboard` opens
+it in the browser once it is serving, unless a tab is already showing
+it or the developer chose "Don't reopen automatically"; opening it as
+well gives the developer two tabs.
 
-Either way, tell the user the dashboard is up, what it is for, and
-where it is — e.g. "Developer dashboard (watch the API as I build it)
-at https://dashboard-<app>.localhost/. Open that URL if you don't see
+**In a cloud session**, open nothing. Tell the user the dashboard is
+running on the cloud machine, and give its address
+(`https://dashboard-<app>.localhost/`, or `http://127.0.0.1:9871/`) as
+an address on that machine, not as a link for them to open. Step 4 told them why; do not say it again. Then get
+on with the build.
+
+**Outside a cloud session**, whichever way the page was opened, tell
+the user the dashboard is up, what it is for, and where it is — e.g.
+"Developer dashboard (watch the API as I build it) at
+https://dashboard-<app>.localhost/. Open that URL if you don't see
 it." Never leave the URL out: nothing confirms that the page loaded in
 front of the developer, and they cannot ask about a window they do not
 know they should have. Then get on with the build.
@@ -246,6 +287,10 @@ bring it back.
 
 **Without the pane**, open nothing. Give the URL in your message, so
 one click takes the user to it.
+
+**In a cloud session** (Step 4), do neither, and skip the step that
+sent you here: the developer cannot see the dashboard, and no URL
+would take them to it.
 
 Go to a URL when a step says to, or when the user asks to see
 something, and at no other time. The developer reads the dashboard

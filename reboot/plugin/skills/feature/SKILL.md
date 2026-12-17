@@ -115,6 +115,9 @@ is `http://127.0.0.1:9871`).
   dashboard's tab, the one at the dashboard's URL in `tabs_context`,
   with that URL.
 - **Without it:** open nothing, and give the URL in your message.
+- **In a cloud session** (`printenv CLAUDE_CODE_REMOTE` prints
+  `true`): skip this, here and in the steps below that show the
+  developer something. They cannot see the dashboard.
 
 The `dashboard` skill's
 [Showing a specific part of the dashboard](../dashboard/SKILL.md#showing-a-specific-part-of-the-dashboard)
