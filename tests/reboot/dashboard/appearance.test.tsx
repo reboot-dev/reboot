@@ -39,6 +39,8 @@ afterEach(() => {
   mocks.app = null;
   delete root.dataset.theme;
   root.classList.remove("ide");
+  root.removeAttribute("style");
+  document.getElementById("host-font-faces")?.remove();
 });
 
 describe("useAppearance", () => {
@@ -81,6 +83,37 @@ describe("useAppearance", () => {
     act(() => host.change({ theme: "dark" }));
     expect(root.dataset.theme).toBe("dark");
     expect(root.classList.contains("ide")).toBe(true);
+  });
+
+  it("sets its text in the host's typefaces and takes nothing else of its styles", () => {
+    mocks.app = hostWith({
+      styles: {
+        variables: {
+          "--font-sans": "Host Sans, sans-serif",
+          "--color-background-primary": "#123456",
+        },
+        css: { fonts: "@font-face { font-family: 'Host Sans'; }" },
+      },
+    }).app;
+    render(<Page />);
+    expect(root.style.getPropertyValue("--font-sans")).toBe(
+      "Host Sans, sans-serif"
+    );
+    expect(root.style.getPropertyValue("--color-background-primary")).toBe("");
+    expect(document.getElementById("host-font-faces")?.textContent).toContain(
+      "Host Sans"
+    );
+  });
+
+  it("loads the host's typefaces once however often its context changes", () => {
+    const styles = {
+      css: { fonts: "@font-face { font-family: 'Host Sans'; }" },
+    };
+    const host = hostWith({ styles });
+    mocks.app = host.app;
+    render(<Page />);
+    act(() => host.change({ styles }));
+    expect(document.querySelectorAll("#host-font-faces").length).toBe(1);
   });
 
   it("stops listening to the host when the page is gone", () => {

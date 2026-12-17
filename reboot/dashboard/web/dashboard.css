@@ -2,12 +2,21 @@
    these, so that a colour scheme is a set of values here rather than
    a second stylesheet.
 
+   The dashboard is shown inside the application that is writing the
+   code as often as in a browser: beside a conversation in Claude's
+   applications, whose surfaces are a warm paper and a warm charcoal,
+   and in Codex's, whose surfaces are white and a neutral near-black.
+   The palette is set between the two so that it belongs in either:
+   greys with a trace of warmth, a page a step off white in the light
+   scheme and between the two applications' pages in the dark one,
+   and no brand colour of anyone's.
+
    A colour that differs between the light and the dark scheme is
    written once, with `light-dark()`, which picks by the element's
    `color-scheme`. `:root` says `light dark`, so the system's setting
-   decides; `theme.ts` narrows it to one of the two when an MCP host
-   says which theme it is showing, since a host can be in a theme the
-   system is not.
+   decides; `appearance.ts` narrows it to one of the two when an MCP
+   host says which theme it is showing, since a host can be in a
+   theme the system is not.
 
    Translucent tints are mixed from a token with `color-mix()` where
    they are used, so a tint follows its colour into the dark scheme
@@ -21,60 +30,66 @@
      on either is `surface`; a well cut into a card is `sunken`. In
      the dark scheme nearer means lighter, since a shadow says little
      on a dark background. */
-  --canvas: light-dark(#f8f6f1, #0f151e);
-  --chrome: light-dark(#f0ede5, #0a0f16);
-  --surface: light-dark(#ffffff, #171f2b);
-  --sunken: light-dark(#f4f1ea, #0c1219);
-  --hover: light-dark(rgb(18 40 72 / 0.06), rgb(206 224 255 / 0.07));
-  --selected: light-dark(rgb(18 58 107 / 0.1), rgb(124 174 244 / 0.16));
+  --canvas: light-dark(#fbfbf9, #1f1f1e);
+  --chrome: light-dark(#f5f5f2, #1a1a19);
+  --surface: light-dark(#ffffff, #292928);
+  --sunken: light-dark(#f4f4f1, #1c1c1b);
+  --hover: light-dark(rgb(20 20 19 / 0.055), rgb(240 239 234 / 0.07));
+  --selected: light-dark(rgb(20 20 19 / 0.095), rgb(240 239 234 / 0.125));
 
-  --border: light-dark(#e0dccf, #232e3e);
-  --border-strong: light-dark(#c9c4b4, #364459);
-  --border-soft: light-dark(#ebe8de, #1b2432);
+  /* Borders are the ink at a low alpha, as both applications' are,
+     so that one value is a hairline on every surface. */
+  --border: light-dark(rgb(20 20 19 / 0.13), rgb(240 239 234 / 0.12));
+  --border-strong: light-dark(rgb(20 20 19 / 0.26), rgb(240 239 234 / 0.24));
+  --border-soft: light-dark(rgb(20 20 19 / 0.07), rgb(240 239 234 / 0.065));
 
   /* Text. `muted` still passes 4.5:1 on `canvas`, `chrome` and
      `surface`, so it may carry something that has to be read; `faint`
      does not, and is for carets, placeholders and punctuation. */
-  --text: light-dark(#142238, #e7ecf3);
-  --text-prose: light-dark(#33425a, #c3ccd9);
-  --text-muted: light-dark(#566173, #97a4b6);
-  --text-faint: light-dark(#7d8796, #68768a);
+  --text: light-dark(#111110, #f7f7f5);
+  --text-prose: light-dark(#40403e, #c0bfba);
+  --text-muted: light-dark(#6a6a66, #9c9b96);
+  --text-faint: light-dark(#8d8d88, #767570);
 
   /* What can be followed or pressed, and the solid fill of what is
      switched on. Two tokens because a link's colour has to read as
-     text on a surface, and a fill has to carry text on itself. */
-  --accent: light-dark(#1a56a6, #8ab8f5);
-  --accent-solid: light-dark(#123a6b, #9cc4f8);
-  --on-accent: light-dark(#ffffff, #0b1320);
-  --focus: light-dark(#2f7fe0, #6aa8f7);
+     text on a surface, and a fill has to carry text on itself. The
+     link is a blue between the two applications' blues. The fill is
+     the ink, as a primary button's is in both: a brand colour would
+     belong to one of them, and Claude's clay is a few degrees of hue
+     from a workflow's amber. */
+  --accent: light-dark(#1a68bc, #82b7ee);
+  --accent-solid: light-dark(#111110, #f7f7f5);
+  --on-accent: light-dark(#fbfbf9, #111110);
+  --focus: light-dark(#1a68bc, #5aa3ee);
 
   /* A tooltip is the inverse of the page under it, so it is never
      mistaken for part of the page. */
-  --tooltip: light-dark(#17263c, #e7ecf3);
-  --on-tooltip: light-dark(#f3f6fa, #10161f);
+  --tooltip: light-dark(#111110, #f7f7f5);
+  --on-tooltip: light-dark(#fbfbf9, #111110);
 
   /* The hues that carry meaning: a method's kind, what a change did,
      a tag, a span's role. Each is a pair: the colour itself, for a
      dot, an edge or a tint, and a cut of it that reads as text. The
      hues are the same in both schemes; only their lightness moves. */
   --teal: light-dark(hsl(166 55% 35%), hsl(166 55% 48%));
-  --teal-text: light-dark(hsl(166 55% 25%), hsl(166 60% 68%));
+  --teal-text: light-dark(hsl(166 55% 25%), hsl(166 60% 70%));
   --blue: light-dark(hsl(211 72% 45%), hsl(211 85% 64%));
-  --blue-text: light-dark(hsl(211 72% 32%), hsl(211 90% 78%));
+  --blue-text: light-dark(hsl(211 72% 32%), hsl(211 90% 80%));
   --violet: light-dark(hsl(275 50% 50%), hsl(275 70% 70%));
-  --violet-text: light-dark(hsl(275 50% 38%), hsl(275 85% 82%));
+  --violet-text: light-dark(hsl(275 50% 38%), hsl(275 85% 84%));
   --amber: light-dark(hsl(36 85% 42%), hsl(36 90% 56%));
-  --amber-text: light-dark(hsl(28 80% 31%), hsl(36 90% 68%));
+  --amber-text: light-dark(hsl(28 80% 31%), hsl(36 90% 70%));
   --red: light-dark(hsl(4 70% 48%), hsl(4 80% 62%));
-  --red-text: light-dark(hsl(4 65% 36%), hsl(4 90% 76%));
-  --green: light-dark(hsl(140 50% 36%), hsl(140 50% 50%));
-  --green-text: light-dark(hsl(140 55% 25%), hsl(140 55% 68%));
+  --red-text: light-dark(hsl(4 65% 36%), hsl(4 90% 80%));
+  --green: light-dark(hsl(140 50% 34%), hsl(140 50% 50%));
+  --green-text: light-dark(hsl(140 55% 25%), hsl(140 55% 70%));
   --magenta: light-dark(hsl(318 55% 42%), hsl(318 60% 62%));
-  --magenta-text: light-dark(hsl(318 55% 36%), hsl(318 75% 78%));
+  --magenta-text: light-dark(hsl(318 55% 36%), hsl(318 75% 82%));
   --sky: light-dark(hsl(205 70% 45%), hsl(205 80% 60%));
-  --sky-text: light-dark(hsl(205 70% 32%), hsl(205 85% 76%));
-  --neutral: light-dark(hsl(211 25% 60%), hsl(211 20% 52%));
-  --neutral-text: light-dark(hsl(211 25% 40%), hsl(211 25% 72%));
+  --sky-text: light-dark(hsl(205 70% 32%), hsl(205 85% 78%));
+  --neutral: light-dark(hsl(60 2% 58%), hsl(60 2% 52%));
+  --neutral-text: light-dark(hsl(60 2% 38%), hsl(60 3% 74%));
 
   /* The two solid tags, which are fills in both schemes. */
   --factory: light-dark(hsl(211 72% 26%), hsl(211 60% 40%));
@@ -82,20 +97,32 @@
   --on-tag: #ffffff;
 
   /* What is written on a fill of one of the hues above. */
-  --on-hue: light-dark(#ffffff, #0b1320);
+  --on-hue: light-dark(#ffffff, #111110);
 
-  --shadow: light-dark(rgb(24 39 75 / 0.08), rgb(0 0 0 / 0.45));
-  --shadow-strong: light-dark(rgb(24 39 75 / 0.16), rgb(0 0 0 / 0.6));
+  --shadow: light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.3));
+  --shadow-strong: light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5));
   /* A card lifted off the page, and something floating over it. */
   --lift: 0 1px 2px var(--shadow);
   --float: 0 8px 24px -6px var(--shadow-strong), 0 2px 6px var(--shadow);
 
   --radius-s: 4px;
-  --radius: 6px;
-  --radius-l: 8px;
+  --radius: 7px;
+  --radius-l: 10px;
 
-  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* The host's own typefaces where it names them: `appearance.ts`
+     copies its `--font-sans` and `--font-mono` onto `<html>`, and
+     loads the faces it sends. A typeface is what most makes a panel
+     look like a part of the window it is in, and it is the one thing
+     here that cannot be matched by a value. */
+  --sans: var(
+    --font-sans,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif
+  );
+  --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
 
   /* The type scale. Nothing on the page is set smaller than `xs`:
      below it a label is a texture, not something to read. */
@@ -116,8 +143,8 @@
   --status-bar: 26px;
 }
 
-/* An MCP host that says which theme it is showing: `theme.ts` writes
-   it here, and it overrides the system's setting. */
+/* An MCP host that says which theme it is showing: `appearance.ts`
+   writes it here, and it overrides the system's setting. */
 :root[data-theme="light"] {
   color-scheme: light;
 }
@@ -127,49 +154,20 @@
 }
 
 /* The dashboard as a panel of a development environment rather than
-   as a page: `theme.ts` sets the class. The layout is the same; what
-   changes is that the surfaces are an editor's neutral greys rather
-   than the brand's paper and ink, corners are squared, nothing casts
-   a shadow, and everything is set a step tighter. The hues that
-   carry meaning are untouched, so a reader is the same teal in an
-   editor as in a browser. */
+   as a page: `appearance.ts` sets the class. The layout and the
+   colours are the same; what changes is that everything is set a
+   step tighter, the page's heading is one line of breadcrumb, and
+   nothing casts a shadow, since a panel is told from its neighbours
+   by a hairline. */
 :root.ide {
-  --canvas: light-dark(#ffffff, #1f1f1f);
-  --chrome: light-dark(#f4f4f4, #181818);
-  --surface: light-dark(#ffffff, #262626);
-  --sunken: light-dark(#f3f3f3, #1a1a1a);
-  --hover: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.06));
-  --selected: light-dark(rgb(0 95 184 / 0.11), rgb(77 170 252 / 0.18));
-
-  --border: light-dark(#e2e2e2, #2e2e2e);
-  --border-strong: light-dark(#c6c6c6, #474747);
-  --border-soft: light-dark(#ececec, #2a2a2a);
-
-  --text: light-dark(#1f1f1f, #d9d9d9);
-  --text-prose: light-dark(#3b3b3b, #c2c2c2);
-  --text-muted: light-dark(#616161, #9f9f9f);
-  --text-faint: light-dark(#8a8a8a, #707070);
-
-  --accent: light-dark(#005fb8, #4daafc);
-  --accent-solid: light-dark(#005fb8, #0078d4);
-  --on-accent: #ffffff;
-  --focus: light-dark(#005fb8, #0078d4);
-
-  --tooltip: light-dark(#2b2b2b, #dcdcdc);
-  --on-tooltip: light-dark(#f2f2f2, #1a1a1a);
-
   --lift: none;
   --float: 0 4px 14px var(--shadow-strong);
-
-  --radius-s: 2px;
-  --radius: 3px;
-  --radius-l: 4px;
 
   --title: 16px;
   --page-title: 13px;
   --pane-gutter: 16px;
   --bar: 34px;
-  --status-bar: 22px;
+  --status-bar: 24px;
 }
 
 * {
@@ -1089,8 +1087,10 @@ a.change-name:hover {
 
 /* Code inside prose, written as `backticks` by its author. `0.92em`
    rather than a pixel size, so it follows whichever line it sits
-   in. On the well's tone wherever it stands on the page or on a
-   card; code inside a well takes the card's tone instead, below. */
+   in. Its fill is the ink at a low alpha rather than a surface's
+   grey: it stands on the page, on the chrome and on a card, and a
+   fixed grey is invisible on the surface it matches. Code inside a
+   well takes the card's tone instead, below. */
 .state-type-description code,
 .method-description code,
 .property-description code,
@@ -1099,7 +1099,7 @@ a.change-name:hover {
 .empty code,
 .change code {
   font-size: 0.92em;
-  background: var(--sunken);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-s);
   padding: 0 4px;
@@ -3479,33 +3479,6 @@ html.mcp-card .step-screenshot {
 
 :root.ide .pane > header > :not(.eyebrow, h1) {
   flex-basis: 100%;
-}
-
-/* The status bar is the editor's: the one band of the accent in the
-   window, which is what says at a glance that the page is live. Red
-   while it is not, so that the band going red is the notice. */
-:root.ide .status-bar {
-  border-top: none;
-  background: var(--accent-solid);
-  color: var(--on-accent);
-}
-
-:root.ide .status-bar:has(.offline) {
-  background: var(--red);
-  color: var(--on-hue);
-}
-
-:root.ide .status-bar .connection-dot {
-  background: currentColor;
-}
-
-:root.ide .status-bar .offline,
-:root.ide .status-bar .check.is-slow,
-:root.ide .status-bar .check.is-failing {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-style: wavy;
-  text-underline-offset: 3px;
 }
 
 /* --- Motion --- */
