@@ -942,8 +942,8 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         links = await asyncio.to_thread(self._run_in_browser, body)
 
         names = [name for name, _ in links]
-        self.assertIn('MODELS', names)
-        self.assertIn('FEATURES', names)
+        self.assertIn('Models', names)
+        self.assertIn('Features', names)
         self.assertIn('People can go shopping', names)
         self.assertEqual(
             [name for name, focused in links if not focused],

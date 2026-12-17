@@ -1,32 +1,175 @@
-/* Tokens from the Reboot Cloud design system the mockup imports
-   (`_ds/reboot-cloud-design-system-.../_ds_bundle.css`), as HSL
-   triplets so they compose with `hsl(var(--token) / alpha)` the
-   way the source does. Light only: the system has `.dark:`
-   utilities but the design never opts in. */
-:root {
-  --background: 47 36% 95%;
-  --foreground: 211.1 71.7% 22.2%;
-  --card: 0 0% 100%;
-  --primary: 211 72% 22%;
-  --primary-foreground: 355.7 100% 97.3%;
-  --secondary: 115 49% 76%;
-  --muted: 240 4.8% 95.9%;
-  --muted-foreground: 240 3.8% 46.1%;
-  --accent: 166 47% 61%;
-  --destructive: 0 84.2% 60.2%;
-  --border: 240 5.9% 90%;
-  --radius: 0.5rem;
+/* The dashboard's design tokens. Every colour on the page is one of
+   these, so that a colour scheme is a set of values here rather than
+   a second stylesheet.
 
-  /* Values the design uses directly, alongside the tokens. */
-  --sidebar: 47 30% 92%;
-  --border-strong: 240 5.9% 86%;
-  --border-soft: 240 5.9% 94%;
-  --surface-sunken: 240 4.8% 97%;
-  --prose: 211 40% 30%;
-  --errors: 0 62% 45%;
+   A colour that differs between the light and the dark scheme is
+   written once, with `light-dark()`, which picks by the element's
+   `color-scheme`. `:root` says `light dark`, so the system's setting
+   decides; `theme.ts` narrows it to one of the two when an MCP host
+   says which theme it is showing, since a host can be in a theme the
+   system is not.
+
+   Translucent tints are mixed from a token with `color-mix()` where
+   they are used, so a tint follows its colour into the dark scheme
+   without a token of its own. */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the one furthest back to the one nearest. The
+     window's own furniture (the sidebar, the status bar, the types
+     pane) is `chrome`; what is being read sits on `canvas`; a card
+     on either is `surface`; a well cut into a card is `sunken`. In
+     the dark scheme nearer means lighter, since a shadow says little
+     on a dark background. */
+  --canvas: light-dark(#f8f6f1, #0f151e);
+  --chrome: light-dark(#f0ede5, #0a0f16);
+  --surface: light-dark(#ffffff, #171f2b);
+  --sunken: light-dark(#f4f1ea, #0c1219);
+  --hover: light-dark(rgb(18 40 72 / 0.06), rgb(206 224 255 / 0.07));
+  --selected: light-dark(rgb(18 58 107 / 0.1), rgb(124 174 244 / 0.16));
+
+  --border: light-dark(#e0dccf, #232e3e);
+  --border-strong: light-dark(#c9c4b4, #364459);
+  --border-soft: light-dark(#ebe8de, #1b2432);
+
+  /* Text. `muted` still passes 4.5:1 on `canvas`, `chrome` and
+     `surface`, so it may carry something that has to be read; `faint`
+     does not, and is for carets, placeholders and punctuation. */
+  --text: light-dark(#142238, #e7ecf3);
+  --text-prose: light-dark(#33425a, #c3ccd9);
+  --text-muted: light-dark(#566173, #97a4b6);
+  --text-faint: light-dark(#7d8796, #68768a);
+
+  /* What can be followed or pressed, and the solid fill of what is
+     switched on. Two tokens because a link's colour has to read as
+     text on a surface, and a fill has to carry text on itself. */
+  --accent: light-dark(#1a56a6, #8ab8f5);
+  --accent-solid: light-dark(#123a6b, #9cc4f8);
+  --on-accent: light-dark(#ffffff, #0b1320);
+  --focus: light-dark(#2f7fe0, #6aa8f7);
+
+  /* A tooltip is the inverse of the page under it, so it is never
+     mistaken for part of the page. */
+  --tooltip: light-dark(#17263c, #e7ecf3);
+  --on-tooltip: light-dark(#f3f6fa, #10161f);
+
+  /* The hues that carry meaning: a method's kind, what a change did,
+     a tag, a span's role. Each is a pair: the colour itself, for a
+     dot, an edge or a tint, and a cut of it that reads as text. The
+     hues are the same in both schemes; only their lightness moves. */
+  --teal: light-dark(hsl(166 55% 35%), hsl(166 55% 48%));
+  --teal-text: light-dark(hsl(166 55% 25%), hsl(166 60% 68%));
+  --blue: light-dark(hsl(211 72% 45%), hsl(211 85% 64%));
+  --blue-text: light-dark(hsl(211 72% 32%), hsl(211 90% 78%));
+  --violet: light-dark(hsl(275 50% 50%), hsl(275 70% 70%));
+  --violet-text: light-dark(hsl(275 50% 38%), hsl(275 85% 82%));
+  --amber: light-dark(hsl(36 85% 42%), hsl(36 90% 56%));
+  --amber-text: light-dark(hsl(28 80% 31%), hsl(36 90% 68%));
+  --red: light-dark(hsl(4 70% 48%), hsl(4 80% 62%));
+  --red-text: light-dark(hsl(4 65% 36%), hsl(4 90% 76%));
+  --green: light-dark(hsl(140 50% 36%), hsl(140 50% 50%));
+  --green-text: light-dark(hsl(140 55% 25%), hsl(140 55% 68%));
+  --magenta: light-dark(hsl(318 55% 42%), hsl(318 60% 62%));
+  --magenta-text: light-dark(hsl(318 55% 36%), hsl(318 75% 78%));
+  --sky: light-dark(hsl(205 70% 45%), hsl(205 80% 60%));
+  --sky-text: light-dark(hsl(205 70% 32%), hsl(205 85% 76%));
+  --neutral: light-dark(hsl(211 25% 60%), hsl(211 20% 52%));
+  --neutral-text: light-dark(hsl(211 25% 40%), hsl(211 25% 72%));
+
+  /* The two solid tags, which are fills in both schemes. */
+  --factory: light-dark(hsl(211 72% 26%), hsl(211 60% 40%));
+  --mcp: light-dark(hsl(318 55% 38%), hsl(318 50% 44%));
+  --on-tag: #ffffff;
+
+  /* What is written on a fill of one of the hues above. */
+  --on-hue: light-dark(#ffffff, #0b1320);
+
+  --shadow: light-dark(rgb(24 39 75 / 0.08), rgb(0 0 0 / 0.45));
+  --shadow-strong: light-dark(rgb(24 39 75 / 0.16), rgb(0 0 0 / 0.6));
+  /* A card lifted off the page, and something floating over it. */
+  --lift: 0 1px 2px var(--shadow);
+  --float: 0 8px 24px -6px var(--shadow-strong), 0 2px 6px var(--shadow);
+
+  --radius-s: 4px;
+  --radius: 6px;
+  --radius-l: 8px;
+
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* The type scale. Nothing on the page is set smaller than `xs`:
+     below it a label is a texture, not something to read. */
+  --text-xs: 11px;
+  --text-s: 12px;
+  --text-m: 13px;
+  --text-l: 14px;
+  --text-xl: 16px;
+  --title: 20px;
+  --page-title: 22px;
+
   /* The document pane's left gutter: the heading and every page's
      content start at it, so the two line up down the page. */
-  --pane-gutter: 32px;
+  --pane-gutter: 28px;
+  /* How tall the bars are: the types pane's header and the status
+     bar. */
+  --bar: 36px;
+  --status-bar: 26px;
+}
+
+/* An MCP host that says which theme it is showing: `theme.ts` writes
+   it here, and it overrides the system's setting. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* The dashboard as a panel of a development environment rather than
+   as a page: `theme.ts` sets the class. The layout is the same; what
+   changes is that the surfaces are an editor's neutral greys rather
+   than the brand's paper and ink, corners are squared, nothing casts
+   a shadow, and everything is set a step tighter. The hues that
+   carry meaning are untouched, so a reader is the same teal in an
+   editor as in a browser. */
+:root.ide {
+  --canvas: light-dark(#ffffff, #1f1f1f);
+  --chrome: light-dark(#f4f4f4, #181818);
+  --surface: light-dark(#ffffff, #262626);
+  --sunken: light-dark(#f3f3f3, #1a1a1a);
+  --hover: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.06));
+  --selected: light-dark(rgb(0 95 184 / 0.11), rgb(77 170 252 / 0.18));
+
+  --border: light-dark(#e2e2e2, #2e2e2e);
+  --border-strong: light-dark(#c6c6c6, #474747);
+  --border-soft: light-dark(#ececec, #2a2a2a);
+
+  --text: light-dark(#1f1f1f, #d9d9d9);
+  --text-prose: light-dark(#3b3b3b, #c2c2c2);
+  --text-muted: light-dark(#616161, #9f9f9f);
+  --text-faint: light-dark(#8a8a8a, #707070);
+
+  --accent: light-dark(#005fb8, #4daafc);
+  --accent-solid: light-dark(#005fb8, #0078d4);
+  --on-accent: #ffffff;
+  --focus: light-dark(#005fb8, #0078d4);
+
+  --tooltip: light-dark(#2b2b2b, #dcdcdc);
+  --on-tooltip: light-dark(#f2f2f2, #1a1a1a);
+
+  --lift: none;
+  --float: 0 4px 14px var(--shadow-strong);
+
+  --radius-s: 2px;
+  --radius: 3px;
+  --radius-l: 4px;
+
+  --title: 16px;
+  --page-title: 13px;
+  --pane-gutter: 16px;
+  --bar: 34px;
+  --status-bar: 22px;
 }
 
 * {
@@ -54,45 +197,79 @@ html.mcp-host.mcp-host-sized body {
 }
 
 body {
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
-  font-size: 15px;
+  font-family: var(--sans);
+  background: var(--canvas);
+  color: var(--text);
+  font-size: var(--text-m);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
 a {
-  color: hsl(var(--primary));
+  color: var(--accent);
   text-decoration: none;
 }
+
 a:hover {
-  color: hsl(166 47% 41%);
-}
-::selection {
-  background: hsl(var(--accent) / 0.35);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* One focus ring for everything that takes the keyboard, drawn only
+   when the keyboard is what brought the focus. An outline, so it
+   takes no room and follows the element's own corners. */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+}
+
+/* What the page says before there is an application to show: a few
+   lines in the middle of the window rather than at its top-left
+   corner, where they read as a page that failed to load. */
 main {
-  max-width: 840px;
+  max-width: 520px;
   margin: 0 auto;
-  padding: 40px 48px;
+  padding: 22vh 24px 0;
+}
+
+main h1 {
+  margin: 0 0 6px;
+  font-size: var(--title);
+  font-weight: 600;
+}
+
+main p {
+  margin: 0 0 16px;
 }
 
 .muted {
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 .error {
-  color: hsl(var(--errors));
-  background: hsl(var(--destructive) / 0.08);
-  border: 1px solid hsl(var(--destructive) / 0.3);
+  color: var(--red-text);
+  background: color-mix(in srgb, var(--red) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--red) 32%, transparent);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 10px 12px;
   /* The reader subprocess's stderr, so line breaks are meaningful. */
   white-space: pre-wrap;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: var(--text-s);
+}
+
+/* An error on a page stands in the page's column, at its gutter. */
+.pane > .error {
+  margin: 16px var(--pane-gutter);
 }
 
 /* `min-height: 0` so the sidebar and the document pane scroll
@@ -120,29 +297,61 @@ main {
   min-width: 0;
 }
 
-/* The sidebar's list scrolls; the checks stay at its foot. */
 .nav-panel {
   display: flex;
   flex-direction: column;
 }
 
-/* What remains when the sidebar is dragged shut: a handle that
-   brings it back. */
-.nav-handle {
+/* What remains when a sidebar is dragged shut: a handle that brings
+   it back. */
+.nav-handle,
+.types-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
   border: none;
-  border-right: 1px solid hsl(var(--border));
-  background: hsl(var(--sidebar));
+  background: var(--chrome);
   cursor: pointer;
   padding: 0;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-faint);
 }
 
-.nav-handle:hover {
-  color: hsl(var(--foreground));
-  background: hsl(var(--card) / 0.6);
+.nav-handle {
+  border-right: 1px solid var(--border);
+}
+
+.types-handle {
+  border-left: 1px solid var(--border);
+}
+
+.nav-handle:hover,
+.types-handle:hover {
+  color: var(--text);
+  background-image: linear-gradient(var(--hover), var(--hover));
+}
+
+/* An icon drawn in the text's colour, at the text's size unless the
+   place it stands gives it one. */
+.icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* An icon standing in a line of text, before the word it belongs
+   to: dropped a little so its middle sits on the text's. */
+.icon-inline {
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.3em;
+  vertical-align: -0.16em;
 }
 
 /* The border between the two, widened into something a pointer can
@@ -159,7 +368,7 @@ main {
 .nav-resizer::after {
   content: "";
   position: absolute;
-  inset: 0 4px;
+  inset: 0 3px;
   background: transparent;
   transition: background 120ms ease;
 }
@@ -170,7 +379,13 @@ main {
 .nav-resizer[data-separator="hover"]::after,
 .nav-resizer[data-separator="active"]::after,
 .nav-resizer:focus-visible::after {
-  background: hsl(var(--primary));
+  background: var(--focus);
+}
+
+/* The line is the focus ring here: an outline around a nine pixel
+   strip the height of the window says less. */
+.nav-resizer:focus-visible {
+  outline: none;
 }
 
 /* --- The opened-automatically notice --- */
@@ -178,25 +393,26 @@ main {
 /* The line shown until the client holds a token; see `WithToken`. */
 .loading-token {
   padding: 16px;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 /* Slides up once the page has settled: the CLI opened this tab by
-   itself, and says so. */
+   itself, and says so. Above the status bar, which it would
+   otherwise cover. */
 .opened-notice {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: 16px;
+  bottom: calc(var(--status-bar) + 16px);
   z-index: 40;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 10px;
-  background: hsl(var(--card));
-  box-shadow: 0 6px 24px hsl(0 0% 0% / 0.12);
-  font-size: 13px;
+  gap: 10px;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--float);
+  font-size: var(--text-m);
   animation: opened-notice-in 300ms ease-out 600ms backwards;
 }
 
@@ -211,21 +427,60 @@ main {
   }
 }
 
-.opened-notice-button {
-  font: inherit;
-  font-size: 12px;
+/* --- Buttons --- */
+
+/* The page's button: `expand-button` for what it first did, which
+   was open a state type. Quiet, since nothing it does anywhere is
+   the one thing the page is for. */
+.expand-button,
+.opened-notice-button,
+.fullscreen-button {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
   padding: 4px 10px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: none;
-  color: hsl(var(--muted-foreground));
-  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-s);
+  font-weight: 500;
+  line-height: 18px;
   white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
 }
 
-.opened-notice-button:hover {
-  color: hsl(var(--foreground));
-  border-color: hsl(var(--border-strong));
+.expand-button:hover,
+.opened-notice-button:hover,
+.fullscreen-button:hover {
+  /* The hover tint is translucent, and a button has to stay opaque
+     over a graph, so the tint is laid over the button's own fill. */
+  background-image: linear-gradient(var(--hover), var(--hover));
+  border-color: var(--text-faint);
+}
+
+.expand-button:active {
+  transform: translateY(1px);
+}
+
+.expand-button:disabled {
+  color: var(--text-faint);
+  border-color: var(--border);
+  cursor: default;
+  transform: none;
+}
+
+.expand-button:disabled:hover {
+  background-image: none;
+  border-color: var(--border);
+}
+
+/* The changelog's "Show older", at the foot of its rows. */
+.pane > .expand-button {
+  margin: 0 var(--pane-gutter) 32px;
 }
 
 /* --- Sidebar --- */
@@ -235,52 +490,32 @@ main {
 nav {
   flex: 1;
   min-height: 0;
-  background: hsl(var(--sidebar));
-  border-right: 1px solid hsl(var(--border));
+  background: var(--chrome);
+  border-right: 1px solid var(--border);
   overflow-y: auto;
-  padding: 14px 8px;
+  padding: 0 8px 12px;
 }
 
-/* When each watcher last checked the developer's files, at the foot
-   of the sidebar: quiet, and red for a check that took too long. */
-.checks {
-  background: hsl(var(--sidebar));
-  border-right: 1px solid hsl(var(--border));
-  border-top: 1px solid hsl(var(--border));
-  padding: 8px 18px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.check {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: hsl(var(--muted-foreground));
-  opacity: 0.8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.check.is-slow,
-.check.is-failing {
-  color: hsl(4 65% 45%);
-  opacity: 1;
-}
-
+/* A label over what it names: a section of a pane, a list in the
+   sidebar, the word saying what kind of thing a heading names. Named
+   for what it was, a line of small capitals; set now in the text's
+   own case, since a page of small capitals is a page of shouting.
+   The first letter is raised here rather than in the markup because
+   most of these are words the page was given, a Gherkin keyword or a
+   kind's name, and those are lower case where they come from. */
 .eyebrow {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: hsl(var(--muted-foreground));
+  display: inline-block;
+  font-size: var(--text-s);
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
-nav > .eyebrow {
-  padding: 0 8px 8px;
+div.eyebrow {
+  display: block;
+}
+
+.eyebrow::first-letter {
+  text-transform: uppercase;
 }
 
 /* The whole sidebar is one two-column grid: what a row names, and
@@ -309,6 +544,15 @@ nav a {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: var(--radius);
+}
+
+/* The ring goes inside the row: the sidebar clips what leaves it. */
+.page-link:focus-visible,
+nav a:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Its own grid rather than the sidebar's. Sharing one would size the
@@ -325,18 +569,19 @@ nav a {
   grid-column: 1 / -1;
   grid-template-columns: 1fr max-content;
   align-items: stretch;
+  gap: 1px 0;
 }
 
 nav > .eyebrow {
   grid-column: 1 / -1;
-  padding: 12px 10px 8px;
+  padding: 12px 10px 6px;
 }
 
-/* The eyebrow under the page selector carries the line between the
+/* The label under the page selector carries the line between the
    two, since the selector itself has no box to draw one on. */
 .page-selector ~ .eyebrow {
-  margin-top: 6px;
-  border-top: 1px solid hsl(var(--border));
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 .nav-name,
@@ -347,9 +592,8 @@ nav > .eyebrow {
 
 .nav-name {
   grid-column: 1;
-  border-radius: 5px 0 0 5px;
-  font-weight: 600;
-  font-size: 12.5px;
+  border-radius: var(--radius) 0 0 var(--radius);
+  font-size: var(--text-m);
   /* A long name gives way rather than pushing the count out of
      view: the `1fr` column only shrinks below its content when the
      cell may, which `min-width: 0` says. The full name is the
@@ -358,7 +602,6 @@ nav > .eyebrow {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: hsl(var(--foreground));
 }
 
 /* The counts name what they count, since a package's number and a
@@ -367,18 +610,20 @@ nav > .eyebrow {
    state types" would otherwise break across two lines. */
 .nav-count {
   grid-column: 2;
-  border-radius: 0 5px 5px 0;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 10px;
-  color: hsl(var(--muted-foreground));
+  display: flex;
+  align-items: center;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
 /* A row is two cells, so its fill is painted on both and rounded
    only on the outside. */
 .package-head:hover > *,
+.page-link:hover > *,
 nav a:hover > * {
-  background: hsl(var(--card) / 0.6);
+  background: var(--hover);
 }
 
 .package-head {
@@ -390,125 +635,181 @@ nav a:hover > * {
 }
 
 .package-name {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11.5px;
+  font-family: var(--mono);
+  font-size: var(--text-s);
 }
 
-/* A type belongs to the package above it, and is stepped in to say
-   so. A margin rather than padding, so the cell it sits in still
-   begins where every other row's does and the fill stays square with
-   the column. */
-nav a .nav-name {
-  margin-left: 17px;
+/* A row without a count is one cell, rounded all the way round. */
+nav a > .nav-name:only-child {
+  grid-column: 1 / -1;
+  border-radius: var(--radius);
 }
 
 .caret {
-  display: inline-block;
-  width: 10px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 10px;
-  color: hsl(240 3.8% 55%);
+  display: inline-flex;
+  color: var(--text-faint);
 }
 
-/* Which of the two indexes is being read. Rows like every other, so
-   the sidebar is one column of names and one of counts from top to
+/* Which of the pages is being read. Rows like every other, so the
+   sidebar is one column of names and one of counts from top to
    bottom. */
 .page-link .nav-name {
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  color: hsl(var(--muted-foreground));
+  font-weight: 500;
+  color: var(--text-muted);
 }
 
-.page-link:hover > * {
-  background: hsl(240 5% 90% / 0.5);
+.page-link:hover .nav-name {
+  color: var(--text);
 }
 
 /* The page being read is filled rather than merely marked, so that
-   which index you are in is answered before it is asked. */
+   which page you are on is answered before it is asked. A tint, not
+   a slab of the accent: the row says where you are, and should not
+   be the loudest thing in the window while it does. */
 .page-link.current > * {
-  background: hsl(var(--primary));
+  background: var(--selected);
 }
 
 .page-link.current .nav-name {
-  color: hsl(var(--primary-foreground));
+  font-weight: 600;
+  color: var(--text);
 }
 
-/* Dimmed by the colour rather than by `opacity`, which would fade
-   the cell's fill along with its text and split the row in two. */
 /* The word beside a page with something not yet seen. */
 .nav-count em {
-  font-style: italic;
-  font-weight: 700;
-  color: hsl(var(--primary));
+  font-style: normal;
+  font-weight: 600;
+  color: var(--accent);
 }
 
-.page-link.current .nav-count {
-  color: hsl(var(--primary-foreground) / 0.7);
-}
-
-/* Whether the page is still hearing from the application. A dot
-   rather than a banner: it is worth glancing at, not worth
-   interrupting for. */
 /* Above everything the sidebar lists, so it is not one of the rows
-   and does not have to line up with them. */
+   and does not have to line up with them. As tall as the bar at the
+   head of the types pane, so the two line up across the window. */
 .brand {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 0 10px 14px;
+  height: calc(var(--bar) + 8px);
+  padding: 0 10px;
 }
 
-/* Sits beside the live indicator, at the end of the row. */
+/* Small: it says whose this is, which only has to be read once. In
+   the brand's navy, or on a dark background its green, whichever
+   dress the page is in: the mark is the brand's, not the page's. */
+.brand-logo {
+  display: block;
+  height: 15px;
+  width: auto;
+  color: light-dark(#103761, #aedc91);
+}
+
 .fullscreen-button {
   margin-left: auto;
   padding: 2px 8px;
-  border: 1px solid hsl(var(--border));
-  border-radius: calc(var(--radius) - 2px);
-  background: hsl(var(--card));
-  color: hsl(var(--muted-foreground));
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
 }
 
-.fullscreen-button:hover {
-  color: hsl(var(--primary));
+/* --- Status bar --- */
+
+/* Along the foot of the window: whether the page is still hearing
+   from the application, and when each watcher last checked the
+   developer's files. Quiet, and red only for a check that failed or
+   took too long: it is worth glancing at, not worth interrupting
+   for. */
+.status-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--status-bar);
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--chrome);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  /* A narrow window cuts the line short rather than wrapping it to a
+     second bar. */
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-/* Small: it says whose this is, which only has to be read once. */
-.brand-logo {
-  display: block;
-  height: 16px;
-  width: auto;
+.check {
+  flex: none;
+  /* The seconds tick over in place rather than jostling the checks
+     beside them. */
+  font-variant-numeric: tabular-nums;
+}
+
+.check::first-letter {
+  text-transform: uppercase;
+}
+
+.check.is-slow,
+.check.is-failing {
+  color: var(--red-text);
+  font-weight: 600;
 }
 
 .connection {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 9.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: hsl(var(--muted-foreground));
+  font-weight: 500;
 }
 
 .connection-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
 }
 
 .live .connection-dot {
-  background: hsl(146 60% 40%);
+  background: var(--green);
+}
+
+.offline {
+  color: var(--red-text);
 }
 
 .offline .connection-dot {
-  background: hsl(var(--errors));
+  background: var(--red);
+}
+
+/* --- Tags --- */
+
+/* Every small coloured label on the page is one of these: a method's
+   kind, what a change did, a `@wip`. One shape and one size, so that
+   the only thing that differs between two of them is the thing they
+   are saying, which is their colour and their word. A tag sets
+   `--tone` and `--tone-text` to one of the hues and takes its tint,
+   its border and its text from them. Square-cornered rather than a
+   lozenge: there are often several in a row, and a row of lozenges
+   reads as decoration before it reads as labels. */
+.kind,
+.tag,
+.change-pill,
+.tag-toggle,
+.tag-pill,
+.property-deprecated,
+.scenario-video {
+  --tone: var(--neutral);
+  --tone-text: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--tone) 36%, transparent);
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+  color: var(--tone-text);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 /* --- Changelog --- */
@@ -517,11 +818,9 @@ nav a .nav-name {
    appear. */
 .watching {
   max-width: var(--page-column);
-  margin: 0 auto;
-  padding: 0 calc(var(--pane-gutter) + 10px) 10px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 10.5px;
-  color: hsl(var(--muted-foreground));
+  padding: 0 calc(var(--pane-gutter) + 8px) 10px;
+  font-size: var(--text-s);
+  color: var(--text-muted);
 }
 
 /* The dots are there all along and revealed a character at a time,
@@ -543,12 +842,6 @@ nav a .nav-name {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .watching-dots {
-    animation: none;
-  }
-}
-
 /* One row per thing that happened, newest first, in columns so that
    when, where, what kind, what happened and to what can each be read
    down the page rather than found again in every row. */
@@ -563,16 +856,17 @@ nav a .nav-name {
     max-content max-content max-content max-content
     max-content minmax(150px, 1fr);
   /* The cells of a row stretch to one height rather than sitting on
-     a shared baseline: a pill is a taller box than a line of text,
+     a shared baseline: a tag is a taller box than a line of text,
      and a baseline would leave its cell taller than its neighbours,
      which shows up as a step in the row's hover fill. */
   align-items: stretch;
   /* No column gap: a row's hover fill is painted on its cells, and a
      gap would cut it into stripes. The space between columns is the
      cells' own padding. */
-  gap: 1px 0;
-  max-width: var(--page-column);
-  margin: 0 auto;
+  gap: 0;
+  /* The width of the pane, not of the page's column: the rows are
+     ruled, and a rule that stopped short of the pane's edge would
+     look like a table cut off. */
   padding: 0 var(--pane-gutter) 24px;
 }
 
@@ -582,11 +876,15 @@ nav a .nav-name {
   display: contents;
 }
 
+/* A hairline under every row: with nothing between them, forty rows
+   of the same shape are a block, and the eye loses its line crossing
+   from the name at the left to the sentence at the right. */
 .change > * {
-  padding: 7px 10px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-soft);
 }
 
-/* Centred rather than flowed from the top, so a pill and a line of
+/* Centred rather than flowed from the top, so a tag and a line of
    text sit level in a row that a longer cell has made taller. Every
    cell but the last, which holds running text: made a flex container
    it would lay each word out as its own item, spaces and all. */
@@ -596,231 +894,184 @@ nav a .nav-name {
 }
 
 .change:hover > * {
-  background: hsl(var(--card) / 0.7);
-}
-
-.change > *:first-child {
-  border-radius: 5px 0 0 5px;
-}
-
-.change > *:last-child {
-  border-radius: 0 5px 5px 0;
+  background: var(--hover);
 }
 
 /* Narrow enough that squeezing the last column would wrap it to a
    few characters a line, so the message moves under the row that
    names it and takes the full width instead. The viewport stands in
-   for the pane because the pane cannot be asked its own width: no
-   container queries in every browser this has to run in. */
+   for the pane because the sidebars are dragged to any width they
+   like, and the pane's width is what is left. */
 @media (max-width: 1000px) {
   .changes {
     grid-template-columns:
       max-content max-content max-content
       max-content 1fr;
-    gap: 0;
   }
 
-  /* Under its row, and carrying the space that separates one change
-     from the next. Rows with nothing to say still carry it, so the
+  /* A change is two rows now, so the line is drawn under the second
+     of them only. */
+  .change > *:not(.change-changed-parts) {
+    border-bottom: none;
+  }
+
+  /* Under its row. Rows with nothing to say still carry it, so the
      rhythm does not depend on what happened. */
   .change-changed-parts {
     grid-column: 1 / -1;
     padding-top: 0;
-    padding-bottom: 18px;
-  }
-
-  /* A change is two rows now, so the fill is squared off between
-     them and rounded only around the outside. */
-  .change > *:first-child {
-    border-radius: 5px 0 0;
-  }
-
-  .change > *:nth-child(5) {
-    border-radius: 0 5px 0 0;
-  }
-
-  .change > *:last-child {
-    border-radius: 0 0 5px 5px;
+    padding-bottom: 10px;
   }
 }
 
-/* Tighter than the cells around it: the two pills say one thing
+/* Tighter than the cells around it: the two tags say one thing
    between them, and the row's usual spacing reads as though they
    belonged to different columns. */
 .change-pill-cell {
-  padding-left: 5px;
-  padding-right: 5px;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 
 .change-when {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 10.5px;
-  color: hsl(var(--muted-foreground));
+  font-size: var(--text-s);
+  color: var(--text-muted);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Where it lives, ahead of what happened to it: the same shape the
    rest of the dashboard reads in, package first. */
 .change-where {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 10.5px;
-  color: hsl(var(--muted-foreground));
+  font-family: var(--mono);
+  font-size: var(--text-s);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
-/* Both pills are one width so the two columns of them read as
-   columns rather than as ragged text. Squared off rather than round:
-   at this size a pill radius makes a lozenge, and there are two of
-   them side by side. */
+/* Both tags are one width so the two columns of them read as
+   columns rather than as ragged text. In lower case whatever case
+   the label was given in, as every tag on the page is. */
 .change-pill {
-  display: inline-block;
-  padding: 3px 8px;
-  border-radius: 4px;
-  border: 1px solid transparent;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 9.5px;
-  font-weight: 600;
-  line-height: 1.5;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  text-align: center;
-  min-width: 54px;
+  justify-content: center;
+  min-width: 62px;
+  text-transform: lowercase;
 }
 
 /* Which page it is on: two kinds, so two colours, but held well
    away from the colours that say what happened. */
 .change-kind-state {
-  background: hsl(275 55% 55% / 0.12);
-  border-color: hsl(275 45% 55% / 0.35);
-  color: hsl(275 50% 42%);
+  --tone: var(--violet);
+  --tone-text: var(--violet-text);
 }
 
 .change-kind-data {
-  background: hsl(32 90% 55% / 0.14);
-  border-color: hsl(32 75% 50% / 0.38);
-  color: hsl(28 80% 35%);
+  --tone: var(--amber);
+  --tone-text: var(--amber-text);
 }
 
 /* A change to the code rather than to the API files. */
 .change-kind-code {
-  background: hsl(205 70% 55% / 0.14);
-  border-color: hsl(205 60% 50% / 0.38);
-  color: hsl(205 70% 35%);
+  --tone: var(--sky);
+  --tone-text: var(--sky-text);
 }
 
 .change-added {
-  background: hsl(166 47% 61% / 0.18);
-  border-color: hsl(166 40% 55% / 0.45);
-  color: hsl(166 55% 27%);
+  --tone: var(--teal);
+  --tone-text: var(--teal-text);
 }
 
 .change-changed {
-  background: hsl(211 72% 45% / 0.14);
-  border-color: hsl(211 60% 50% / 0.4);
-  color: hsl(211 72% 32%);
+  --tone: var(--blue);
+  --tone-text: var(--blue-text);
 }
 
 .change-removed {
-  background: hsl(0 62% 45% / 0.12);
-  border-color: hsl(0 62% 45% / 0.35);
-  color: hsl(var(--errors));
+  --tone: var(--red);
+  --tone-text: var(--red-text);
 }
 
 /* The type it happened to. Named plainly: what actually changed is
    the next column, and that is what should be read first. */
 .change-name {
-  font-size: 12.5px;
-  color: hsl(var(--foreground));
-  text-decoration: none;
+  font-size: var(--text-m);
+  color: var(--text);
   white-space: nowrap;
 }
 
 a.change-name:hover {
-  color: hsl(var(--primary));
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--accent);
 }
 
-/* What changed inside it, which is what the row is actually about: the
-   largest thing in the row, with the name itself carrying the
-   weight. */
-/* Prose around the names, which are the code chips within it. */
+/* What changed inside it, which is what the row is actually about.
+   Prose around the names, which are the code chips within it. */
 .change-changed-parts {
-  font-size: 12.5px;
-  color: hsl(var(--muted-foreground));
+  font-size: var(--text-m);
+  color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 
 .changed-part-removed {
   text-decoration: line-through;
-  text-decoration-color: hsl(var(--errors) / 0.6);
+  text-decoration-color: color-mix(in srgb, var(--red) 60%, transparent);
 }
 
 /* --- Document pane --- */
 
 .pane {
-  /* The column every page on it centres its content in. Named here
-     so the pages that want a wider one say so in a single place
-     rather than each region repeating a width. */
-  --page-column: 840px;
+  /* The column every page on it sets its content in. Named here so
+     the pages that want a wider one say so in a single place rather
+     than each region repeating a width. The column starts at the
+     pane's left edge rather than being centred in it: the sidebars
+     are dragged to any width, and a centred column would slide
+     sideways under the reader as they were. */
+  --page-column: 1040px;
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
-  background: hsl(var(--background));
+  background: var(--canvas);
 }
 
 /* The features page is a wall of cards, and cards multiply to fill
    whatever width they are given, so it earns more room than the
-   reading column the other pages sit in. `min()` rather than a
-   media query because the sidebar is dragged to any width it likes:
-   the pane's width is not the viewport's, and no container query
-   runs in every browser this has to.
-
-   The changelog is deliberately not in this list. Its rows are five
-   columns sized to what they hold and one sentence, so nothing in
-   it multiplies: width past the reading column lands as white to
-   the right of every row rather than as anything to read. */
+   column the other pages sit in. `min()` rather than a media query
+   because the sidebar is dragged to any width it likes: the pane's
+   width is not the viewport's. */
 .pane.page-features {
   --page-column: min(1600px, 100%);
 }
 
-/* Centred in the pane, in the same column as the page under it,
-   with the pane's gutter at either side of the column. */
-header {
+/* In the same column as the page under it, with the pane's gutter
+   at either side of the column. */
+.pane > header {
   max-width: var(--page-column);
-  margin: 0 auto;
-  padding: 40px var(--pane-gutter) 28px;
+  padding: 24px var(--pane-gutter) 20px;
 }
 
-header h1 {
-  font-size: 34px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  margin: 6px 0 0;
+/* A page's name is a title, not a headline: the page is a tool, and
+   the thing to read on it is under the title. */
+.pane > header h1 {
+  margin: 2px 0 0;
+  font-size: var(--page-title);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 /* A feature's page, in the same column as the heading over it. The
    types pane sets its own padding on the same class. */
 .state-type {
   max-width: var(--page-column);
-  margin: 0 auto;
-  padding: 0 var(--pane-gutter) 48px;
-}
-
-.state-type > .eyebrow:first-child {
-  display: block;
-}
-
-.state-type {
-  border-top: 1px solid hsl(var(--border-strong));
-  padding-top: 36px;
+  padding: 20px var(--pane-gutter) 48px;
+  border-top: 1px solid var(--border);
 }
 
 .state-type h2 {
-  font-size: 28px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  margin: 6px 0 4px;
+  margin: 2px 0 2px;
+  font-size: var(--title);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
 }
 
 /* What the author says the state type is, under its name and
@@ -828,39 +1079,43 @@ header h1 {
    the section's heading rather than to a card, the way
    `.method-description` belongs to a method. */
 .state-type-description {
-  max-width: 62ch;
-  margin: 12px 0 0;
-  font-size: 12.5px;
+  max-width: 68ch;
+  margin: 10px 0 0;
+  font-size: var(--text-m);
   line-height: 1.55;
-  color: hsl(var(--prose));
+  color: var(--text-prose);
   text-wrap: pretty;
 }
 
-/* Code inside a description, written as `backticks` by its author.
-   `0.9em` rather than a pixel size, so it follows whichever
-   description it sits in. */
+/* Code inside prose, written as `backticks` by its author. `0.92em`
+   rather than a pixel size, so it follows whichever line it sits
+   in. On the well's tone wherever it stands on the page or on a
+   card; code inside a well takes the card's tone instead, below. */
 .state-type-description code,
 .method-description code,
+.property-description code,
+.rule-description code,
+.graph-note code,
+.empty code,
 .change code {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.9em;
-  background: hsl(var(--surface-sunken));
-  border: 1px solid hsl(var(--border-soft));
-  border-radius: 4px;
+  font-size: 0.92em;
+  background: var(--sunken);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-s);
   padding: 0 4px;
 }
 
 .file {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11.5px;
-  color: hsl(var(--muted-foreground));
+  font-family: var(--mono);
+  font-size: var(--text-s);
+  color: var(--text-muted);
 }
 
 .eyebrow.section {
-  margin: 26px 0 10px;
+  margin: 22px 0 8px;
 }
 
-/* The head of a "calls" list: the eyebrow on the left, the switch
+/* The head of a "calls" list: the label on the left, the switch
    between transitive and direct calls pushed to the right edge. */
 .calls-head {
   display: flex;
@@ -869,7 +1124,7 @@ header h1 {
   gap: 12px;
 }
 
-/* The switch is its checkbox, drawn as a pill whose knob slides to
+/* The switch is its checkbox, drawn as a track whose knob slides to
    the right while it is on, with its label beside it. */
 .transitive-calls-switch {
   display: inline-flex;
@@ -885,9 +1140,9 @@ header h1 {
   margin: 0;
   width: 26px;
   height: 14px;
-  border: 1px solid hsl(var(--border-strong));
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: hsl(var(--background));
+  background: var(--sunken);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
@@ -900,37 +1155,35 @@ header h1 {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: hsl(var(--muted-foreground));
+  background: var(--text-muted);
   transition: transform 0.15s, background 0.15s;
 }
 
 .transitive-calls-switch input:checked {
-  border-color: hsl(var(--primary));
-  background: hsl(var(--primary));
+  border-color: var(--accent-solid);
+  background: var(--accent-solid);
 }
 
 .transitive-calls-switch input:checked::before {
   transform: translateX(12px);
-  background: hsl(var(--primary-foreground));
+  background: var(--on-accent);
 }
 
 .transitive-calls-switch:hover input {
-  border-color: hsl(var(--primary));
+  border-color: var(--accent);
 }
 
 .transitive-calls-switch input:focus-visible {
-  outline: 2px solid hsl(var(--accent));
   outline-offset: 2px;
 }
 
-/* --- Expanding a state type --- */
+/* --- A type's heading --- */
 
-/* The heading and its count on the left, the button pushed to
-   the right edge. Aligned on the baseline rather than centred,
-   so the button's label sits on the same line as the 28px
-   heading beside it. When the row is too narrow to hold both,
-   the button wraps to its own line and `space-between` has
-   nothing left to spread. */
+/* The heading and its count on the left, and whatever stands at the
+   right edge pushed there. Aligned on the baseline rather than
+   centred, so a label sits on the same line as the heading beside
+   it. When the row is too narrow to hold both, the second wraps to
+   its own line and `space-between` has nothing left to spread. */
 .state-type-head {
   display: flex;
   align-items: baseline;
@@ -942,7 +1195,7 @@ header h1 {
 .state-type-heading {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -953,68 +1206,45 @@ header h1 {
    could never be reached to be revealed. */
 .anchor {
   opacity: 0;
-  margin-left: -6px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 14px;
-  color: hsl(var(--muted-foreground));
+  margin-left: -4px;
+  font-family: var(--mono);
+  font-size: var(--text-m);
+  color: var(--text-faint);
   text-decoration: none;
 }
 
 .state-type-head:hover .anchor,
+.rule-heading:hover .anchor,
 .anchor:focus-visible {
   opacity: 1;
 }
 
 .anchor:hover {
-  color: hsl(var(--primary));
-}
-
-/* Solid while closed and outlined while open, so the one that
-   has something left to offer is the one that draws the eye. */
-.expand-button {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: 8px;
-  padding: 9px 18px;
-  border: 1px solid hsl(var(--primary));
-  border-radius: calc(var(--radius) - 2px);
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-  box-shadow: 0 1px 2px hsl(240 10% 40% / 0.2);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  user-select: none;
-}
-
-.expand-button:hover {
-  opacity: 0.88;
-}
-
-.expand-button:active {
-  transform: translateY(1px);
-}
-
-.expand-button .caret {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
+  color: var(--accent);
+  text-decoration: none;
 }
 
 .summary-line {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  color: hsl(240 3.8% 55%);
+  font-size: var(--text-s);
+  color: var(--text-muted);
 }
 
+/* What stands where there is nothing to show: a line of text in a
+   dashed box, so the gap reads as a place something will be rather
+   than as something that failed to load. */
 .empty {
-  border: 1px dashed hsl(var(--border-strong));
-  border-radius: calc(var(--radius) - 2px);
-  padding: 12px 14px;
-  font-size: 12.5px;
-  color: hsl(var(--muted-foreground));
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: var(--text-m);
+  color: var(--text-muted);
   line-height: 1.5;
+}
+
+/* Alone on a page, it stands in the page's column at its gutter. */
+.pane > .empty {
+  max-width: calc(var(--page-column) - 2 * var(--pane-gutter));
+  margin: 0 var(--pane-gutter);
 }
 
 .methods {
@@ -1027,13 +1257,13 @@ header h1 {
    written in: it is a piece of prose the developer wrote, and its
    paragraphs and its lists are what it means. */
 .agent-prompt {
-  border: 1px solid hsl(var(--border-soft));
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: hsl(var(--surface-sunken));
-  padding: 12px 14px;
-  font-size: 12px;
+  background: var(--surface);
+  padding: 10px 12px;
+  font-size: var(--text-s);
   line-height: 1.55;
-  color: hsl(var(--foreground));
+  color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1073,19 +1303,19 @@ header h1 {
 .agent-prompt.markdown h5,
 .agent-prompt.markdown h6 {
   margin: 12px 0 6px;
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: var(--text-m);
+  font-weight: 600;
 }
 
 .agent-prompt.markdown code,
 .agent-prompt.markdown pre {
-  font-family: ui-monospace, Menlo, monospace;
   font-size: 0.92em;
 }
 
 .agent-prompt.markdown code {
-  border: 1px solid hsl(var(--border-soft));
-  border-radius: 4px;
+  background: var(--sunken);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-s);
   padding: 0 4px;
 }
 
@@ -1095,10 +1325,11 @@ header h1 {
 
 /* One tool, set the way a method is. */
 .agent-tool {
-  border: 1px solid hsl(var(--border-soft));
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: hsl(var(--surface-sunken));
-  padding: 10px 14px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  padding: 10px 12px;
 }
 
 .agent-tool-head {
@@ -1108,9 +1339,9 @@ header h1 {
 }
 
 .agent-tool-name {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
-  font-weight: 650;
+  font-family: var(--mono);
+  font-size: var(--text-s);
+  font-weight: 600;
 }
 
 /* What the tool reaches: each a link to the method, or the agent, in
@@ -1122,33 +1353,44 @@ header h1 {
   margin-top: 8px;
 }
 
-/* Deliberately not a scroll container. Nothing inside a card paints
+/* One method as a card: lifted off the pane it stands on, so a list
+   of them reads as a list of things rather than as bands of one
+   surface.
+
+   Deliberately not a scroll container. Nothing inside a card paints
    out to its edges, so there is no corner for `overflow: hidden` to
-   clip, and it would clip two things that must escape: a pill's
+   clip, and it would clip two things that must escape: a tag's
    tooltip, which opens above the card, and the subgrid below, which
    stops propagating at a scroll container. */
 .method {
-  border: 1px solid hsl(var(--border-soft));
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: hsl(var(--surface-sunken));
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
-/* The name at the left and the pills at the right of one line; a
-   name too long for the pills to fit beside pushes them under it. */
+/* The name at the left and the tags at the right of one line; a
+   name too long for the tags to fit beside pushes them under it. */
 .method-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px 12px;
   flex-wrap: wrap;
-  padding: 10px 14px 6px;
+  padding: 9px 12px 6px;
+}
+
+/* A card that is its head alone keeps the same room under the name
+   as over it. */
+.method-head:last-child {
+  padding-bottom: 9px;
 }
 
 .method-name {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 13px;
+  font-family: var(--mono);
+  font-size: var(--text-m);
   font-weight: 600;
-  color: hsl(var(--foreground));
+  color: var(--text);
 }
 
 .method-tags {
@@ -1165,102 +1407,76 @@ header h1 {
 .tags {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .tags:empty {
   display: none;
 }
 
-/* Two families of pill. A `kind` is what the method does to
-   state, tinted along a scale from a read that changes nothing
-   to a workflow that runs over time; every method has exactly
-   one. A `tag` is something else that is true of the method,
-   and is solid rather than tinted so that it never reads as a
-   fifth kind. Both have a 1px border so the two families sit
-   at the same height beside each other.
+/* Two families of tag. A `kind` is what the method does to state,
+   tinted along a scale from a read that changes nothing to a
+   workflow that runs over time; every method has exactly one. A
+   `tag` is something else that is true of the method, and is solid
+   rather than tinted so that it never reads as a fifth kind.
 
-   The neutral base below is what a `saga`, or a method whose kind
-   is unset, gets, since only the four kinds that exist today have a
+   The neutral base is what a `saga`, or a method whose kind is
+   unset, gets, since only the four kinds that exist today have a
    colour. */
-.kind,
-.tag {
-  display: inline-flex;
-  align-items: center;
-}
-
-.kind {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 9px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: hsl(var(--muted));
-  border: 1px solid hsl(240 5.9% 84%);
-  color: hsl(var(--muted-foreground));
-}
 
 /* Teal: reads state and changes nothing. */
 .kind-reader {
-  background: hsl(166 47% 61% / 0.18);
-  border-color: hsl(166 40% 55% / 0.45);
-  color: hsl(166 55% 27%);
+  --tone: var(--teal);
+  --tone-text: var(--teal-text);
 }
 
 /* Blue: writes the one state it is called on. */
 .kind-writer {
-  background: hsl(211 72% 45% / 0.14);
-  border-color: hsl(211 60% 50% / 0.4);
-  color: hsl(211 72% 32%);
+  --tone: var(--blue);
+  --tone-text: var(--blue-text);
 }
 
 /* Violet: writes across states, atomically. */
 .kind-transaction {
-  background: hsl(275 55% 55% / 0.14);
-  border-color: hsl(275 45% 55% / 0.4);
-  color: hsl(275 50% 40%);
+  --tone: var(--violet);
+  --tone-text: var(--violet-text);
 }
 
 /* Amber: runs past the call that started it. */
 .kind-workflow {
-  background: hsl(32 90% 55% / 0.18);
-  border-color: hsl(32 75% 50% / 0.42);
-  color: hsl(28 80% 33%);
+  --tone: var(--amber);
+  --tone-text: var(--amber-text);
 }
 
 .tag {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 8.5px;
-  font-weight: 600;
-  padding: 1px 6px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  color: hsl(0 0% 100%);
+  border-color: transparent;
+  color: var(--on-tag);
 }
 
 /* Navy: brings the state into existence. */
 .tag-factory {
-  background: hsl(211 72% 26%);
+  background: var(--factory);
 }
 
 /* Magenta: reachable by an agent over MCP. */
 .tag-mcp {
-  background: hsl(318 55% 38%);
+  background: var(--mcp);
 }
 
-/* A pill that carries a definition. `cursor: help` is the
+/* A label that carries a definition. `cursor: help` is the
    invitation to hover; the tooltip is the answer. */
 .defined {
   position: relative;
   cursor: help;
 }
 
-/* Above the pill, centred, and inert to the mouse so that moving
-   toward it never flickers it away. The pill styles it sits in are
-   undone piece by piece: pills are bold, tight and centred, and a
-   sentence is none of those. */
+/* Above the label, centred, and inert to the mouse so that moving
+   toward it never flickers it away. The styles of the label it sits
+   in are undone piece by piece: a tag is set in the mono face on one
+   line, and a sentence is neither. */
 .definition {
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
@@ -1268,12 +1484,13 @@ header h1 {
      measures on hover and sets here, so that in a narrow pane it
      wraps rather than leaves the pane. */
   max-width: min(260px, var(--definition-room, 260px));
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  font-size: 11.5px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  background: var(--tooltip);
+  color: var(--on-tooltip);
+  box-shadow: var(--float);
+  font-family: var(--sans);
+  font-size: var(--text-s);
   font-weight: 400;
   line-height: 1.45;
   letter-spacing: normal;
@@ -1293,23 +1510,23 @@ header h1 {
 }
 
 /* Opened downward instead, when the pane has been scrolled to leave
-   no room above the pill. `Pill` decides which, since only it can
+   no room above the label. `Pill` decides which, since only it can
    measure. */
 .definition.below {
-  top: calc(100% + 8px);
+  top: calc(100% + 6px);
   bottom: auto;
 }
 
 /* The types pane's body scrolls, so it clips whatever leaves it: a
-   definition centred on a pill near the pane's left edge would lose
-   its left half. In the pane a definition starts at the pill's left
+   definition centred on a label near the pane's left edge would lose
+   its left half. In the pane a definition starts at the label's left
    edge instead, which keeps it inside. */
 .types-pane .definition {
   left: 0;
   transform: none;
 }
 
-/* A method's pills stand at its card's right edge, so their
+/* A method's tags stand at its card's right edge, so their
    definitions open leftward from that edge. Rightward, they would
    leave the pane, and a hidden definition still widens what the
    pane scrolls. */
@@ -1319,7 +1536,7 @@ header h1 {
   transform: none;
 }
 
-/* In a pane's heading the pills stand beside the name, near the
+/* In a pane's heading the tags stand beside the name, near the
    pane's left edge, so their definitions open rightward instead:
    leftward they would leave the pane and be clipped. Centred on the
    line rather than on the heading's baseline, which would drop
@@ -1333,9 +1550,9 @@ header h1 {
   right: auto;
 }
 
-/* In the pane the pills keep to the name's line however narrow the
+/* In the pane the tags keep to the name's line however narrow the
    pane is dragged: a name too long for the room breaks after its
-   state type's dot, where the heading offers a break, and the pills
+   state type's dot, where the heading offers a break, and the tags
    stand beside it. */
 .types-pane-body .state-type-heading {
   flex-wrap: nowrap;
@@ -1349,27 +1566,21 @@ header h1 {
   flex: none;
 }
 
-/* The section eyebrow sits at the pane's left edge, and the pane
-   clips whatever leaves it, so a centred tooltip loses its left
-   half. Open rightward from the label instead. */
+/* A label sits at the pane's left edge, and the pane clips whatever
+   leaves it, so a centred tooltip loses its left half. Open
+   rightward from the label instead. */
 .eyebrow .definition {
   left: 0;
   transform: none;
 }
 
-/* Code in a method's description sits on the card's sunken tone, so
-   it takes the page's white to stand out, as a property's does. */
-.method-description code {
-  background: hsl(var(--card));
-}
-
 .method-description {
-  max-width: 62ch;
-  font-size: 12px;
+  max-width: 68ch;
+  font-size: var(--text-s);
   line-height: 1.5;
-  color: hsl(var(--prose));
+  color: var(--text-prose);
   margin: 0;
-  padding: 0 14px 10px;
+  padding: 0 12px 9px;
   text-wrap: pretty;
 }
 
@@ -1377,23 +1588,26 @@ header h1 {
    foot of the card: a label column and, beside each, the keys it
    carries or, for a key holding one of the developer's own types,
    that type's name rather than its keys. Set in the mono face
-   because it is read as a signature rather than as prose. */
+   because it is read as a signature rather than as prose, and on
+   the well's tone, so the card reads as a head with its signature
+   set into the foot of it. */
 .method-signature {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 3px 14px;
+  gap: 2px 14px;
   margin: 0;
-  padding: 8px 14px 10px;
-  border-top: 1px solid hsl(var(--border-soft));
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
+  padding: 7px 12px 8px;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--sunken);
+  font-family: var(--mono);
+  font-size: var(--text-s);
   line-height: 1.5;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 .method-signature dt {
-  font-weight: 600;
-  color: hsl(240 3.8% 60%);
+  color: var(--text-muted);
 }
 
 .method-signature dd {
@@ -1416,7 +1630,7 @@ header h1 {
 }
 
 .errors {
-  color: hsl(var(--errors));
+  color: var(--red-text);
 }
 
 /* The errors are the one place a type is named rather than opened,
@@ -1431,14 +1645,14 @@ header h1 {
    rather than across a row of labels. */
 .type-block {
   margin: 0;
-  padding: 12px 14px;
-  border: 1px solid hsl(var(--border-soft));
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
   border-radius: var(--radius);
-  background: hsl(var(--surface-sunken));
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11.5px;
+  background: var(--sunken);
+  font-family: var(--mono);
+  font-size: var(--text-s);
   line-height: 1.7;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
   /* The braces and property names are pre-formatted, but a long
      description should wrap rather than widen the card. */
   white-space: pre-wrap;
@@ -1448,25 +1662,25 @@ header h1 {
 /* What the reader is looking for; the punctuation holding it is
    not. */
 .key {
-  color: hsl(var(--foreground));
+  color: var(--text);
 }
 
 .comment {
-  color: hsl(240 3.8% 62%);
+  color: var(--text-muted);
   font-style: italic;
 }
 
 /* `Optional[X]` reaches the page as a union with null; the question
    mark says the same thing in the space of one character. */
 .optional {
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 /* A type this dashboard can show. Underlined on hover rather than
    always, so a column of properties reads as properties rather than as a
    column of links, while still saying which of them open. */
 .type-link {
-  color: hsl(var(--primary));
+  color: var(--accent);
   text-decoration: none;
 }
 
@@ -1492,14 +1706,18 @@ header h1 {
 .graph-note {
   width: 100%;
   max-width: var(--page-column);
-  padding: 24px var(--pane-gutter);
-  font-size: 13px;
+  margin: 0;
+  padding: 14px var(--pane-gutter);
+  font-size: var(--text-m);
   line-height: 1.5;
 }
 
+.graph-note p {
+  margin: 0;
+}
+
 .graph-note-reason {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11.5px;
+  font-size: var(--text-s);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 8px 0 0;
@@ -1508,17 +1726,43 @@ header h1 {
 .graph-canvas {
   flex: 1;
   min-height: 0;
-  border-top: 1px solid hsl(var(--border));
+}
+
+/* Under a note, the line that says where the note ends and the
+   graph begins. */
+.graph-note + .graph-canvas {
+  border-top: 1px solid var(--border);
+}
+
+/* React Flow's own furniture, in the page's colours. It reads these
+   variables for its background, its controls and its edges, and has
+   a dark set of its own that it switches to by a class; setting them
+   from the tokens instead keeps it in whichever scheme the page is
+   in without it having to be told. */
+.react-flow {
+  --xy-background-color: var(--canvas);
+  --xy-background-pattern-dots-color: var(--border-strong);
+  --xy-edge-stroke: var(--neutral);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--sunken);
+  --xy-controls-button-color: var(--text-muted);
+  --xy-controls-button-color-hover: var(--text);
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-box-shadow: var(--lift);
+  --xy-resize-background-color: var(--accent);
+}
+
+/* The zoom buttons, boxed the way the buttons over the graph are. */
+.react-flow__controls {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 
 /* The canvas's own controls and legend keep the pane's gutter too,
-   so the buttons under the heading start where it does. */
+   so the buttons start where a page's heading would. */
 .graph-canvas .react-flow__panel {
-  margin: 16px var(--pane-gutter);
-}
-
-.react-flow {
-  background: hsl(var(--background));
+  margin: 14px var(--pane-gutter);
 }
 
 /* Nodes aren't draggable, so a drag anywhere on them pans the graph:
@@ -1528,15 +1772,9 @@ header h1 {
   cursor: inherit;
 }
 
-/* The dots read as a drafting surface against the parchment
-   background without competing with the edges. */
-.react-flow__background {
-  color: hsl(240 6% 78%);
-}
-
 /* Everything a chosen method does not reach steps back. */
 .react-flow__node.graph-faded {
-  opacity: 0.15;
+  opacity: 0.18;
 }
 
 .react-flow__edge.graph-faded {
@@ -1554,22 +1792,26 @@ header h1 {
 
 /* A state type: a card like the method cards elsewhere, with one
    row per method. */
-.graph-state-type {
+.graph-state-type,
+.graph-agent {
   width: 100%;
-  background: hsl(var(--card));
-  border: 1px solid hsl(var(--border));
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  box-shadow: 0 1px 3px hsl(240 10% 40% / 0.1);
+  box-shadow: var(--lift);
   overflow: hidden;
 }
 
 /* 34px tall, which `graph.tsx` lays out by. */
 .graph-state-type-head {
-  padding: 8px 12px 6px;
-  border-bottom: 1px solid hsl(var(--border-soft));
-  font-size: 12.5px;
-  font-weight: 650;
-  color: hsl(var(--foreground));
+  height: 34px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sunken);
+  font-size: var(--text-m);
+  font-weight: 600;
+  line-height: 33px;
+  color: var(--text);
 }
 
 /* One method, one row: its kind's colour on the dot, its name, and
@@ -1582,53 +1824,53 @@ header h1 {
   gap: 7px;
   height: 26px;
   padding: 0 12px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  color: hsl(var(--foreground));
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--text);
   cursor: pointer;
 }
 
 .graph-method:hover {
-  background: hsl(var(--kind) / 0.08);
+  background: color-mix(in srgb, var(--kind) 9%, transparent);
 }
 
 /* A method in the chosen one's lit cones: the row wears a wash of
    its kind's colour, so a card in a cone shows which of its methods
    the calls pass through. */
 .graph-method.lit {
-  background: hsl(var(--kind) / 0.1);
+  background: color-mix(in srgb, var(--kind) 11%, transparent);
 }
 
 .graph-method.lit:hover {
-  background: hsl(var(--kind) / 0.14);
+  background: color-mix(in srgb, var(--kind) 16%, transparent);
 }
 
 .graph-method.selected {
-  background: hsl(var(--kind) / 0.16);
-  font-weight: 650;
+  background: color-mix(in srgb, var(--kind) 20%, transparent);
+  font-weight: 700;
 }
 
 /* Each kind's colour: the hue its dot wears, which is the hue
-   `graph.tsx` gives its edges, and the kind pills wear on the state
-   types page. A method the API does not declare has no kind. */
+   `graph.tsx` gives its edges, and the kind tags wear in the types
+   pane. A method the API does not declare has no kind. */
 .graph-kind-reader {
-  --kind: 166 55% 35%;
+  --kind: var(--teal);
 }
 
 .graph-kind-writer {
-  --kind: 211 72% 45%;
+  --kind: var(--blue);
 }
 
 .graph-kind-transaction {
-  --kind: 275 50% 50%;
+  --kind: var(--violet);
 }
 
 .graph-kind-workflow {
-  --kind: 36 85% 42%;
+  --kind: var(--amber);
 }
 
 .graph-kind-unknown {
-  --kind: 211 25% 60%;
+  --kind: var(--neutral);
 }
 
 .graph-method-dot {
@@ -1636,7 +1878,7 @@ header h1 {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: hsl(var(--kind));
+  background: var(--kind);
 }
 
 /* An unknown method's dot is a ring: nothing declares it, only a
@@ -1647,7 +1889,7 @@ header h1 {
 .graph-kind-unknown .graph-method-dot,
 .graph-tool .graph-method-dot {
   background: transparent;
-  border: 1.5px solid hsl(var(--kind));
+  border: 1.5px solid var(--kind);
 }
 
 .graph-method-name {
@@ -1663,6 +1905,7 @@ header h1 {
 
 .graph-method-open:hover {
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* An agent: a card like a state type's, with a row per tool, its
@@ -1670,12 +1913,7 @@ header h1 {
    inside a workflow. Never in a package's box, so it carries its own
    tint rather than sitting in one. */
 .graph-agent {
-  width: 100%;
-  background: hsl(var(--card));
-  border: 1px solid hsl(36 85% 42% / 0.4);
-  border-radius: var(--radius);
-  box-shadow: 0 1px 3px hsl(240 10% 40% / 0.1);
-  overflow: hidden;
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border-strong));
 }
 
 /* 40px tall, which `graph.tsx` lays out by: the name on one line and
@@ -1688,23 +1926,27 @@ header h1 {
   justify-content: center;
   height: 40px;
   padding: 0 12px;
-  background: hsl(36 85% 42% / 0.08);
-  border-bottom: 1px solid hsl(36 85% 42% / 0.25);
-  color: hsl(var(--foreground));
+  background: color-mix(in srgb, var(--amber) 10%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--amber) 28%, transparent);
+  color: var(--text);
 }
 
 .graph-agent-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: var(--text-m);
+  font-weight: 600;
   line-height: 1.3;
 }
 
-.graph-agent-emoji {
+/* The mark that says a card is an agent, in the colour its head is
+   tinted with. */
+.graph-agent-icon {
   flex: none;
-  font-size: 13px;
+  width: 14px;
+  height: 14px;
+  color: var(--amber-text);
 }
 
 .graph-agent-name {
@@ -1717,11 +1959,10 @@ header h1 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 9.5px;
-  font-weight: 500;
+  font-family: var(--mono);
+  font-size: 10px;
   line-height: 1.3;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 /* The first of the prompt, which is what the agent is: three lines
@@ -1729,7 +1970,9 @@ header h1 {
    exactly three at this line height plus the padding above them. The
    whole of it, in the shape it was written in, is in the types pane,
    a click on the head away; here its lines run on, so that three of
-   them carry as much of it as they can. */
+   them carry as much of it as they can. Smaller than anything else
+   on the page, because the height is fixed and the graph is zoomed
+   by its reader. */
 .graph-agent-prompt {
   height: 48px;
   padding: 5px 12px 1px;
@@ -1740,7 +1983,7 @@ header h1 {
   line-clamp: 3;
   font-size: 10px;
   line-height: 14px;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 /* The stubs of the arrows at the chosen row's flanks: the right one
@@ -1754,10 +1997,10 @@ header h1 {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid hsl(var(--border-strong));
+  border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: hsl(var(--background));
-  color: hsl(var(--muted-foreground));
+  background: var(--surface);
+  color: var(--text-muted);
   font-size: 11px;
   line-height: 1;
   cursor: pointer;
@@ -1773,13 +2016,13 @@ header h1 {
 }
 
 .graph-cone:hover {
-  color: hsl(var(--foreground));
-  border-color: hsl(var(--primary));
+  color: var(--text);
+  border-color: var(--text-faint);
 }
 
 /* Its fill is the chosen method's kind colour, set inline. */
 .graph-cone.is-active {
-  color: hsl(var(--primary-foreground));
+  color: var(--on-hue);
 }
 
 /* A factory: the method that brings the state into existence, which
@@ -1787,29 +2030,28 @@ header h1 {
 .graph-method-factory {
   flex: none;
   padding: 0 5px;
-  border-radius: 999px;
-  background: hsl(211 72% 26%);
-  color: hsl(0 0% 100%);
-  font-size: 8px;
-  font-weight: 600;
-  line-height: 1.6;
+  border-radius: var(--radius-s);
+  background: var(--factory);
+  color: var(--on-tag);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
 }
 
 /* What an edge says about itself, floated at its midpoint: a small
-   solid pill so the word reads over whatever the edge crosses. The
-   text is a darker cut of the edge's colour, set inline; the border
+   solid label so the word reads over whatever the edge crosses. The
+   text is the text cut of the edge's colour, set inline; the border
    takes a wash of the same colour through `currentColor`. */
 .graph-edge-label {
   position: absolute;
-  padding: 1.5px 7px;
-  border-radius: 999px;
-  background: hsl(var(--card));
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  background: var(--surface);
   border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-  box-shadow: 0 1px 2px hsl(240 10% 40% / 0.1);
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--mono);
   font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-weight: 500;
+  line-height: 15px;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -1824,45 +2066,49 @@ header h1 {
   width: 100%;
   height: 100%;
   padding: 12px 16px;
-  background: hsl(var(--sidebar));
-  border: 1px solid hsl(var(--border-strong));
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  box-shadow: 0 1px 2px hsl(240 10% 40% / 0.08);
+  box-shadow: var(--lift);
 }
 
 .graph-package:hover {
-  border-color: hsl(var(--primary) / 0.5);
+  border-color: var(--accent);
 }
 
 .graph-package-name {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 13px;
-  font-weight: 650;
-  color: hsl(var(--foreground));
+  font-family: var(--mono);
+  font-size: var(--text-m);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .graph-package-counts {
   margin-top: 2px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 9.5px;
-  color: hsl(var(--muted-foreground));
+  font-size: var(--text-xs);
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
 .graph-package-hint {
   margin-top: 6px;
-  font-size: 9px;
-  font-style: italic;
-  color: hsl(var(--muted-foreground) / 0.8);
+  font-size: 10px;
+  color: var(--text-muted);
 }
 
-/* An expanded package: a box around its cards. */
+.graph-package-hint::first-letter {
+  text-transform: uppercase;
+}
+
+/* An expanded package: a box around its cards, in the chrome's tone
+   so the cards inside it stand off it the way they stand off a
+   pane. */
 .graph-expanded-package {
   width: 100%;
   height: 100%;
-  background: hsl(var(--sidebar) / 0.5);
-  border: 1px solid hsl(var(--border-strong));
-  border-radius: 10px;
+  background: color-mix(in srgb, var(--chrome) 70%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
 }
 
 /* The box's resize controls. The sides are an invisible 3px grab
@@ -1875,9 +2121,9 @@ header h1 {
 .graph-canvas .react-flow__resize-control.handle {
   width: 8px;
   height: 8px;
-  border: 1px solid hsl(var(--card));
+  border: 1px solid var(--surface);
   border-radius: 2px;
-  background: hsl(var(--primary));
+  background: var(--accent);
   opacity: 0;
   transition: opacity 120ms ease;
 }
@@ -1909,60 +2155,51 @@ header h1 {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11.5px;
-  font-weight: 650;
-  color: hsl(var(--foreground));
+  font-family: var(--mono);
+  font-size: var(--text-s);
+  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .graph-expanded-package-collapse {
   flex: none;
-  padding: 0;
+  padding: 0 4px;
   border: none;
+  border-radius: var(--radius-s);
   background: none;
   font: inherit;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 9.5px;
-  color: hsl(var(--muted-foreground));
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
   cursor: pointer;
 }
 
-.graph-expanded-package-collapse:hover {
-  color: hsl(var(--foreground));
+.graph-expanded-package-collapse::first-letter {
+  text-transform: uppercase;
 }
 
-/* The state types page's buttons, in their outlined dress and a
-   size for the canvas's corner. */
+.graph-expanded-package-collapse:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* The buttons over the graph, side by side at its corner. */
 .graph-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .graph-actions .expand-button {
-  padding: 6px 12px;
-  border-color: hsl(240 5.9% 78%);
-  background: hsl(var(--card));
-  color: hsl(var(--primary));
-  box-shadow: 0 1px 2px hsl(240 10% 40% / 0.1);
-  font-size: 12px;
-}
-
-.graph-actions .expand-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-  transform: none;
+  box-shadow: var(--lift);
 }
 
 /* The legend, folded to its title by its own `<summary>`. */
 .graph-legend {
-  width: 208px;
-  padding: 10px 12px;
-  background: hsl(var(--card));
-  border: 1px solid hsl(var(--border));
+  width: 212px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  box-shadow: 0 1px 3px hsl(240 10% 40% / 0.1);
+  box-shadow: var(--lift);
 }
 
 .graph-legend:not([open]) {
@@ -1976,6 +2213,7 @@ header h1 {
   cursor: pointer;
   list-style: none;
   user-select: none;
+  border-radius: var(--radius-s);
 }
 
 .graph-legend > summary::-webkit-details-marker {
@@ -2001,7 +2239,7 @@ header h1 {
 }
 
 .graph-legend > summary:hover {
-  color: hsl(var(--foreground));
+  color: var(--text);
 }
 
 .graph-legend-rows {
@@ -2009,7 +2247,7 @@ header h1 {
   flex-direction: column;
   gap: 4px;
   padding: 7px 0;
-  border-top: 1px solid hsl(var(--border-soft));
+  border-top: 1px solid var(--border-soft);
 }
 
 .graph-legend-rows:first-of-type {
@@ -2017,20 +2255,23 @@ header h1 {
   padding-top: 0;
 }
 
+.graph-legend-rows:last-child {
+  padding-bottom: 2px;
+}
+
 .graph-legend-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 10.5px;
-  color: hsl(var(--foreground));
+  font-size: var(--text-s);
+  color: var(--text);
 }
 
 .graph-legend-line {
   flex: none;
   width: 30px;
   height: 8px;
-  color: hsl(211 25% 60%);
+  color: var(--neutral);
 }
 
 /* --- Features --- */
@@ -2038,13 +2279,14 @@ header h1 {
 .scenarios {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .scenario {
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: hsl(var(--card));
+  background: var(--surface);
+  box-shadow: var(--lift);
   /* Room around an opened scenario when it is scrolled into view, so
      the reader can see it ends, and does not start, at the pane's
      edge. */
@@ -2057,32 +2299,43 @@ header h1 {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 14px 18px 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
   cursor: pointer;
   user-select: none;
 }
 
+.scenario-head:hover {
+  background: var(--hover);
+}
+
+/* Turned a quarter while the scenario is open, rather than swapped
+   for a second glyph, so the turn can be seen. */
 .scenario-caret {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  color: hsl(240 3.8% 55%);
+  font-size: var(--text-l);
+  transition: transform 160ms ease;
+}
+
+.scenario.is-expanded .scenario-caret {
+  transform: rotate(90deg);
 }
 
 .scenario-name {
-  font-size: 14px;
+  font-size: var(--text-l);
   font-weight: 600;
 }
 
-/* The keyword as an eyebrow, the way a rule's is. */
-.scenario-keyword {
-  display: inline-block;
-}
-
-/* A `<button>` in place of a link. `all: unset` must come before
-   `.scenario-video` and `.step-screenshot`, which style it. */
-.recording-button {
+/* A `<button>` in place of a link. `:where` is required because
+   `.scenario-video` takes the tags' styles from a rule above this
+   one, which the reset would otherwise undo. */
+:where(.recording-button) {
   all: unset;
   cursor: pointer;
+}
+
+.recording-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 /* A click on the backdrop, not on the video, closes it; see
@@ -2095,7 +2348,7 @@ header h1 {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: hsl(var(--background) / 0.92);
+  background: color-mix(in srgb, var(--canvas) 92%, transparent);
   cursor: zoom-out;
 }
 
@@ -2104,9 +2357,10 @@ header h1 {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--background));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  box-shadow: var(--float);
 }
 
 .recording-lightbox video {
@@ -2114,44 +2368,27 @@ header h1 {
 }
 
 /* The video of the scenario's last run, a small button beside its
-   name. */
+   name. A tag in shape, in the page's own face: it is something to
+   press, not a word from the code. */
 .scenario-video {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-family: var(--sans);
+  background: none;
+  border-color: var(--border-strong);
+}
+
+.scenario-video::first-letter {
   text-transform: uppercase;
-  color: hsl(var(--muted-foreground));
-  text-decoration: none;
-  border: 1px solid hsl(var(--border));
-  border-radius: 999px;
-  padding: 1px 8px;
 }
 
 .scenario-video:hover {
-  color: hsl(var(--foreground));
-  border-color: hsl(var(--border-strong));
+  color: var(--text);
+  border-color: var(--text-faint);
 }
 
-/* The pills for the tags the pages mark and filter by: '@wip',
-   green, for what is being worked on, and '@blocked', red, for a
-   scenario describing behavior the application does not have yet.
-   As a toggle, lit while filtering; as a mark on a rule or scenario,
-   never lit. */
-.tag-toggle,
-.tag-pill {
-  font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-
+/* The tags the pages mark and filter by: '@wip', green, for what is
+   being worked on, and '@blocked', red, for a scenario describing
+   behavior the application does not have yet. As a toggle, filled
+   while filtering; as a mark on a rule or scenario, never filled. */
 .tag-toggle {
   cursor: pointer;
 }
@@ -2162,41 +2399,29 @@ header h1 {
 
 .tag-toggle-wip,
 .tag-pill-wip {
-  color: hsl(140 55% 26%);
-  background: hsl(140 55% 45% / 0.16);
-  border-color: hsl(140 50% 40% / 0.5);
-}
-
-.tag-toggle-wip:hover {
-  border-color: hsl(140 50% 32%);
-}
-
-.tag-toggle-wip.is-active {
-  color: hsl(0 0% 100%);
-  background: hsl(140 50% 34%);
-  border-color: hsl(140 50% 34%);
+  --tone: var(--green);
+  --tone-text: var(--green-text);
 }
 
 .tag-toggle-blocked,
 .tag-pill-blocked {
-  color: hsl(4 65% 34%);
-  background: hsl(4 80% 58% / 0.14);
-  border-color: hsl(4 70% 50% / 0.5);
+  --tone: var(--red);
+  --tone-text: var(--red-text);
 }
 
-.tag-toggle-blocked:hover {
-  border-color: hsl(4 70% 40%);
+.tag-toggle:hover {
+  border-color: var(--tone);
 }
 
-.tag-toggle-blocked.is-active {
-  color: hsl(0 0% 100%);
-  background: hsl(4 65% 45%);
-  border-color: hsl(4 65% 45%);
+.tag-toggle.is-active {
+  color: var(--on-hue);
+  background: var(--tone);
+  border-color: var(--tone);
 }
 
 /* A blocked scenario is set back, since it does not run. */
 .scenario.is-blocked > .scenario-head .scenario-name {
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 /* Recordings that show an earlier version of the scenario: named,
@@ -2218,23 +2443,20 @@ header h1 {
   display: inline-flex;
   align-items: center;
   font: inherit;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
+  font-weight: 500;
   line-height: 1;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-faint);
   background: none;
   border: 0;
-  padding: 2px;
-  opacity: 0.55;
+  border-radius: var(--radius-s);
+  padding: 3px;
   cursor: pointer;
 }
 
 .copy-scenario-name:hover,
 .copy-scenario-name.is-copied {
-  color: hsl(var(--foreground));
-  opacity: 1;
+  color: var(--text);
 }
 
 /* Open and close as a height animation: a grid row interpolates
@@ -2265,19 +2487,12 @@ header h1 {
     opacity 180ms ease-in 60ms;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .scenario-detail,
-  .scenario.is-expanded .scenario-detail {
-    transition-duration: 1ms;
-  }
-}
-
 .scenario-detail-inner > :first-child {
-  margin-top: 0;
+  margin-top: 2px;
 }
 
 .scenario-detail-inner > * {
-  margin: 0 18px;
+  margin: 0 14px;
 }
 
 .scenario-detail-inner > :last-child {
@@ -2287,7 +2502,7 @@ header h1 {
 .steps {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 /* The keyword in a gutter of its own, right-aligned, so every step's
@@ -2297,20 +2512,20 @@ header h1 {
   display: grid;
   grid-template-columns: 4.5em minmax(0, 1fr);
   column-gap: 10px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: hsl(var(--prose));
+  font-size: var(--text-m);
+  line-height: 1.6;
+  color: var(--text-prose);
 }
 
 .step-keyword {
   text-align: right;
   font-weight: 600;
-  color: hsl(211 72% 32%);
+  color: var(--blue-text);
 }
 
 .step-continuation {
   font-weight: 500;
-  color: hsl(211 30% 60%);
+  color: var(--text-muted);
 }
 
 .step-text {
@@ -2327,19 +2542,19 @@ header h1 {
 
 .step-screenshot img {
   height: 44px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 4px;
-  background: hsl(var(--background));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--canvas);
 }
 
 .step-screenshot:hover img {
-  border-color: hsl(var(--border-strong));
+  border-color: var(--text-faint);
 }
 
 /* A background's steps, shown as part of the scenario they run
    before: present, but not what the scenario is about. */
 .step-background {
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
 /* Each clause of a long clause list on a line of its own, indented
@@ -2352,28 +2567,27 @@ header h1 {
    header cells, which are variables too. A span is set as code
    whatever its role; the role picks its colour. */
 .scenario-detail code.span {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.9em;
+  font-size: 0.92em;
   padding: 0 4px;
-  border-radius: 4px;
-  background: hsl(var(--surface-sunken));
-  border: 1px solid hsl(var(--border-soft));
+  border-radius: var(--radius-s);
+  background: var(--sunken);
+  border: 1px solid var(--border-soft);
 }
 
 /* Blue: what the step names in the API, which links there. */
 .scenario-detail code.span-state-type,
 .scenario-detail code.span-method {
-  color: hsl(211 72% 32%);
+  color: var(--blue-text);
 }
 
 /* Violet: a property being set, read, or saved. */
 .scenario-detail code.span-property-path {
-  color: hsl(275 50% 40%);
+  color: var(--violet-text);
 }
 
 /* Teal: a literal value. */
 .scenario-detail code.span-value {
-  color: hsl(166 55% 27%);
+  color: var(--teal-text);
 }
 
 /* A saved value, where it is saved and where it is recalled, a
@@ -2381,25 +2595,28 @@ header h1 {
    named, each in a hue of its own (`--hue`, set per name by the
    page), so the same one reads as one thing across a scenario and
    the next reads as another; hovering any lights up every span about
-   the same one. The fallback hue is for a span the page gave none. */
+   the same one. The fallback hue is for a span the page gave none.
+   The page gives a hue and nothing else, so the lightness that makes
+   it text on either scheme is chosen here. */
 .scenario-detail code.span-saved-name,
 .scenario-detail code.span-variable,
 .scenario-detail code.span-state-id,
 .scenario-detail code.span-user {
-  color: hsl(var(--hue, 28) 70% 32%);
-  background: hsl(var(--hue, 28) 85% 55% / 0.14);
-  border-color: hsl(var(--hue, 28) 70% 50% / 0.4);
+  --named: hsl(var(--hue, 28) 80% 52%);
+  color: light-dark(hsl(var(--hue, 28) 70% 30%), hsl(var(--hue, 28) 80% 76%));
+  background: color-mix(in srgb, var(--named) 14%, transparent);
+  border-color: color-mix(in srgb, var(--named) 40%, transparent);
   cursor: default;
 }
 
 .scenario-detail code.is-related {
-  background: hsl(var(--hue, 28) 85% 55% / 0.45);
-  border-color: hsl(var(--hue, 28) 70% 40%);
+  background: color-mix(in srgb, var(--named) 40%, transparent);
+  border-color: var(--named);
 }
 
 /* Magenta: an error type. */
 .scenario-detail code.span-error-type {
-  color: hsl(318 55% 38%);
+  color: var(--magenta-text);
 }
 
 /* What the web app shows or is told: an element's name, a label, text
@@ -2409,16 +2626,16 @@ header h1 {
 .scenario-detail code.span-page-text,
 .scenario-detail code.span-key,
 .scenario-detail code.span-path {
-  color: hsl(var(--foreground));
-  background: hsl(var(--muted));
+  color: var(--text);
 }
 
 /* Muted and plain: what an element is, and which color scheme the
    app is opened in. */
 .scenario-detail code.span-element-role,
 .scenario-detail code.span-color-scheme {
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
   background: none;
+  border-color: transparent;
   padding: 0;
   font-style: italic;
 }
@@ -2426,69 +2643,67 @@ header h1 {
 /* Muted: which application, and how long to wait. */
 .scenario-detail code.span-application,
 .scenario-detail code.span-duration {
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 .gherkin-table {
   margin-top: 6px;
   border-collapse: collapse;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: var(--text-s);
 }
 
 .gherkin-table td {
-  border: 1px solid hsl(var(--border-soft));
+  border: 1px solid var(--border);
   padding: 3px 10px;
 }
 
 /* The first row of an examples table is its header. */
 .examples .gherkin-table tr:first-child td {
   font-weight: 600;
-  background: hsl(var(--surface-sunken));
+  background: var(--sunken);
 }
 
 /* The cells under a column whose variable is hovered. */
 .gherkin-table td.is-related {
-  background: hsl(var(--hue, 28) 85% 55% / 0.25);
+  background: color-mix(in srgb, hsl(var(--hue, 28) 80% 52%) 24%, transparent);
 }
 
-/* A rule is a block with a rail down its left: its heading, its
-   description, and its scenarios all sit inside it, so where one
-   rule ends and the next begins is plain. */
+/* A rule is a block set in from the page under its own heading: its
+   description and its scenarios all sit inside it, so where one rule
+   ends and the next begins is plain. The line down its left is the
+   guide an editor draws beside an indented block: one hairline, in
+   the border's colour, saying only how far the block runs. */
 .rule {
-  margin-top: 26px;
-  padding-left: 18px;
-  border-left: 3px solid hsl(var(--border-strong));
+  margin-top: 28px;
+  padding-left: 16px;
+  border-left: 1px solid var(--border-strong);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .rule-heading {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .rule-heading h3 {
   margin: 0;
-  font-size: 17px;
+  font-size: var(--text-xl);
+  font-weight: 600;
 }
 
 /* The rule's description as its subtitle: close under the heading,
    smaller and muted, so it reads as being about the rule. */
 .rule-description {
-  margin: -8px 0 0;
-  max-width: 62ch;
-  font-size: 12.5px;
+  margin: -4px 0 2px;
+  max-width: 68ch;
+  font-size: var(--text-m);
   line-height: 1.55;
-  color: hsl(var(--muted-foreground));
-}
-
-.rule-description code {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.92em;
+  color: var(--text-muted);
 }
 
 /* --- The features page --- */
@@ -2499,29 +2714,33 @@ header .feature-file-line {
   display: flex;
   align-items: baseline;
   gap: 12px;
-  margin-top: 10px;
+  margin-top: 6px;
 }
 
 header .state-type-description {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 /* Names linking to their pages under a heading. */
 .link-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .link-list a {
   color: inherit;
-  text-decoration: none;
   font-weight: 600;
 }
 
 .link-list a:hover {
-  color: hsl(var(--primary));
-  text-decoration: underline;
+  color: var(--accent);
+}
+
+/* A chip in such a list is a name from the code, in a chip's own
+   weight. */
+.link-list a.method-chip {
+  font-weight: 400;
 }
 
 /* The search over the features, above them. */
@@ -2530,42 +2749,60 @@ header .state-type-description {
   flex-direction: column;
   gap: 10px;
   max-width: var(--page-column);
-  margin: 0 auto 28px;
+  margin: 0 0 20px;
   padding: 0 var(--pane-gutter);
+}
+
+/* A field: a well set into the page, with the border an editor's
+   input has, which takes the focus colour while it is typed in. */
+.features-search-input,
+.type-picker {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
 }
 
 .features-search-input {
   font: inherit;
-  font-size: 14px;
-  padding: 8px 12px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
+  font-size: var(--text-m);
+  padding: 6px 10px;
 }
 
-.features-search-input:focus {
+.features-search-input::placeholder,
+.type-picker-input::placeholder {
+  color: var(--text-faint);
+}
+
+/* The border is the focus ring: an outline around a field as wide
+   as the page is a second box. */
+.features-search-input:focus-visible,
+.type-picker:focus-within {
   outline: none;
-  border-color: hsl(var(--border-strong));
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
 }
 
-/* What the index may be filtered by, as chips, set in from the edge
-   the way the search box's text is. */
+/* What the index may be filtered by, in a row under the search. */
 .features-search-types {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding-left: 12px;
 }
 
-.features-search-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+.features-search-label,
+.feature-methods-label {
+  display: inline-block;
+  font-size: var(--text-s);
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.features-search-label::first-letter,
+.feature-methods-label::first-letter {
   text-transform: uppercase;
-  color: hsl(var(--muted-foreground));
-  margin-right: 4px;
 }
 
 /* The box the state types to filter by are chosen in: the chosen
@@ -2576,28 +2813,22 @@ header .state-type-description {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  min-width: 200px;
-  padding: 3px 6px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--background));
+  min-width: 220px;
+  padding: 2px 6px;
   cursor: text;
-}
-
-.type-picker.is-open {
-  border-color: hsl(var(--border-strong));
 }
 
 .type-picker-input {
   flex: 1;
   min-width: 24px;
   font: inherit;
-  font-size: 12px;
-  padding: 1px 2px;
+  font-size: var(--text-s);
+  line-height: 20px;
+  padding: 0 2px;
   border: none;
   outline: none;
   background: none;
-  color: hsl(var(--foreground));
+  color: var(--text);
 }
 
 /* The state types not yet chosen, listed under the box while the
@@ -2613,83 +2844,102 @@ header .state-type-description {
   margin: 0;
   padding: 4px;
   list-style: none;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--background));
-  box-shadow: 0 6px 20px hsl(0 0% 0% / 0.08);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--float);
 }
 
 .type-picker-item {
   padding: 3px 4px;
-  border-radius: 4px;
+  border-radius: var(--radius-s);
   cursor: pointer;
 }
 
 .type-picker-item:hover {
-  background: hsl(var(--muted));
+  background: var(--hover);
 }
 
 .type-picker-none {
   padding: 4px 6px;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  font-size: var(--text-s);
+  color: var(--text-muted);
 }
 
-/* A state type that filters the index: a chip, lit while filtering. */
+/* A name from the code set as a chip: a state type that filters the
+   index, or a method a feature uses. Neutral, so that a card of them
+   is a list of names and the only colour on it is what means
+   something. */
+.state-type-chip,
+.method-chip {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--border);
+  background: var(--sunken);
+  color: var(--text);
+}
+
+a.method-chip:hover {
+  border-color: var(--text-faint);
+  text-decoration: none;
+}
+
 .state-type-chip {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 4px;
-  border: 1px solid hsl(var(--border));
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
   cursor: pointer;
 }
 
 .state-type-chip:hover {
-  border-color: hsl(var(--border-strong));
+  border-color: var(--text-faint);
 }
 
-.state-type-chip.is-active {
-  background: hsl(var(--primary));
-  border-color: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
+/* Filled while it is filtering, and a method of a state type the
+   index is filtered by is filled the same way. */
+.state-type-chip.is-active,
+.method-chip.is-lit {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: var(--on-accent);
 }
 
 /* A feature card's first line: its name and what stands beside it. */
 .feature-row-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* That a feature drives the web app in a browser: the globe, which
-   filters the index to such features when clicked, and is lit while
-   that filter is on. */
+   filters the index to such features when clicked, and is filled
+   while that filter is on. */
 .web-app-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-l);
   line-height: 1;
-  padding: 3px 6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   background: none;
+  color: var(--text-muted);
   cursor: pointer;
-  filter: grayscale(1);
-  opacity: 0.7;
 }
 
 .web-app-toggle:hover {
-  border-color: hsl(var(--border));
-  opacity: 1;
+  color: var(--text);
+  background: var(--hover);
 }
 
 .web-app-toggle.is-active {
-  filter: none;
-  opacity: 1;
-  border-color: hsl(var(--primary));
-  background: hsl(var(--primary) / 0.1);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--selected);
 }
 
 /* When the feature changed, how many scenarios it has, and the
@@ -2698,9 +2948,9 @@ header .state-type-description {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  gap: 8px;
+  font-size: var(--text-s);
+  color: var(--text-muted);
 }
 
 /* Text for assistive technology alone. */
@@ -2721,11 +2971,10 @@ header .state-type-description {
   /* The aside is a list of short method names, so it is given a
      share that stops: at a wide column a second proportional track
      would hand it hundreds of pixels it has nothing to put in. */
-  grid-template-columns: minmax(0, 1fr) clamp(220px, 22%, 320px);
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr) clamp(200px, 20%, 300px);
+  gap: 28px;
   max-width: var(--page-column);
-  margin: 0 auto;
-  padding: 0 var(--pane-gutter);
+  padding: 0 var(--pane-gutter) 32px;
 }
 
 /* The cards flow down one column and on into the next, as many
@@ -2735,40 +2984,47 @@ header .state-type-description {
    trails a different amount of empty space. Flowed, each card is
    its own height and the space between any two is the same. */
 .feature-summaries {
-  columns: 420px;
-  column-gap: 18px;
+  columns: 400px;
+  column-gap: 14px;
 }
 
-/* One feature as a card, whole: never split across a column break. */
+/* How many of the features the filter leaves, over the cards. */
+.feature-summaries > .eyebrow {
+  margin-bottom: 10px;
+}
+
+/* One feature as a card, whole: never split across a column break.
+   Lifted off the page, the way every card on the dashboard is, so a
+   wall of them reads as separate things. */
 .feature-summary {
   display: flex;
   flex-direction: column;
   gap: 8px;
   break-inside: avoid;
-  margin-bottom: 18px;
-  padding: 16px 18px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 10px;
-  background: hsl(var(--sidebar));
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
 .feature-summary-name {
-  font-size: 16px;
-  font-weight: 700;
-  color: inherit;
-  text-decoration: none;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
 }
 
 .feature-summary-name:hover {
-  color: hsl(var(--primary));
-  text-decoration: underline;
+  color: var(--accent);
 }
 
 .feature-summary-description {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-m);
   line-height: 1.5;
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 /* The rules, the invariants the feature obeys, each linking to its
@@ -2776,19 +3032,21 @@ header .state-type-description {
 .feature-summary-rules {
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: var(--text-m);
   line-height: 1.6;
 }
 
+.feature-summary-rules li::marker {
+  color: var(--text-faint);
+}
+
 .feature-summary-rules a {
-  color: inherit;
-  text-decoration: none;
-  font-weight: 600;
+  color: var(--text);
+  font-weight: 500;
 }
 
 .feature-summary-rules a:hover {
-  color: hsl(var(--primary));
-  text-decoration: underline;
+  color: var(--accent);
 }
 
 /* The methods a feature exercises and reaches, as chips. */
@@ -2796,7 +3054,7 @@ header .state-type-description {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 /* One method per line. */
@@ -2805,32 +3063,8 @@ header .state-type-description {
   align-items: flex-start;
 }
 
-.feature-methods-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: hsl(var(--muted-foreground));
-  margin-right: 2px;
-}
-
-.method-chip {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  padding: 1px 7px;
-  border-radius: 4px;
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
-}
-
-/* A method of a state type the index is filtered by. */
-.method-chip.is-lit {
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-}
-
 .features-overview .feature-row-meta a {
-  font-size: 12px;
+  font-size: var(--text-s);
   font-weight: 500;
 }
 
@@ -2848,7 +3082,7 @@ header .state-type-description {
   flex-wrap: wrap;
   gap: 14px;
   max-width: var(--page-column);
-  margin: 0 auto 24px;
+  margin: 0 0 20px;
   padding: 0 var(--pane-gutter);
 }
 
@@ -2857,20 +3091,25 @@ header .state-type-description {
   flex-direction: column;
   gap: 6px;
   width: 220px;
-  font-size: 12px;
-  color: inherit;
-  text-decoration: none;
+  font-size: var(--text-s);
+  color: var(--text-muted);
 }
 
 .feature-gallery-item img {
   width: 220px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  background: hsl(var(--background));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  box-shadow: var(--lift);
+}
+
+.feature-gallery-item:hover {
+  color: var(--text);
+  text-decoration: none;
 }
 
 .feature-gallery-item:hover img {
-  border-color: hsl(var(--border-strong));
+  border-color: var(--text-faint);
 }
 
 .feature-implements {
@@ -2878,7 +3117,7 @@ header .state-type-description {
   flex-direction: column;
   gap: 8px;
   max-width: var(--page-column);
-  margin: 0 auto 24px;
+  margin: 0 0 20px;
   padding: 0 var(--pane-gutter);
 }
 
@@ -2893,8 +3132,8 @@ header .state-type-description {
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: hsl(var(--sidebar));
-  border-left: 1px solid hsl(var(--border));
+  background: var(--chrome);
+  border-left: 1px solid var(--border);
   animation: types-pane-in 200ms ease-out;
 }
 
@@ -2926,56 +3165,49 @@ header .state-type-description {
   min-width: 0;
 }
 
-/* What remains when the drawer is dragged shut: a handle that
-   brings it back. Open, the same handle stands at the pane's edge
-   and shuts it. */
-.types-handle {
-  width: 100%;
-  height: 100%;
-  border: none;
-  border-left: 1px solid hsl(var(--border));
-  background: hsl(var(--sidebar));
-  cursor: pointer;
-  padding: 0;
-  font-size: 12px;
-  color: hsl(var(--muted-foreground));
-}
-
-.types-handle:hover {
-  color: hsl(var(--foreground));
-  background: hsl(var(--card) / 0.6);
-}
-
-/* The header names the state type shown and closes the pane. */
+/* The header names what the pane shows and closes it: a bar like
+   the title of an editor's tab, with the name in the mono face
+   because it is the qualified name from the code. */
 .types-pane-header {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 10px 12px;
-  border-bottom: 1px solid hsl(var(--border));
-  background: hsl(var(--sidebar));
+  height: var(--bar);
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--border);
 }
 
 .types-pane-title {
-  font-size: 13px;
-  font-weight: 650;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: var(--text-s);
+  font-weight: 600;
 }
 
 .types-hide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
   margin-left: auto;
+  padding: 0;
   border: none;
+  border-radius: var(--radius-s);
   background: none;
+  color: var(--text-muted);
+  font-size: var(--text-l);
   cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
-  color: hsl(var(--muted-foreground));
-  padding: 4px 8px;
-  border-radius: 5px;
 }
 
 .types-hide:hover {
-  background: hsl(var(--card) / 0.6);
-  color: hsl(var(--foreground));
+  background: var(--hover);
+  color: var(--text);
 }
 
 /* Scrolls up and down only: a closed definition, hidden but laid
@@ -2993,50 +3225,49 @@ header .state-type-description {
    state type draws above itself on a page would be a second line. */
 .types-pane-body .state-type {
   max-width: none;
-  padding: 14px 20px 32px;
+  padding: 14px 16px 32px;
   border-top: none;
 }
 
 .types-pane-body .state-type h2 {
-  font-size: 22px;
+  font-size: 18px;
 }
 
 /* The method the pane is on, outlined for as long as it shows. An
    outline, so nothing shifts around it. */
 .method.is-chosen {
-  border-radius: 6px;
-  outline: 2px solid var(--flash, hsl(142 60% 40%));
-  outline-offset: 3px;
+  outline: 2px solid var(--flash, var(--green));
+  outline-offset: 2px;
 }
 
-/* The outline is in the color of the method's kind, the one its pill
-   wears, so it says what the pill says; a flashed property borrows
+/* The outline is in the color of the method's kind, the one its tag
+   wears, so it says what the tag says; a flashed property borrows
    the same colours. */
 .method-reader {
-  --flash: hsl(166 55% 38%);
+  --flash: var(--teal);
 }
 
 .method-writer {
-  --flash: hsl(211 72% 45%);
+  --flash: var(--blue);
 }
 
 .method-transaction {
-  --flash: hsl(275 50% 50%);
+  --flash: var(--violet);
 }
 
 .method-workflow {
-  --flash: hsl(32 85% 48%);
+  --flash: var(--amber);
 }
 
 @keyframes method-flash {
   0%,
   35% {
-    outline: 2px solid var(--flash, hsl(142 60% 40%));
-    outline-offset: 3px;
+    outline: 2px solid var(--flash, var(--green));
+    outline-offset: 2px;
   }
   100% {
     outline: 2px solid transparent;
-    outline-offset: 3px;
+    outline-offset: 2px;
   }
 }
 
@@ -3049,27 +3280,28 @@ header .state-type-description {
 }
 
 .property {
-  padding: 10px 14px;
-  border: 1px solid hsl(var(--border-soft));
+  padding: 9px 12px;
+  border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: hsl(var(--surface-sunken));
+  background: var(--surface);
+  box-shadow: var(--lift);
 }
 
 .property-head {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: var(--text-s);
 }
 
 .property-name {
-  color: hsl(var(--foreground));
+  color: var(--text);
   font-weight: 600;
 }
 
 .property-type {
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
 }
 
 .property-head .anchor {
@@ -3081,11 +3313,11 @@ header .state-type-description {
 }
 
 .property-description {
-  max-width: 62ch;
-  margin: 6px 0 0;
-  font-size: 12px;
+  max-width: 68ch;
+  margin: 5px 0 0;
+  font-size: var(--text-s);
   line-height: 1.5;
-  color: hsl(var(--prose));
+  color: var(--text-prose);
   text-wrap: pretty;
 }
 
@@ -3093,18 +3325,18 @@ header .state-type-description {
    it reads as the page asking rather than the developer writing. */
 .property-description.is-missing,
 .method-description.is-missing {
-  color: hsl(var(--muted-foreground));
+  color: var(--text-muted);
   font-style: italic;
-  opacity: 0.85;
 }
 
 /* The signature in a method pane's head, under the description
-   rather than at the foot of a card: no hairline and no card
-   padding, so it lines up with the prose above it. */
+   rather than at the foot of a card: no hairline, no well and no
+   card padding, so it lines up with the prose above it. */
 .method-pane-signature {
   margin-top: 12px;
   padding: 0;
   border-top: none;
+  background: none;
 }
 
 /* The pane on a method lists the methods that call it, then what it
@@ -3125,52 +3357,25 @@ header .state-type-description {
    the type. */
 .method-state-type {
   font-weight: 500;
-  color: hsl(var(--muted-foreground));
-  text-decoration: none;
-}
-
-.method-state-type:hover {
-  text-decoration: underline;
+  color: var(--text-muted);
 }
 
 /* The name after it, a link that chooses the method: in the name's
    own weight and colour, underlined on hover to say it opens. */
 .method-link {
   color: inherit;
-  text-decoration: none;
-}
-
-.method-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.property-description code {
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 0.9em;
-  background: hsl(var(--card));
-  border: 1px solid hsl(var(--border-soft));
-  border-radius: 4px;
-  padding: 0 4px;
 }
 
 .property-constraints {
   margin-top: 5px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 11px;
-  color: hsl(var(--muted-foreground));
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 
 .property-deprecated {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: hsl(4 65% 34%);
-  background: hsl(4 80% 58% / 0.14);
-  border: 1px solid hsl(4 70% 50% / 0.5);
-  border-radius: 999px;
-  padding: 0 7px;
+  --tone: var(--red);
+  --tone-text: var(--red-text);
 }
 
 /* The property a followed link named flashes the way a method does. */
@@ -3178,7 +3383,6 @@ header .state-type-description {
   animation: method-flash 1.5s ease-out;
 }
 
-/* A data type's name is a button, styled as the link it replaces. */
 /* A data type's name in a signature or a row: a link in the line's
    own type, underlined on hover the way every type link is. */
 .type-name {
@@ -3190,13 +3394,15 @@ header .state-type-description {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
-  font-family: ui-monospace, Menlo, monospace;
-  font-size: 12px;
+  font-family: var(--mono);
+  font-size: var(--text-s);
 }
 
-/* A card, one feature or one state type in an MCP host's inline
-   frame (`MCP_CARD`): the host sizes the frame by the content, nothing
-   in it is clickable, and no recording is shown. */
+/* --- A card in an MCP host --- */
+
+/* One feature or one state type in an MCP host's inline frame
+   (`MCP_CARD`): the host sizes the frame by the content, nothing in
+   it is clickable, and no recording is shown. */
 html.mcp-card,
 html.mcp-card body,
 html.mcp-card #root {
@@ -3209,6 +3415,13 @@ html.mcp-host.mcp-card body {
 
 html.mcp-card .card {
   padding: 16px;
+}
+
+/* The card is the whole frame, so the type in it starts at the
+   frame's own padding and draws no line over itself. */
+html.mcp-card .card > .state-type {
+  padding: 0;
+  border-top: none;
 }
 
 html.mcp-card a,
@@ -3228,4 +3441,89 @@ html.mcp-card .scenario-caret,
 html.mcp-card .scenario-video,
 html.mcp-card .step-screenshot {
   display: none;
+}
+
+/* --- In a development environment --- */
+
+/* What the `ide` class changes beyond the tokens at the top of this
+   file. Little: the layout is the same one, and most of what makes
+   it read as a panel of an editor is the tokens. */
+
+/* A page's title is a path at the head of the pane, the way an
+   editor names the file above its text: the kind of thing, a
+   stroke, and its name, on one line in the text's own size, with
+   whatever else the header carries on the lines below it. */
+:root.ide .pane > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  padding: 9px var(--pane-gutter) 14px;
+}
+
+:root.ide .pane > header .eyebrow {
+  font-size: var(--page-title);
+  font-weight: 400;
+}
+
+:root.ide .pane > header .eyebrow::after {
+  content: "/";
+  margin-left: 6px;
+  color: var(--text-faint);
+}
+
+:root.ide .pane > header h1 {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+:root.ide .pane > header > :not(.eyebrow, h1) {
+  flex-basis: 100%;
+}
+
+/* The status bar is the editor's: the one band of the accent in the
+   window, which is what says at a glance that the page is live. Red
+   while it is not, so that the band going red is the notice. */
+:root.ide .status-bar {
+  border-top: none;
+  background: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+:root.ide .status-bar:has(.offline) {
+  background: var(--red);
+  color: var(--on-hue);
+}
+
+:root.ide .status-bar .connection-dot {
+  background: currentColor;
+}
+
+:root.ide .status-bar .offline,
+:root.ide .status-bar .check.is-slow,
+:root.ide .status-bar .check.is-failing {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-style: wavy;
+  text-underline-offset: 3px;
+}
+
+/* --- Motion --- */
+
+/* Nothing on the page has to move to be understood, so a reader who
+   asked for less motion gets none: what would have slid or faded is
+   simply there. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+
+  .watching-dots {
+    animation: none !important;
+    width: 3ch;
+  }
 }

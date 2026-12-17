@@ -58,36 +58,42 @@ import {
   rowGraphOf,
   toolId,
 } from "./callgraph";
+import { AgentIcon } from "./icons";
 import type { Kind } from "./link_properties_to_data_types";
 import {
   labelOfKind,
   packageOfStateTypeName,
 } from "./link_properties_to_data_types";
 
+// The graph's colours are tokens of `dashboard.css`, named here
+// rather than written out, so an edge is the right cut of its hue in
+// the light scheme and in the dark one without the graph knowing
+// which it is in.
+
 // A method the API does not declare has no kind, so its edges and
 // its dot are no kind's colour. A folded edge carries every kind at
 // once, so it is no kind's colour either.
-const NEUTRAL_COLOR = "hsl(211 25% 60%)";
-const NEUTRAL_TEXT = "hsl(211 25% 40%)";
+const NEUTRAL_COLOR = "var(--neutral)";
+const NEUTRAL_TEXT = "var(--neutral-text)";
 
-// One colour per kind of method, the hues the kind pills wear on the
-// state types page, so a purple edge here and a purple pill there say
-// the same thing. Keyed by every `Kind`, so a kind added to
-// the proto does not compile until it is coloured here.
+// One colour per kind of method, the hues the kind tags wear in the
+// types pane, so a purple edge here and a purple tag there say the
+// same thing. Keyed by every `Kind`, so a kind added to the proto
+// does not compile until it is coloured here.
 const KIND_COLOR: Record<Kind, string> = {
-  reader: "hsl(166 55% 35%)",
-  writer: "hsl(211 72% 45%)",
-  transaction: "hsl(275 50% 50%)",
-  workflow: "hsl(36 85% 42%)",
+  reader: "var(--teal)",
+  writer: "var(--blue)",
+  transaction: "var(--violet)",
+  workflow: "var(--amber)",
 };
 
-// What a label is written in: the same hues, but dark enough to read
-// at a label's size. These are the text colours of the kind pills.
+// What a label is written in: the same hues, in the cut that reads at
+// a label's size. These are the text colours of the kind tags.
 const KIND_TEXT: Record<Kind, string> = {
-  reader: "hsl(166 55% 27%)",
-  writer: "hsl(211 72% 32%)",
-  transaction: "hsl(275 50% 38%)",
-  workflow: "hsl(28 80% 33%)",
+  reader: "var(--teal-text)",
+  writer: "var(--blue-text)",
+  transaction: "var(--violet-text)",
+  workflow: "var(--amber-text)",
 };
 
 const colorOfKind = (kind: Kind | undefined): string =>
@@ -120,6 +126,13 @@ const HOW_DASH: Partial<Record<Servicer_Method_Call_How, string>> = {
 // A workflow's calls are dashed too: it runs past the call that
 // started it.
 const WORKFLOW_DASH = "4 4";
+
+// How long the view takes to move to a new framing, in milliseconds.
+// React Flow moves the view in script, which the stylesheet's
+// `prefers-reduced-motion` rule does not reach, so a reader who
+// asked for less motion gets the new framing at once.
+const framingDuration = (): number =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400;
 
 // The measurements layout works from: a card's height is arithmetic
 // on its method count, so ELK can place the cards before they are
@@ -1229,9 +1242,7 @@ const AgentNode: FC<NodeProps<Node<AgentData, "agent">>> = ({ data }) => {
             className="graph-port"
           />
           <div className="graph-agent-title">
-            <span className="graph-agent-emoji" aria-hidden="true">
-              🤖
-            </span>
+            <AgentIcon className="graph-agent-icon" />
             <span className="graph-agent-name">{agent.name}</span>
           </div>
           {agent.model !== undefined && (
@@ -1389,7 +1400,7 @@ const LegendLine: FC<{ dashPattern?: string }> = ({ dashPattern }) => (
 const Legend: FC = () => (
   <Panel position="top-right">
     <details className="graph-legend" open>
-      <summary className="eyebrow">legend</summary>
+      <summary className="eyebrow">Legend</summary>
       <div className="graph-legend-rows">
         {(["reader", "writer", "transaction", "workflow"] as Kind[]).map(
           (kind) => (
@@ -1435,7 +1446,7 @@ const Legend: FC = () => (
       </div>
       <div className="graph-legend-rows">
         <div className="graph-legend-row">
-          <span aria-hidden="true">🤖</span>
+          <AgentIcon className="graph-agent-icon" />
           <span>an agent, which runs land on</span>
         </div>
       </div>
@@ -1652,7 +1663,7 @@ const GraphCanvas: FC<{
         fitViewAfterLayout.current = false;
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
-            fitView({ padding: 0.15, duration: 400 });
+            fitView({ padding: 0.15, duration: framingDuration() });
           });
         });
       }
@@ -2023,14 +2034,14 @@ const GraphCanvas: FC<{
           onClick={() => setAllCollapsed(false)}
           disabled={collapsed.size === 0}
         >
-          expand all
+          Expand all
         </button>
         <button
           className="expand-button"
           onClick={() => setAllCollapsed(true)}
           disabled={collapsed.size === packages.length}
         >
-          collapse all
+          Collapse all
         </button>
         <button
           className="expand-button"
@@ -2038,7 +2049,7 @@ const GraphCanvas: FC<{
           disabled={adjustedCount === 0}
           title="Put every dragged or resized box and card back as the default layout has it"
         >
-          reset layout
+          Reset layout
         </button>
       </Panel>
       <Legend />

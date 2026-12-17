@@ -1,7 +1,6 @@
 // React Flow's stylesheet first; `dashboard.css` overrides it.
 import "@xyflow/react/dist/style.css";
 import "../dashboard.css";
-import logo from "./reboot-logo.svg";
 import {
   useDashboard,
   usePreferences,
@@ -56,6 +55,15 @@ import {
   PREFERENCES_ID,
   PRESENCE_ID,
 } from "./constants";
+import { useAppearance } from "./appearance";
+import {
+  AgentIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  GlobeIcon,
+  Logo,
+} from "./icons";
 import { Recording, RecordingButton } from "./recordings";
 import type * as api_pb from "../../../../rbt/v1alpha1/api/api_pb";
 import type * as dashboard_pb from "../../../../rbt/dashboard/v1/dashboard_pb";
@@ -617,8 +625,8 @@ const PANE_WIDTH = { default: 380, min: 260, max: 720, handle: 14 };
 // drags, keeps within bounds, moves by keyboard and describes to
 // assistive technology.
 
-// A check that took longer than this reads in red at the foot of the
-// sidebar: the watcher is keeping the page waiting.
+// A check that took longer than this reads in red in the status bar:
+// the watcher is keeping the page waiting.
 const SLOW_CHECK_SECONDS = 10;
 
 // How long a check took, in seconds.
@@ -627,9 +635,9 @@ const secondsOfCheck = (check: dashboard_pb.Check): number =>
     ? 0
     : Number(check.took.seconds) + check.took.nanos / 1_000_000_000;
 
-// One line at the foot of the sidebar: when a watcher last checked
-// the developer's files, in red when the check took too long, or that
-// its last check failed, in red, with why.
+// One entry of the status bar: when a watcher last checked the
+// developer's files, in red when the check took too long, or that its
+// last check failed, in red, with why.
 const CheckLine: FC<{
   what: string;
   check: dashboard_pb.Check | undefined;
@@ -668,16 +676,21 @@ const CheckLine: FC<{
   );
 };
 
-// When each watcher last checked the developer's files, at the foot
-// of the sidebar.
-const Checks: FC<{
+// The bar along the foot of the window: whether the page is still
+// hearing from the application, then when each watcher last checked
+// the developer's files. Under both sidebars and the page between
+// them, since what it says is about the dashboard as a whole and not
+// about any one of them.
+const StatusBar: FC<{
+  live: boolean;
   response: dashboard_pb.DashboardGetResponse | undefined;
-}> = ({ response }) => (
-  <div className="checks">
+}> = ({ live, response }) => (
+  <footer className="status-bar">
+    <Connection live={live} />
     <CheckLine what="features" check={response?.featuresCheck} />
-    <CheckLine what="api" check={response?.apiCheck} />
+    <CheckLine what="API" check={response?.apiCheck} />
     <CheckLine what="code" check={response?.codeCheck} />
-  </div>
+  </footer>
 );
 
 // Session storage: the page has sent this tab to sign in once.
@@ -815,11 +828,10 @@ const useFullscreenInHost = (): (() => void) | undefined => {
 };
 
 const RebootBrand: FC<{
-  live: boolean;
   onFullscreen: (() => void) | undefined;
-}> = ({ live, onFullscreen }) => (
+}> = ({ onFullscreen }) => (
   <div className="brand">
-    <img className="brand-logo" src={logo} alt="Reboot logo" />
+    <Logo className="brand-logo" />
     {onFullscreen !== undefined && (
       <button
         type="button"
@@ -829,14 +841,15 @@ const RebootBrand: FC<{
         Fullscreen
       </button>
     )}
-    <Connection live={live} />
   </div>
 );
 
+// Whether the page is still hearing from the application: the first
+// thing in the status bar.
 const Connection: FC<{ live: boolean }> = ({ live }) => (
   <div className={live ? "connection live" : "connection offline"}>
-    {live ? "live" : "offline"}
     <span className="connection-dot" aria-hidden="true" />
+    {live ? "Live" : "Offline"}
   </div>
 );
 
@@ -1241,7 +1254,8 @@ const ToolCard: FC<ToolInGraph> = ({ agent, tool }) => (
     <div className="method-head">
       <span className="method-name">
         <TypeLink className="method-state-type" id={agent.id}>
-          🤖 {agent.name}
+          <AgentIcon className="icon-inline" />
+          {agent.name}
         </TypeLink>
         .
         <MethodLink className="method-link" id={toolId(agent.id, tool.name)}>
@@ -1289,7 +1303,8 @@ const AgentCard: FC<{ name: string }> = ({ name }) => (
     <div className="method-head">
       <span className="method-name">
         <TypeLink className="method-link" id={agentId(name)}>
-          🤖 {name}
+          <AgentIcon className="icon-inline" />
+          {name}
         </TypeLink>
       </span>
     </div>
@@ -1688,7 +1703,7 @@ const AgentPane: FC<{ agent: GraphAgent }> = ({ agent }) => (
     <div className="state-type-head">
       <div className="state-type-heading">
         <h2>
-          <span aria-hidden="true">🤖 </span>
+          <AgentIcon className="icon-inline" />
           {agent.name}
         </h2>
         <PaneAnchor id={agent.id} />
@@ -1787,7 +1802,10 @@ const AgentPane: FC<{ agent: GraphAgent }> = ({ agent }) => (
                     id={agentId(run.agentName)}
                     key={run.agentName}
                   >
-                    <code>🤖 {run.agentName}</code>
+                    <code>
+                      <AgentIcon className="icon-inline" />
+                      {run.agentName}
+                    </code>
                   </TypeLink>
                 ))}
               </div>
@@ -1851,7 +1869,7 @@ const ToolPane: FC<{
         <div className="state-type-heading">
           <h2>
             <TypeLink className="method-state-type" id={agent.id}>
-              <span aria-hidden="true">🤖 </span>
+              <AgentIcon className="icon-inline" />
               {agent.name}
             </TypeLink>
             .<wbr />
@@ -1878,7 +1896,10 @@ const ToolPane: FC<{
               <div className="eyebrow section">called by</div>
               <div className="agent-tool-calls">
                 <TypeLink className="type-link" id={agent.id}>
-                  <code>🤖 {agent.name}</code>
+                  <code>
+                    <AgentIcon className="icon-inline" />
+                    {agent.name}
+                  </code>
                 </TypeLink>
               </div>
             </>
@@ -1993,7 +2014,7 @@ const TypesPane: FC<{
       : agents.find((agent) => agent.id === target.agentId);
   const title =
     foundAgent !== undefined
-      ? `🤖 ${foundAgent.name}${
+      ? `${foundAgent.name}${
           target.tool === undefined ? "" : `.${target.tool}`
         }`
       : target.method === undefined
@@ -2023,7 +2044,10 @@ const TypesPane: FC<{
   return (
     <div className="types-pane">
       <div className="types-pane-header">
-        <span className="types-pane-title">{title}</span>
+        <span className="types-pane-title">
+          {foundAgent !== undefined && <AgentIcon className="icon-inline" />}
+          {title}
+        </span>
         <button
           type="button"
           className="types-hide"
@@ -2031,7 +2055,7 @@ const TypesPane: FC<{
           title="Close the types pane"
           aria-label="Close the types pane"
         >
-          ×
+          <CloseIcon />
         </button>
       </div>
       <div
@@ -2416,7 +2440,7 @@ const CopyScenarioName: FC<{ name: string }> = ({ name }) => {
       }}
     >
       {copied ? (
-        "copied"
+        "Copied"
       ) : (
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
           <rect
@@ -2599,7 +2623,9 @@ const ScenarioRow: FC<{
         role="button"
         aria-expanded={expanded}
       >
-        <span className="caret scenario-caret">{expanded ? "▾" : "▸"}</span>
+        <span className="caret scenario-caret">
+          <ChevronRightIcon />
+        </span>
         <Pill
           className="eyebrow scenario-keyword"
           label={keyword}
@@ -2924,7 +2950,7 @@ const WebAppToggle: FC<{
     title={title}
     aria-pressed={active}
   >
-    <span aria-hidden="true">🌐</span>
+    <GlobeIcon />
     <span className="visually-hidden">web app</span>
   </button>
 );
@@ -3299,7 +3325,6 @@ const FeatureSummaryCard: FC<{
   const wip = isWip(feature);
   return (
     <section className="feature-summary">
-      <div className="feature-methods-label">feature</div>
       <div className="feature-row-head">
         <PageLink
           className="feature-summary-name"
@@ -4206,23 +4231,20 @@ const Overview: FC<{
               title="Show the sidebar"
               aria-label="Show the sidebar"
             >
-              ›
+              <ChevronRightIcon />
             </button>
           ) : (
-            <>
-              <nav>
-                <RebootBrand live={live} onFullscreen={onFullscreen} />
-                <PageSelector isNew={isNew} search={carriedSearch} />
-                {page === "features" && (
-                  <NavLinks
-                    heading="features"
-                    links={featureLinks}
-                    page="features"
-                  />
-                )}
-              </nav>
-              <Checks response={response} />
-            </>
+            <nav>
+              <RebootBrand onFullscreen={onFullscreen} />
+              <PageSelector isNew={isNew} search={carriedSearch} />
+              {page === "features" && (
+                <NavLinks
+                  heading="features"
+                  links={featureLinks}
+                  page="features"
+                />
+              )}
+            </nav>
           )}
         </Panel>
         <Separator className="nav-resizer" />
@@ -4384,7 +4406,7 @@ const Overview: FC<{
                   title="Show the types pane"
                   aria-label="Show the types pane"
                 >
-                  ‹
+                  <ChevronLeftIcon />
                 </button>
               ) : (
                 <div className="types-drawer">
@@ -4395,7 +4417,7 @@ const Overview: FC<{
                     title="Hide the types pane"
                     aria-label="Hide the types pane"
                   >
-                    ›
+                    <ChevronRightIcon />
                   </button>
                   <TypesPane
                     apis={apis}
@@ -4423,6 +4445,7 @@ const Overview: FC<{
           </>
         )}
       </Group>
+      <StatusBar live={live} response={response} />
     </CarriedSearchContext.Provider>
   );
 };
@@ -4463,6 +4486,7 @@ const App: FC = () => {
   });
   const { response } = useGet();
 
+  useAppearance();
   const onFullscreen = useFullscreenInHost();
 
   const onSeen = useCallback(
@@ -4690,6 +4714,7 @@ const FeatureCardAlone: FC<{ entry: FeatureEntry; links: StepLinks }> = ({
 const Card: FC = () => {
   const { useGet } = useDashboard({ id: DASHBOARD_ID });
   const { response } = useGet();
+  useAppearance();
   const request = (useMcpToolData()?.request ?? {}) as {
     feature?: string;
     stateType?: string;
