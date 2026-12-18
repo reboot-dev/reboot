@@ -56,6 +56,7 @@ import {
   PRESENCE_ID,
 } from "./constants";
 import { useAppearance } from "./appearance";
+import { reducedMotion } from "./motion";
 import { usePortrait } from "./portrait";
 import {
   AgentIcon,
@@ -2572,7 +2573,9 @@ const ScenarioRow: FC<{
       row.current.getBoundingClientRect().height <= pane.clientHeight;
     row.current.scrollIntoView({
       block: fits ? "nearest" : "start",
-      behavior: "smooth",
+      // A scroll asked for in script is not one the stylesheet's
+      // `prefers-reduced-motion` rule reaches.
+      behavior: reducedMotion() ? "auto" : "smooth",
     });
   };
 
@@ -4196,6 +4199,21 @@ const Overview: FC<{
       typesBody.current?.scrollTo(0, typesScrollTop);
     }
   }, [navigationType, location.key, loaded, paneTarget]);
+
+  // Turning the window makes the types pane again, under the page or
+  // beside it, and a body that was just made is at its top. It is
+  // put back where the reader had it, which is the same place in the
+  // text only as nearly as lines that are now longer or shorter
+  // allow.
+  useLayoutEffect(() => {
+    const scrollTop = typesScrollTops.get(location.key);
+    if (scrollTop !== undefined) {
+      typesBody.current?.scrollTo(0, scrollTop);
+    }
+    // Only when the layout changes: an entry being returned to is
+    // restored above, and a new one starts at its top.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stacked]);
 
   // Only until the first read; while reloading, `response` keeps the
   // types last read, so the page shows those instead. The

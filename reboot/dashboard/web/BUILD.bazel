@@ -20,6 +20,7 @@ ts_project(
         "src/link_properties_to_data_types.ts",
         "src/main.tsx",
         "src/markdown.ts",
+        "src/motion.ts",
         "src/pane_target.ts",
         "src/portrait.ts",
         "src/recordings.tsx",

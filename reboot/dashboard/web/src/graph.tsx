@@ -60,6 +60,7 @@ import {
 } from "./callgraph";
 import { AgentIcon } from "./icons";
 import type { Kind } from "./link_properties_to_data_types";
+import { reducedMotion } from "./motion";
 import { usePortrait } from "./portrait";
 import {
   labelOfKind,
@@ -132,8 +133,7 @@ const WORKFLOW_DASH = "4 4";
 // React Flow moves the view in script, which the stylesheet's
 // `prefers-reduced-motion` rule does not reach, so a reader who
 // asked for less motion gets the new framing at once.
-const framingDuration = (): number =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400;
+const framingDuration = (): number => (reducedMotion() ? 0 : 400);
 
 // The measurements layout works from: a card's height is arithmetic
 // on its method count, so ELK can place the cards before they are
