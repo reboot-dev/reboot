@@ -232,8 +232,8 @@ method map:
   "Example Prompts" above).
 - Which methods get `UI()`.
 
-And the app skill's
-[State Model Assessment](../../app/SKILL.md#state-model-assessment)
+And the
+[State Model Assessment](../../build/references/designing-the-model.md#state-model-assessment)
 adds, for an MCP App:
 
 - **The `User` type.** An MCP App always has one: it is the front

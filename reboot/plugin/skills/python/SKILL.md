@@ -420,9 +420,8 @@ with "unknown actor type."
 ### Testing
 
 An application's tests are Gherkin `.feature` files run by
-`reboot.bdd`; the order of work that writes them (agree on the
-feature in English, tag it `@wip`, iterate on scenarios) is the
-[`feature` skill](../feature/SKILL.md).
+`reboot.bdd`. The [`build` skill](../build/SKILL.md) says when to
+write them and when the user reviews them.
 
 - `references/testing-project-setup.md` — `tests/` layout,
   `pytest.ini`, `reboot[dev]` and the other dev-deps, `.gitignore`,
@@ -447,6 +446,8 @@ feature in English, tag it `@wip`, iterate on scenarios) is the
   inside a method with a stalling mock, and asserting work happened
   exactly once across it; the one kind of test that stays on the
   harness instead of in a feature file
+- `references/testing-convert-suite.md` — only when an app has
+  `unittest` tests and the user wants them as feature files
 
 ### Type-checking (do this after every change)
 
@@ -478,14 +479,14 @@ optional extra:
 
 ## Building an MCP App
 
-What an MCP App adds to the app skill's
-[Step-by-Step Build Flow](../app/SKILL.md#step-by-step-build-flow):
-**Design** goes with the [Design Phase](../app/SKILL.md#design-phase),
+What an MCP App adds to the
+[Step-by-Step Build Flow](../build/references/build-steps.md#step-by-step-build-flow):
+**Design** goes with designing the model,
 **Project files** with "Create `.python-version`, …", **API
 definition** with "Write the API definition", **Servicers** and
 **Authorizers** with "Write the servicer", **`main.py`** with "Write
 `main.py`", **Scenarios** with the scenarios step, and **Updates**
-with the [Update Flow](../app/SKILL.md#update-flow). The React side
+with the [Update Flow](../build/references/build-steps.md#update-flow). The React side
 is the frontend skill's
 [Building MCP App UIs](../frontend/SKILL.md#building-mcp-app-uis).
 
@@ -565,8 +566,8 @@ the wizard surfaces the new flow.
 
 ## Building a web app
 
-What a web app adds to the app skill's
-[Step-by-Step Build Flow](../app/SKILL.md#step-by-step-build-flow):
+What a web app adds to the
+[Step-by-Step Build Flow](../build/references/build-steps.md#step-by-step-build-flow):
 **Project files** goes with "Create `.python-version`, …", **API
 definition** with "Write the API definition", and **Authorizers**
 with "Write the servicer". The React side is the frontend skill's
@@ -717,6 +718,8 @@ above lists the right ones grouped by task type. The full catalog:
 - `references/testing-harness.md`
 - `references/testing-external-context.md`
 - `references/testing-failure-recovery.md`
+- `references/testing-convert-suite.md` — turning a `unittest` suite
+  into feature files
 
 **Frontend**: the React references and the browser scenarios are in
 the `frontend` skill's `references/`. `react-generated-client.md`

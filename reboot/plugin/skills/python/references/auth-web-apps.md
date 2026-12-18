@@ -139,5 +139,7 @@ A web app's design says who signs in: anonymous visitors only,
 signed-in users, or per-user state. If the app has per-user state,
 declare a `User` type for the owned data and route creation through
 it the same way an MCP App does — the `User`-front-door pattern is
-independent of MCP. If the app is anonymous or all users share state,
+independent of MCP. If people sign in but share all state, still
+declare a `User`, with an empty state: the page's `useUser()`, which
+says who is signed in, is generated from it. If the app is anonymous,
 skip `User`.

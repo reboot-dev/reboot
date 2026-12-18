@@ -4069,7 +4069,11 @@ const Overview: FC<{
     [navigate, carriedSearch]
   );
 
-  const loaded = !(isLoading && stateTypeCount === 0) && preferencesLoaded;
+  // A feature is written before the API declares anything, so the
+  // pages show with either one.
+  const nothingToShow = stateTypeCount === 0 && featureEntries.length === 0;
+
+  const loaded = !(isLoading && nothingToShow) && preferencesLoaded;
 
   const typesBody = useRef<HTMLDivElement>(null);
 
@@ -4141,7 +4145,7 @@ const Overview: FC<{
   // types last read, so the page shows those instead. The
   // preferences read is waited for too, so the first paint has the
   // panel widths the developer left.
-  if ((isLoading && stateTypeCount === 0) || !preferencesLoaded) {
+  if ((isLoading && nothingToShow) || !preferencesLoaded) {
     return (
       <main>
         <h1>Reboot application</h1>
@@ -4150,7 +4154,7 @@ const Overview: FC<{
     );
   }
 
-  if (stateTypeCount === 0) {
+  if (nothingToShow) {
     return (
       <main>
         <h1>Reboot application</h1>
@@ -4290,6 +4294,12 @@ const Overview: FC<{
                     </pre>
                   </div>
                 ) : null}
+                {stateTypeCount === 0 ? (
+                  <p className="graph-note muted">
+                    Waiting for your API. Nothing in your API directory declares
+                    state types yet.
+                  </p>
+                ) : null}
                 {needsGenerateReason ===
                 DashboardGetResponse_NeedsGenerateReason.MISSING ? (
                   <p className="graph-note muted">
@@ -4311,6 +4321,7 @@ const Overview: FC<{
                   DashboardGetResponse_NeedsGenerateReason.MISSING &&
                 response !== undefined &&
                 response.codeCheck?.failure === undefined &&
+                stateTypeCount > 0 &&
                 servicers.length === 0 ? (
                   <p className="graph-note muted">
                     No servicers found, so no static call graph analysis run.

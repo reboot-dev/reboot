@@ -180,7 +180,7 @@ case "$tool" in
         # `reboot:` selector; `deploy` and `inspect` are intentionally
         # excluded because they reach outside the local project.
         case "$(field skill)" in
-            reboot:app | reboot:feature | reboot:mcp-app | reboot:web-app | \
+            reboot:build | reboot:prototype | reboot:mcp-app | reboot:web-app | \
             reboot:frontend | reboot:python | reboot:run | reboot:upgrade)
                 emit_allow
                 ;;

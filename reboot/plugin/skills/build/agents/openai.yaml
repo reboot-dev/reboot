@@ -1,0 +1,4 @@
+interface:
+  display_name: "Reboot Build"
+  short_description: "Build or change a Reboot app with you, one reviewed phase at a time"
+  default_prompt: "Use Reboot Build to build a Reboot application, or to add a feature to this one."

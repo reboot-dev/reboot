@@ -1,6 +1,6 @@
 ---
 name: frontend
-description: The React side of a Reboot application. Covers the client `rbt generate --react=` writes (a hook per state type, mutations, typed errors), a standalone web app at `frontend/web/`, MCP App UIs under `frontend/mcp/`, the Vite setup both share, and browser scenarios that drive the web app with Playwright. The app skill reads it at the frontend step of a build; use it directly when changing the React code of an existing Reboot app.
+description: The React side of a Reboot application. Covers the client `rbt generate --react=` writes (a hook per state type, mutations, typed errors), a standalone web app at `frontend/web/`, MCP App UIs under `frontend/mcp/`, the Vite setup both share, and browser scenarios that drive the web app with Playwright. The `build` skill reads it when it implements the frontend; use it directly when changing the React code of an existing Reboot app.
 ---
 
 # frontend — The React Side of a Reboot App
@@ -41,7 +41,7 @@ below send you to these `python` pages; read them from here:
 - [`state-collections.md`](../python/references/state-collections.md),
   [`servicer-reader.md`](../python/references/servicer-reader.md) and
   [`stdlib-ordered-map.md`](../python/references/stdlib-ordered-map.md):
-  the state behind a composing reader in `react-app-tsx.md`.
+  the state behind a list of objects in `react-app-tsx.md`.
 - [`testing-features.md`](../python/references/testing-features.md):
   the backend steps that browser scenarios build on.
 
@@ -148,8 +148,8 @@ method map:
 - Routing: which pages the SPA needs, and which methods
   each page calls.
 
-And the app skill's
-[State Model Assessment](../app/SKILL.md#state-model-assessment)
+And the
+[State Model Assessment](../build/references/designing-the-model.md#state-model-assessment)
 adds:
 
 - **Pages / routes**: Which SPA routes exist? Which methods
@@ -168,11 +168,11 @@ a long list a person searches.
 
 ## Building a web app
 
-What a web app adds to the app skill's
-[Step-by-Step Build Flow](../app/SKILL.md#step-by-step-build-flow):
+What a web app adds to the
+[Step-by-Step Build Flow](../build/references/build-steps.md#step-by-step-build-flow):
 **Scaffold** goes with "Scaffold the frontend", **Build** with "Build
 the frontend", **Scenarios** with the scenarios step, and **Updates**
-with the [Update Flow](../app/SKILL.md#update-flow).
+with the [Update Flow](../build/references/build-steps.md#update-flow).
 
 **Scaffold:** `npm create vite@latest frontend -- --template react-ts`,
 shaped as [`react-client.md`](references/react-client.md) shows: the
@@ -221,8 +221,8 @@ a flow a person clicks through.
 
 ## Building MCP App UIs
 
-What an MCP App adds to the app skill's
-[Step-by-Step Build Flow](../app/SKILL.md#step-by-step-build-flow):
+What an MCP App adds to the
+[Step-by-Step Build Flow](../build/references/build-steps.md#step-by-step-build-flow):
 **Scaffold** goes with "Scaffold the frontend", and **Build** with
 "Build the frontend".
 
