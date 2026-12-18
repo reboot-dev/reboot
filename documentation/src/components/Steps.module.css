@@ -1,0 +1,52 @@
+/* Numbered steps. The number sits in the margin of its step, and the
+   code runs the full width of the column so that commands fit. */
+.steps {
+  margin: var(--space-10) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step.step {
+  position: relative;
+  margin: 0;
+  padding: var(--space-6) 0 var(--space-4) var(--space-11);
+  border-top: 1px solid var(--color-hairline);
+  counter-increment: step;
+}
+
+.step::before {
+  content: counter(step);
+  position: absolute;
+  top: var(--space-6);
+  left: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-h3);
+  color: var(--color-text-muted);
+}
+
+.title {
+  margin-bottom: var(--space-3);
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-h3);
+}
+
+.description > :where(p, ul, ol) {
+  max-width: var(--measure);
+}
+
+@media (max-width: 700px) {
+  .step.step {
+    padding-left: 0;
+  }
+
+  .step::before {
+    position: static;
+    float: left;
+    margin-right: var(--space-3);
+  }
+}
