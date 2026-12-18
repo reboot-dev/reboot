@@ -331,7 +331,7 @@ jobs:
         with:
           # Docusaurus >= 3.9 requires Node >= 20. Pinned to match
           # the Bazel toolchain (`node_version` in WORKSPACE.bazel).
-          node-version: "26.11.1"
+          node-version: "26.15.1"
       - name: Install dependencies
         working-directory: ./documentation
         run: npm install
