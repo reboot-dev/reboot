@@ -124,11 +124,6 @@ that:
   for context. `install.sh` asks for explicit consent before writing
   this; if you install manually you must add it yourself.
 
-If you check out the plugin and work inside it, the bundled
-`.agents/skills` directory makes Codex discover the **skills** with no
-install at all (skills only — hooks and the PATH prepend still need the
-full install).
-
 ## Differences in Codex vs. Claude Code
 
 The skills behave identically; three pieces of lifecycle automation
