@@ -56,6 +56,7 @@ from reboot.settings import (
     ENVVAR_REBOOT_OAUTH_SIGNING_SECRET,
 )
 from reboot.version import REBOOT_VERSION
+from reboot.wait_for_tasks import wait_for_tasks
 from typing import Optional
 
 # The dashboard application's name, which names its state directory
@@ -94,6 +95,19 @@ def register_dashboard(parser: ArgumentParser):
             "application's, from `dev run --application-name` in "
             f'{parser.dot_rc_filename}. Requires the `portless` CLI on '
             'PATH with its proxy started (`portless proxy start`).'
+        ),
+    )
+
+    parser.subcommand('dashboard').add_argument(
+        '--open',
+        type=bool,
+        default=True,
+        help=(
+            'open the dashboard in the browser once it is serving, unless '
+            'a page is already showing it or its "Don\'t reopen '
+            'automatically" notice said not to. `--no-open` leaves '
+            'showing it to whoever started `rbt dashboard`, such as a '
+            'coding agent that shows it in a browser pane of its own.'
         ),
     )
 
@@ -237,10 +251,9 @@ def _dashboard_env(
         # serving (see `reboot.portless.alias`).
         composed[ENVVAR_RBT_PORTLESS_NAME] = portless_name
 
-    # Plain HTTP: the dashboard serves this machine, and a tunnel the
-    # developer runs in front of it terminates TLS. Set rather than
-    # popped, so that a developer's export for their own application
-    # does not reach this one.
+    # Plain HTTP: the dashboard serves this machine alone. Set rather
+    # than popped, so that a developer's export for their own
+    # application does not reach this one.
     composed[ENVVAR_LOCAL_ENVOY_USE_TLS] = 'false'
 
     # A single server, so that a subscriber's `Connect` and
@@ -558,37 +571,12 @@ async def dashboard(
 
         terminal.info(f'Your dashboard is at {origin}/\n')
 
-        # An MCP host in the cloud reaches the dashboard through a
-        # tunnel the developer starts; by name under portless, so it
-        # needs no port, and by port otherwise.
-        if portless_name is not None:
-            hostname = reboot.portless.hostname(portless_name)
-            proxy_port = reboot.portless.proxy_port()
-            tunnel = (
-                'cloudflared tunnel \\\n'
-                f'    --url https://127.0.0.1:{proxy_port} \\\n'
-                f'    --http-host-header {hostname} \\\n'
-                f'    --origin-server-name {hostname} \\\n'
-                f'    --origin-ca-pool {reboot.portless.CA_PATH}'
+        open_task: Optional[asyncio.Task] = None
+        if args.open:
+            open_task = asyncio.create_task(
+                _open_when_serving(origin=origin, portless_name=portless_name),
+                name=f'_open_when_serving(...) in {__name__}',
             )
-        else:
-            tunnel = f'cloudflared tunnel --url {origin}'
-        terminal.info(
-            'To show it in Claude or ChatGPT, start a tunnel to it in '
-            'another shell:\n'
-            '\n'
-            f'{tunnel}\n'
-            '\n'
-            'and add the address it prints, with `/mcp` on the end, as a '
-            'custom MCP connector. Anyone with the address reaches your '
-            'dashboard. See https://docs.reboot.dev/develop_locally'
-            '#the-dashboard-in-claude-or-chatgpt\n'
-        )
-
-        open_task = asyncio.create_task(
-            _open_when_serving(origin=origin, portless_name=portless_name),
-            name=f'_open_when_serving(...) in {__name__}',
-        )
 
         try:
             await _run_dashboard(
@@ -597,7 +585,7 @@ async def dashboard(
                 subprocesses=subprocesses,
             )
         finally:
-            open_task.cancel()
+            await wait_for_tasks([open_task], cancel=True)
 
     return 0
 

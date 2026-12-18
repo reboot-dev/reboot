@@ -21,6 +21,7 @@ class RbtDashboardTestCase(unittest.IsolatedAsyncioTestCase):
         *,
         rbtrc: str = 'generate api/',
         config: Optional[str] = None,
+        arguments: Optional[list[str]] = None,
     ):
         rc_file = os.path.join(state_directory, '.rbtrc')
         with open(rc_file, 'w') as file:
@@ -32,7 +33,8 @@ class RbtDashboardTestCase(unittest.IsolatedAsyncioTestCase):
                 'rbt',
                 f'--state-directory={state_directory}',
                 'dashboard',
-            ] + ([f'--config={config}'] if config is not None else []),
+            ] + ([f'--config={config}'] if config is not None else []) +
+            (arguments or []),
         )
         args, _ = parser.parse_args()
         return args, parser
@@ -126,6 +128,17 @@ class RbtDashboardTestCase(unittest.IsolatedAsyncioTestCase):
 
             args, _ = self._parse(state_directory, rbtrc=rbtrc, config='ports')
             self.assertFalse(args.portless)
+
+    async def test_opens_unless_told_not_to(self) -> None:
+        """`--no-open` is how whoever shows the dashboard somewhere
+        other than the system browser keeps a tab from opening there
+        too; nobody saying so gets a dashboard opened for them."""
+        with tempfile.TemporaryDirectory() as state_directory:
+            args, _ = self._parse(state_directory)
+            self.assertTrue(args.open)
+
+            args, _ = self._parse(state_directory, arguments=['--no-open'])
+            self.assertFalse(args.open)
 
     async def test_no_application_name_without_one(self) -> None:
         """Nothing is guessed; `--portless`, which needs the name for

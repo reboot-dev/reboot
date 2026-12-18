@@ -103,7 +103,25 @@ in `.gitignore`.
 
 If the dashboard is running (the `dashboard` skill), the feature
 shows up on its Features page at once, marked as work in progress.
-Tell the user it is there.
+Tell the user it is there, and show it to them. The feature's page
+is the dashboard's URL followed by `/#/features/` and the feature
+file's path from the project root:
+`https://dashboard-<app>.localhost/#/features/tests/transfers.feature`
+for `tests/transfers.feature` (without portless the dashboard's URL
+is `http://127.0.0.1:9871`).
+
+- **With Claude Desktop's Browser pane** (you have a tool whose name
+  starts with `mcp__Claude_Browser__`): call `navigate` on the
+  dashboard's tab, the one at the dashboard's URL in `tabs_context`,
+  with that URL.
+- **Without it:** open nothing, and give the URL in your message.
+- **In a cloud session** (`printenv CLAUDE_CODE_REMOTE` prints
+  `true`): skip this, here and in the steps below that show the
+  developer something. They cannot see the dashboard.
+
+The `dashboard` skill's
+[Showing a specific part of the dashboard](../dashboard/SKILL.md#showing-a-specific-part-of-the-dashboard)
+has the details, and the URLs of the dashboard's other parts.
 
 ## Step 3 — Build the feature
 
@@ -119,6 +137,16 @@ rules of theirs matter most here:
   start (`testing-web-app.md`): labels paired with inputs, buttons
   that say what they do, tables with a labelled heading. That is
   what lets a scenario drive it.
+
+When you have changed a state type's API and the dashboard is running,
+show the developer that type, the way Step 2 showed the feature. Its
+page is the dashboard's URL followed by
+`/#/models?type=<package>.<StateType>`: `<package>` is the API file's
+directory under the API directory (`api/`, or the one the
+`generate <dir>` line in `.rbtrc` names) with dots for the slashes,
+and `<StateType>` the name `API(...)` gives the type, so
+`https://dashboard-<app>.localhost/#/models?type=bank.v1.Account` for
+`Account=Type(...)` in `api/bank/v1/account.py`.
 
 ## Step 4 — Iterate on the scenarios with the user
 
@@ -156,7 +184,12 @@ run it. Concretely:
   until the last, paced one, as `testing-web-app.md` "Running" says) and `uv run mypy backend/ tests/`; fix what fails.
 - **Suggest reviewing in the dashboard** after each round: the
   feature's card, its rules, the methods it uses and the ones no
-  feature uses, and the recordings.
+  feature uses, and the recordings. Show the feature, the way Step 2
+  did. When you are asking about one scenario, or telling the user
+  that one fails or is `@blocked`, show that scenario: the feature's
+  URL followed by `/scenarios/<line>`, the line of the file its
+  `Scenario:` is on
+  (`…/#/features/tests/transfers.feature/scenarios/46`).
 
 ## Step 5 — Ask before taking `@wip` off
 
