@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "1.10.1",
-    "@reboot-dev/reboot-react": "1.7.2",
+    "@reboot-dev/reboot-react": "1.8.0",
     "expo": "^58.0.19",
     "expo-status-bar": "~58.0.4",
     "react": "19.3.0",
