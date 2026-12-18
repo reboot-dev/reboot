@@ -806,9 +806,13 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
         # every time it is clicked, whatever the scenario's state.
         await self._record_feature()
         line = _SCENARIO_LINES[-1]
-        head = (
+        # The scenario's name, not its heading: a click on an element
+        # lands on its middle, and the middle of the heading may be
+        # the button that copies the name, which does not open or
+        # close the scenario.
+        name = (
             By.CSS_SELECTOR,
-            f'[id="{_scenario_path(line)}"] .scenario-head',
+            f'[id="{_scenario_path(line)}"] .scenario-head .scenario-name',
         )
 
         def expanded(driver) -> str:
@@ -837,7 +841,7 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             )
 
             # Closed again by hand, and scrolled away from.
-            driver.find_element(*head).click()
+            driver.find_element(*name).click()
             WebDriverWait(driver, 60
                          ).until(lambda driver: expanded(driver) == 'false')
             self._scroll_to_top(driver)
@@ -854,9 +858,9 @@ class DashboardTest(unittest.IsolatedAsyncioTestCase):
             self._open_feature(driver)
             driver.refresh()
             WebDriverWait(driver, 60).until(
-                expected_conditions.presence_of_element_located(head)
+                expected_conditions.presence_of_element_located(name)
             )
-            driver.find_element(*head).click()
+            driver.find_element(*name).click()
             WebDriverWait(driver,
                           60).until(lambda driver: expanded(driver) == 'true')
             self._scroll_to_top(driver)
