@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 from google.protobuf.empty_pb2 import Empty
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
 from reboot.aio.contexts import (
@@ -11,14 +11,14 @@ from reboot.aio.contexts import (
     WriterContext,
 )
 from reboot.aio.tests import Reboot
-from reboot.statecharts.events import status_event_from_message
-from tests.reboot.statecharts import shipment_pb2
-from tests.reboot.statecharts.shipment_rbt import Shipment
+from reboot.state_machines.events import status_event_from_message
+from tests.reboot.state_machines import shipment_pb2
+from tests.reboot.state_machines.shipment_rbt import Shipment
 from typing import Optional
 
 
 class ShipmentServicer(Shipment.Servicer):
-    """A shipment whose statechart, which is in `shipment.proto`,
+    """A shipment whose state machine, which is in `shipment.proto`,
     starts in `PACKING`. That state has two schedules: `pack`, which
     ends in a `Packed`, on which the shipment is `SHIPPED`, and
     `label`, which ends in no event and is the one that is
@@ -59,7 +59,7 @@ class ShipmentServicer(Shipment.Servicer):
         context: WriterContext,
         request: Empty,
     ) -> Empty:
-        await self.statechart(context).enqueue(shipment_pb2.Cancelled())
+        await self.state_machine(context).enqueue(shipment_pb2.Cancelled())
         return Empty()
 
     async def cancel_in_transaction(
@@ -67,7 +67,7 @@ class ShipmentServicer(Shipment.Servicer):
         context: TransactionContext,
         request: Empty,
     ) -> Empty:
-        await self.statechart(context).enqueue(shipment_pb2.Cancelled())
+        await self.state_machine(context).enqueue(shipment_pb2.Cancelled())
         return Empty()
 
     async def send_back(
@@ -75,7 +75,7 @@ class ShipmentServicer(Shipment.Servicer):
         context: WriterContext,
         request: Empty,
     ) -> Empty:
-        await self.statechart(context).enqueue(shipment_pb2.Returned())
+        await self.state_machine(context).enqueue(shipment_pb2.Returned())
         return Empty()
 
     async def send_back_in_transaction(
@@ -83,15 +83,15 @@ class ShipmentServicer(Shipment.Servicer):
         context: TransactionContext,
         request: Empty,
     ) -> Empty:
-        await self.statechart(context).enqueue(shipment_pb2.Returned())
+        await self.state_machine(context).enqueue(shipment_pb2.Returned())
         return Empty()
 
     async def status(
         self,
         context: ReaderContext,
         request: Empty,
-    ) -> statechart_pb2.Status:
-        return self.statechart(context).status()
+    ) -> state_machine_pb2.Status:
+        return self.state_machine(context).status()
 
     @classmethod
     async def pack(
@@ -114,7 +114,7 @@ class ShipmentServicer(Shipment.Servicer):
             raise
 
 
-def running_schedules(status: statechart_pb2.Status) -> list[str]:
+def running_schedules(status: state_machine_pb2.Status) -> list[str]:
     """Returns the method of each schedule that is running, as `status`
     says."""
     return [
@@ -124,7 +124,7 @@ def running_schedules(status: statechart_pb2.Status) -> list[str]:
     ]
 
 
-def running_timers(status: statechart_pb2.Status) -> list[tuple[str, str]]:
+def running_timers(status: state_machine_pb2.Status) -> list[tuple[str, str]]:
     """Returns the state and the event of each timer that is running
     and is not being cancelled, as `status` says."""
     return [
@@ -134,7 +134,9 @@ def running_timers(status: statechart_pb2.Status) -> list[tuple[str, str]]:
     ]
 
 
-def cancelling_timers(status: statechart_pb2.Status) -> list[tuple[str, str]]:
+def cancelling_timers(
+    status: state_machine_pb2.Status,
+) -> list[tuple[str, str]]:
     """Returns the state and the event of each timer that is being
     cancelled, as `status` says."""
     return [
@@ -145,7 +147,7 @@ def cancelling_timers(status: statechart_pb2.Status) -> list[tuple[str, str]]:
 
 
 class ActivityTest(unittest.IsolatedAsyncioTestCase):
-    """Tests the activities of a statechart in an application, which
+    """Tests the activities of a state machine in an application, which
     are its schedules and its timers, with the shipment of
     `ShipmentServicer`."""
 
@@ -163,7 +165,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
         self.context = self.rbt.create_external_context(name=self.id())
 
     async def create_shipment(self) -> None:
-        """Creates the shipment, which starts its statechart and with
+        """Creates the shipment, which starts its state machine and with
         it the activities of `PACKING`."""
         self.shipment, _ = await Shipment.Create(self.context, "shipment")
 
@@ -174,7 +176,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
         ShipmentServicer.labelled.set()
         await self.rbt.stop()
 
-    async def status_once(self, holds) -> statechart_pb2.Status:
+    async def status_once(self, holds) -> state_machine_pb2.Status:
         """Returns the status of the shipment once `holds` returns
         true for it."""
         async for status, _ in self.shipment.reactively().Status(
@@ -238,7 +240,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
             lambda status: status.active == "CANCELLED",
         )
 
-        self.assertEqual(statechart_pb2.Status(active="CANCELLED"), status)
+        self.assertEqual(state_machine_pb2.Status(active="CANCELLED"), status)
 
     async def test_cancellable_schedule_of_state_to_exit_is_cancelled(
         self,
@@ -273,7 +275,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
             lambda status: status.active == "CANCELLED",
         )
 
-        self.assertEqual(statechart_pb2.Status(active="CANCELLED"), status)
+        self.assertEqual(state_machine_pb2.Status(active="CANCELLED"), status)
 
         # `label` was not called again once it had been cancelled.
         self.assertEqual(1, ShipmentServicer.label_calls)
@@ -345,7 +347,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(
-            [("SHIPPED", "tests.reboot.statecharts.Delivered")],
+            [("SHIPPED", "tests.reboot.state_machines.Delivered")],
             running_timers(status),
         )
 
@@ -354,7 +356,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
             lambda status: status.active == "DELIVERED",
         )
 
-        self.assertEqual(statechart_pb2.Status(active="DELIVERED"), status)
+        self.assertEqual(state_machine_pb2.Status(active="DELIVERED"), status)
 
     async def test_timer_of_state_that_is_exited_enqueues_nothing(
         self,
@@ -375,11 +377,11 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual("RETURNED", status.active)
         self.assertEqual(
-            [("SHIPPED", "tests.reboot.statecharts.Delivered")],
+            [("SHIPPED", "tests.reboot.state_machines.Delivered")],
             cancelling_timers(status),
         )
         self.assertEqual(
-            [("RETURNED", "tests.reboot.statecharts.Reimbursed")],
+            [("RETURNED", "tests.reboot.state_machines.Reimbursed")],
             running_timers(status),
         )
 
@@ -391,7 +393,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
             lambda status: status.active == "REIMBURSED",
         )
 
-        self.assertEqual(statechart_pb2.Status(active="REIMBURSED"), status)
+        self.assertEqual(state_machine_pb2.Status(active="REIMBURSED"), status)
 
     async def test_activity_that_transaction_schedules_runs(self) -> None:
         await self.create_shipment()
@@ -415,7 +417,7 @@ class ActivityTest(unittest.IsolatedAsyncioTestCase):
             lambda status: status.active == "REIMBURSED",
         )
 
-        self.assertEqual(statechart_pb2.Status(active="REIMBURSED"), status)
+        self.assertEqual(state_machine_pb2.Status(active="REIMBURSED"), status)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from google.protobuf.descriptor_pb2 import (
     ServiceOptions,
 )
 from rbt.v1alpha1 import options_pb2
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from typing import Optional
 
 
@@ -41,18 +41,18 @@ def is_reboot_state(message: Descriptor) -> bool:
     return options_pb2.state in options.Extensions
 
 
-def get_statechart_options(
+def get_state_machine_options(
     message: Descriptor,
-) -> Optional[statechart_pb2.Statechart]:
+) -> Optional[state_machine_pb2.StateMachine]:
     """
-    Takes a proto descriptor for a message, and extracts the statechart
-    that the message declares with the `rbt.v1alpha1.statechart` option,
-    or `None` if it declares none.
+    Takes a proto descriptor for a message, and extracts the state
+    machine that the message declares with the
+    `rbt.v1alpha1.state_machine` option, or `None` if it declares none.
     """
     options: MessageOptions = message.GetOptions()
-    if options_pb2.statechart not in options.Extensions:
+    if options_pb2.state_machine not in options.Extensions:
         return None
-    return options.Extensions[options_pb2.statechart]
+    return options.Extensions[options_pb2.state_machine]
 
 
 def get_method_options(method: MethodDescriptor) -> options_pb2.MethodOptions:

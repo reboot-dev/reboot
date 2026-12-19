@@ -24,13 +24,13 @@ from pyprotoc_plugin.helpers import (  # type: ignore[import]
 )
 from pyprotoc_plugin.plugins import ProtocPlugin  # type: ignore[import]
 from rbt.v1alpha1 import options_pb2
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.options import (
     get_file_options,
     get_method_options,
     get_service_options,
+    get_state_machine_options,
     get_state_options,
-    get_statechart_options,
     has_method_options,
     has_service_options,
     is_reboot_state,
@@ -39,9 +39,9 @@ from reboot.settings import (
     AUTO_CONSTRUCT_PROTO_METHOD,
     SET_CLAIMS_PROTO_METHOD,
 )
-from reboot.statecharts.validation import (
+from reboot.state_machines.validation import (
     calls,
-    check_statechart,
+    check_state_machine,
     event_methods,
     on_transitions,
     schedules,
@@ -500,82 +500,82 @@ class RebootProtocPlugin(ProtocPlugin):
             legacy_grpc=legacy_grpc_services,
         )
 
-    def _check_statecharts(self, file: FileDescriptor) -> None:
-        """Checks every statechart that a message of `file` declares."""
+    def _check_state_machines(self, file: FileDescriptor) -> None:
+        """Checks every state machine that a message of `file` declares."""
 
         def check_message(message: Descriptor) -> None:
-            statechart = get_statechart_options(message)
-            if statechart is not None:
+            state_machine = get_state_machine_options(message)
+            if state_machine is not None:
                 if not is_reboot_state(message):
                     raise UserProtoError(
-                        f"Message '{message.full_name}' has a statechart "
+                        f"Message '{message.full_name}' has a state machine "
                         "but is not annotated as a Reboot state; the "
-                        "'rbt.v1alpha1.statechart' annotation is only for "
+                        "'rbt.v1alpha1.state_machine' annotation is only for "
                         "a message that also has the 'rbt.v1alpha1.state' "
                         "annotation.",
                     )
-                problems = check_statechart(statechart)
+                problems = check_state_machine(state_machine)
                 if len(problems) > 0:
                     lines = "\n".join(f"  - {problem}" for problem in problems)
                     raise UserProtoError(
-                        f"The statechart of '{message.full_name}' has "
+                        f"The state machine of '{message.full_name}' has "
                         f"{len(problems)} "
                         f"problem{'s' if len(problems) != 1 else ''}:\n"
                         f"{lines}",
                     )
-                self._check_statechart_events(message, statechart)
-                self._check_statechart_methods(message, statechart)
+                self._check_state_machine_events(message, state_machine)
+                self._check_state_machine_methods(message, state_machine)
             for nested in message.nested_types:
                 check_message(nested)
 
         for message in file.message_types_by_name.values():
             check_message(message)
 
-    def _check_statechart_events(
+    def _check_state_machine_events(
         self,
         state: Descriptor,
-        statechart: statechart_pb2.Statechart,
+        state_machine: state_machine_pb2.StateMachine,
     ) -> None:
-        """Checks that each event of `statechart`, which is that of
+        """Checks that each event of `state_machine`, which is that of
         `state`, is a message."""
-        for event in statechart.events:
+        for event in state_machine.events:
             try:
                 self.pool.FindMessageTypeByName(event)
             except KeyError:
                 raise UserProtoError(
-                    f"The statechart of '{state.full_name}' has the event "
+                    f"The state machine of '{state.full_name}' has the event "
                     f"'{event}', which is not a message; an event is the "
                     f"full name of a message of '{state.file.name}' or of a "
                     "file that it imports.",
                 )
 
-    def _check_statechart_methods(
+    def _check_state_machine_methods(
         self,
         state: Descriptor,
-        statechart: statechart_pb2.Statechart,
+        state_machine: state_machine_pb2.StateMachine,
     ) -> None:
-        """Checks that no method that `statechart`, which is that of
+        """Checks that no method that `state_machine`, which is that of
         `state`, names is also what an rpc of `state` is as a method,
         but for an event method, which is what an rpc is as a method:
         the rpc of a writer, and no constructor, that takes the event
         and returns `google.protobuf.Empty`."""
         method_names = {
             on.guard.inline.method
-            for on in on_transitions(statechart)
+            for on in on_transitions(state_machine)
             if on.HasField("guard")
         }
         method_names |= {
             when.condition.inline.method
-            for when in when_transitions(statechart)
+            for when in when_transitions(state_machine)
         }
-        method_names |= {call.inline.method for call in calls(statechart)}
+        method_names |= {call.inline.method for call in calls(state_machine)}
         method_names |= {
-            schedule.inline.method for schedule in schedules(statechart)
+            schedule.inline.method for schedule in schedules(state_machine)
         }
 
         # The event of each event method that no rpc has been found
         # for yet, by the method.
-        event_methods_without_rpc = event_methods(statechart)
+        event_methods_without_rpc = event_methods(state_machine)
 
         for service_full_name in self._proto_state(state).implements:
             try:
@@ -587,7 +587,7 @@ class RebootProtocPlugin(ProtocPlugin):
 
             for rpc in service.methods:
                 # An rpc is a method by its name in snake case, which
-                # is how a statechart names a method.
+                # is how a state machine names a method.
                 rpc_method_name = to_snake(rpc.name)
 
                 if rpc_method_name in event_methods_without_rpc:
@@ -601,7 +601,7 @@ class RebootProtocPlugin(ProtocPlugin):
                         rpc.output_type.full_name != 'google.protobuf.Empty'
                     ):
                         raise UserProtoError(
-                            f"The statechart of '{state.full_name}' has the "
+                            f"The state machine of '{state.full_name}' has the "
                             f"event method '{rpc_method_name}' for the "
                             f"event '{event}', so the rpc '{rpc.name}' of "
                             f"'{service_full_name}' must be a writer that is "
@@ -611,16 +611,16 @@ class RebootProtocPlugin(ProtocPlugin):
 
                 if rpc_method_name in method_names:
                     raise UserProtoError(
-                        f"The statechart of '{state.full_name}' names the "
+                        f"The state machine of '{state.full_name}' names the "
                         f"method '{rpc_method_name}', which is also what "
                         f"the rpc '{rpc.name}' of '{service_full_name}' is "
-                        "as a method; a method of a statechart and an rpc "
+                        "as a method; a method of a state machine and an rpc "
                         "cannot have the same name.",
                     )
 
         for method, event in event_methods_without_rpc.items():
             raise UserProtoError(
-                f"The statechart of '{state.full_name}' has the event "
+                f"The state machine of '{state.full_name}' has the event "
                 f"method '{method}' for the event '{event}', but "
                 f"'{state.full_name}' has no rpc that is '{method}' as a "
                 "method; an event method is generated for an rpc, which is "
@@ -1273,7 +1273,7 @@ class RebootProtocPlugin(ProtocPlugin):
     ) -> BaseFile:
         checked_services = self._check_services(file)
 
-        self._check_statecharts(file)
+        self._check_state_machines(file)
 
         proto_file = self._proto_file(file, file_proto)
 

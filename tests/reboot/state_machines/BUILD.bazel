@@ -9,8 +9,8 @@ py_test(
     name = "validation_test",
     srcs = ["validation_test.py"],
     deps = [
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
-        "//reboot/statecharts:validation_py",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
+        "//reboot/state_machines:validation_py",
         requirement("protobuf"),
     ],
 )
@@ -20,7 +20,7 @@ proto_library(
     srcs = ["order.proto"],
     deps = [
         "//rbt/v1alpha1:options_proto",
-        "//rbt/v1alpha1/statecharts:statechart_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_proto",
         "@com_google_protobuf//:empty_proto",
     ],
 )
@@ -43,16 +43,16 @@ py_test(
 )
 
 py_test(
-    name = "statechart_test",
-    srcs = ["statechart_test.py"],
+    name = "state_machine_test",
+    srcs = ["state_machine_test.py"],
     deps = [
         ":order_py_reboot",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         "//reboot/aio:applications_py",
         "//reboot/aio:contexts_py",
         "//reboot/aio:tests_py",
         "//reboot/aio/auth:authorizers_py",
-        "//reboot/statecharts:events_py",
+        "//reboot/state_machines:events_py",
         requirement("protobuf"),
     ],
 )
@@ -62,9 +62,9 @@ py_test(
     srcs = ["interpreter_test.py"],
     deps = [
         ":order_py_reboot",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
-        "//reboot/statecharts:events_py",
-        "//reboot/statecharts:interpreter_py",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
+        "//reboot/state_machines:events_py",
+        "//reboot/state_machines:interpreter_py",
         requirement("protobuf"),
     ],
 )
@@ -74,8 +74,8 @@ py_test(
     srcs = ["events_test.py"],
     deps = [
         ":order_py_reboot",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
-        "//reboot/statecharts:events_py",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
+        "//reboot/state_machines:events_py",
         requirement("protobuf"),
     ],
 )
@@ -95,8 +95,8 @@ py_test(
     srcs = ["transition_test.py"],
     deps = [
         ":shop_py_proto",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
-        "//reboot/statecharts:interpreter_py",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
+        "//reboot/state_machines:interpreter_py",
         requirement("protobuf"),
     ],
 )
@@ -106,7 +106,7 @@ proto_library(
     srcs = ["shipment.proto"],
     deps = [
         "//rbt/v1alpha1:options_proto",
-        "//rbt/v1alpha1/statecharts:statechart_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_proto",
         "@com_google_protobuf//:empty_proto",
     ],
 )
@@ -122,12 +122,12 @@ py_test(
     srcs = ["activity_test.py"],
     deps = [
         ":shipment_py_reboot",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         "//reboot/aio:applications_py",
         "//reboot/aio:contexts_py",
         "//reboot/aio:tests_py",
         "//reboot/aio/auth:authorizers_py",
-        "//reboot/statecharts:events_py",
+        "//reboot/state_machines:events_py",
         requirement("protobuf"),
     ],
 )
@@ -137,7 +137,7 @@ proto_library(
     srcs = ["turnstile.proto"],
     deps = [
         "//rbt/v1alpha1:options_proto",
-        "//rbt/v1alpha1/statecharts:statechart_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_proto",
         "@com_google_protobuf//:empty_proto",
     ],
 )
@@ -154,12 +154,12 @@ py_test(
     deps = [
         ":turnstile_py_reboot",
         "//rbt/v1alpha1:errors_py_proto",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         "//reboot/aio:applications_py",
         "//reboot/aio:contexts_py",
         "//reboot/aio:tests_py",
         "//reboot/aio/auth:authorizers_py",
-        "//reboot/statecharts:events_py",
+        "//reboot/state_machines:events_py",
         requirement("protobuf"),
     ],
 )
@@ -168,7 +168,7 @@ py_library(
     name = "door_api_py",
     srcs = ["door_api.py"],
     deps = [
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         "//reboot:api_py",
         requirement("protobuf"),
     ],
@@ -188,10 +188,10 @@ py_test(
     deps = [
         ":door_api_py",
         ":door_py_reboot",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         "//reboot:api_py",
         "//reboot:pydantic_api_py",
-        "//reboot:pydantic_statechart_py",
+        "//reboot:pydantic_state_machine_py",
         requirement("protobuf"),
     ],
 )

@@ -1,6 +1,6 @@
 import unittest
 from google.protobuf.empty_pb2 import Empty
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
 from reboot.aio.contexts import (
@@ -10,9 +10,9 @@ from reboot.aio.contexts import (
     WriterContext,
 )
 from reboot.aio.tests import Reboot
-from reboot.statecharts.events import status_event_from_message
-from tests.reboot.statecharts import order_pb2
-from tests.reboot.statecharts.order_rbt import Order
+from reboot.state_machines.events import status_event_from_message
+from tests.reboot.state_machines import order_pb2
+from tests.reboot.state_machines.order_rbt import Order
 from typing import Optional
 
 
@@ -23,11 +23,11 @@ class ChargeFailed(Exception):
 class OrderServicer(Order.Servicer):
     """An order that owes 500 cents when it is created.
 
-    Its statechart, which is in `order.proto`, starts in `OPEN`. There,
-    a `Paid` or a `Refunded` of at least what is owed closes the order,
-    as does a `Settled`, and as does the order being cancelled; a
+    Its state machine, which is in `order.proto`, starts in `OPEN`.
+    There, a `Paid` or a `Refunded` of at least what is owed closes the
+    order, as does a `Settled`, and as does the order being cancelled; a
     `Paid` of less is taken off what is owed. `CLOSED` has no
-    transitions. Each call of the statechart adds its name to the
+    transitions. Each call of the state machine adds its name to the
     `calls` of the order.
     """
 
@@ -47,7 +47,7 @@ class OrderServicer(Order.Servicer):
         context: WriterContext,
         request: order_pb2.Paid,
     ) -> Empty:
-        await self.statechart(context).enqueue(request)
+        await self.state_machine(context).enqueue(request)
         return Empty()
 
     async def refund(
@@ -55,7 +55,7 @@ class OrderServicer(Order.Servicer):
         context: TransactionContext,
         request: order_pb2.Refunded,
     ) -> Empty:
-        await self.statechart(context).enqueue(request)
+        await self.state_machine(context).enqueue(request)
         return Empty()
 
     async def settle(
@@ -63,7 +63,7 @@ class OrderServicer(Order.Servicer):
         context: WriterContext,
         request: Empty,
     ) -> Empty:
-        await self.statechart(context).enqueue(order_pb2.Settled())
+        await self.state_machine(context).enqueue(order_pb2.Settled())
         return Empty()
 
     async def pay_then_refund(
@@ -71,8 +71,10 @@ class OrderServicer(Order.Servicer):
         context: WriterContext,
         request: Empty,
     ) -> Empty:
-        await self.statechart(context).enqueue(order_pb2.Paid(cents=200))
-        await self.statechart(context).enqueue(order_pb2.Refunded(cents=300))
+        await self.state_machine(context).enqueue(order_pb2.Paid(cents=200))
+        await self.state_machine(context).enqueue(
+            order_pb2.Refunded(cents=300),
+        )
         return Empty()
 
     async def pay_then_fail(
@@ -80,16 +82,16 @@ class OrderServicer(Order.Servicer):
         context: WriterContext,
         request: Empty,
     ) -> Empty:
-        await self.statechart(context).enqueue(order_pb2.Paid(cents=500))
+        await self.state_machine(context).enqueue(order_pb2.Paid(cents=500))
         raise RuntimeError("Failed after enqueueing")
 
     async def pay_then_status(
         self,
         context: WriterContext,
         request: Empty,
-    ) -> statechart_pb2.Status:
-        await self.statechart(context).enqueue(order_pb2.Paid(cents=200))
-        return self.statechart(context).status()
+    ) -> state_machine_pb2.Status:
+        await self.state_machine(context).enqueue(order_pb2.Paid(cents=200))
+        return self.state_machine(context).status()
 
     async def cancel(
         self,
@@ -108,9 +110,9 @@ class OrderServicer(Order.Servicer):
 
         async def record_charge(
             state: Order.State,
-            statechart: Order.Statechart,
+            state_machine: Order.StateMachine,
         ) -> None:
-            await statechart.enqueue(order_pb2.Paid(cents=500))
+            await state_machine.enqueue(order_pb2.Paid(cents=500))
 
         await Order.ref().write(context, record_charge)
         return Empty()
@@ -124,9 +126,9 @@ class OrderServicer(Order.Servicer):
 
         async def record_charge_then_fail(
             state: Order.State,
-            statechart: Order.Statechart,
+            state_machine: Order.StateMachine,
         ) -> None:
-            await statechart.enqueue(order_pb2.Paid(cents=500))
+            await state_machine.enqueue(order_pb2.Paid(cents=500))
             raise ChargeFailed()
 
         try:
@@ -141,9 +143,9 @@ class OrderServicer(Order.Servicer):
         cls,
         context: WorkflowContext,
         request: Empty,
-    ) -> statechart_pb2.Status:
-        state, statechart = await Order.ref().read(context)
-        return statechart.status()
+    ) -> state_machine_pb2.Status:
+        state, state_machine = await Order.ref().read(context)
+        return state_machine.status()
 
     async def get(
         self,
@@ -156,22 +158,22 @@ class OrderServicer(Order.Servicer):
         self,
         context: ReaderContext,
         request: Empty,
-    ) -> statechart_pb2.Status:
-        return self.statechart(context).status()
+    ) -> state_machine_pb2.Status:
+        return self.state_machine(context).status()
 
     async def status_from_writer(
         self,
         context: WriterContext,
         request: Empty,
-    ) -> statechart_pb2.Status:
-        return self.statechart(context).status()
+    ) -> state_machine_pb2.Status:
+        return self.state_machine(context).status()
 
     async def status_from_transaction(
         self,
         context: TransactionContext,
         request: Empty,
-    ) -> statechart_pb2.Status:
-        return self.statechart(context).status()
+    ) -> state_machine_pb2.Status:
+        return self.state_machine(context).status()
 
     def is_settled(
         self,
@@ -204,12 +206,12 @@ class OrderServicer(Order.Servicer):
         state.calls.append("stop_reminders")
 
 
-OPEN = statechart_pb2.Status(active="OPEN")
-CLOSED = statechart_pb2.Status(active="CLOSED")
+OPEN = state_machine_pb2.Status(active="OPEN")
+CLOSED = state_machine_pb2.Status(active="CLOSED")
 
 
-class StatechartTest(unittest.IsolatedAsyncioTestCase):
-    """Tests the statechart of a state in an application, with the
+class StateMachineTest(unittest.IsolatedAsyncioTestCase):
+    """Tests the state machine of a state in an application, with the
     order of `OrderServicer`: what a method reads of it, what a method
     enqueues for it, and that it is run when a method that can change
     the order returns."""
@@ -224,7 +226,7 @@ class StatechartTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.rbt.stop()
 
-    async def test_constructing_state_starts_its_statechart(self) -> None:
+    async def test_constructing_state_starts_its_state_machine(self) -> None:
         self.assertEqual(OPEN, await self.order.StatusFromReader(self.context))
 
     async def test_reader_writer_and_transaction_read_status(self) -> None:
@@ -323,7 +325,7 @@ class StatechartTest(unittest.IsolatedAsyncioTestCase):
             (await self.order.Get(self.context)).calls,
         )
 
-    async def test_method_that_fails_leaves_statechart_as_it_was(
+    async def test_method_that_fails_leaves_state_machine_as_it_was(
         self,
     ) -> None:
         with self.assertRaises(Order.PayThenFailAborted):
@@ -336,10 +338,10 @@ class StatechartTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(500, order.owed_cents)
 
     async def test_method_reads_event_that_it_has_enqueued(self) -> None:
-        # Within the method the event is waiting, since the statechart
-        # is run when the method returns.
+        # Within the method the event is waiting, since the state
+        # machine is run when the method returns.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="OPEN",
                 queue=[status_event_from_message(order_pb2.Paid(cents=200))],
             ),
@@ -378,7 +380,7 @@ class StatechartTest(unittest.IsolatedAsyncioTestCase):
             (await self.order.Get(self.context)).calls,
         )
 
-    async def test_inline_writer_that_fails_leaves_statechart_as_it_was(
+    async def test_inline_writer_that_fails_leaves_state_machine_as_it_was(
         self,
     ) -> None:
         await (await self.order.spawn().ChargeThenFail(self.context))
@@ -399,7 +401,7 @@ class StatechartTest(unittest.IsolatedAsyncioTestCase):
             await (await self.order.spawn().StatusFromWorkflow(self.context)),
         )
 
-    async def test_reactive_reader_gets_what_statechart_does(self) -> None:
+    async def test_reactive_reader_gets_what_state_machine_does(self) -> None:
         statuses = self.order.reactively().StatusFromReader(self.context)
 
         status, _ = await anext(statuses)

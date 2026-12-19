@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package shop.v1;
 
-// The events of the statecharts in `transition_test.py`.
+// The events of the state machines in `transition_test.py`.
 
 message Cancelled {}
 

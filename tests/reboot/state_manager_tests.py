@@ -15,7 +15,7 @@ from rbt.v1alpha1.errors_pb2 import (
     TransactionShouldRetry,
     Unavailable,
 )
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.aborted import SystemAborted
 from reboot.aio.contexts import (
     ContextT,
@@ -339,20 +339,20 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state.name, 'Jonathan')
             self.assertEqual(state.adjective, 'best')
 
-    async def test_writer_stores_statechart_status_with_state(self) -> None:
-        """Test that a writer stores the statechart status that an actor
-        has with the actor's new state, since storing an actor replaces
-        what is stored for it.
+    async def test_writer_stores_state_machine_status_with_state(self) -> None:
+        """Test that a writer stores the state machine status that an
+        actor has with the actor's new state, since storing an actor
+        replaces what is stored for it.
         """
         client = DatabaseClient(self.sidecar.address)
 
         state_type = MyGreeterServicer.__state_type_name__
         state_ref = StateRef.from_id(state_type, "test-1234")
 
-        statechart_status = statechart_pb2.Status(
+        state_machine_status = state_machine_pb2.Status(
             active="OPEN/SHIPPING",
             history={"OPEN": "OPEN/SHIPPING"},
-            queue=[statechart_pb2.Status.Event(event="shop.v1.Cancelled")],
+            queue=[state_machine_pb2.Status.Event(event="shop.v1.Cancelled")],
         )
 
         await client.store(
@@ -365,7 +365,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
                         name='Jonathan',
                         adjective='best',
                     ).SerializeToString(),
-                    statechart_status=statechart_status,
+                    state_machine_status=state_machine_status,
                 )
             ],
             [],
@@ -396,11 +396,11 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             greeter_rbt.Greeter.State.FromString(actor.state).adjective,
             'worst',
         )
-        self.assertEqual(actor.statechart_status, statechart_status)
+        self.assertEqual(actor.state_machine_status, state_machine_status)
 
-    async def test_writer_changes_statechart_status(self) -> None:
-        """Test that a writer whose effects have a statechart status
-        changes where the state's statechart is, and that one whose
+    async def test_writer_changes_state_machine_status(self) -> None:
+        """Test that a writer whose effects have a state machine status
+        changes where the state's state machine is, and that one whose
         effects have none leaves it as it was.
         """
         context = self.create_test_context(
@@ -413,22 +413,25 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             self.create_task_dispatcher_mock(),
             authorize=None,
         ) as (state, writer):
-            self.assertIsNone(self.state_manager.statechart_status(context))
+            self.assertIsNone(self.state_manager.state_machine_status(context))
             await writer.complete(
                 Effects(
                     state=greeter_rbt.Greeter.State(
                         title='Dr', name='Jonathan', adjective='best'
                     ),
-                    statechart_status=statechart_pb2.Status(active="OPEN"),
+                    state_machine_status=state_machine_pb2.Status(
+                        active="OPEN"
+                    ),
                 )
             )
 
         self.assertEqual(
-            self.state_manager.statechart_status(context),
-            statechart_pb2.Status(active="OPEN"),
+            self.state_manager.state_machine_status(context),
+            state_machine_pb2.Status(active="OPEN"),
         )
 
-        # A statechart status alone is stored with the state as it is.
+        # A state machine status alone is stored with the state as it
+        # is.
         async with self.state_manager.writer(
             context,
             MyGreeterServicer.__state_type__,
@@ -437,16 +440,18 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         ) as (state, writer):
             await writer.complete(
                 Effects(
-                    statechart_status=statechart_pb2.Status(active="CLOSED"),
+                    state_machine_status=state_machine_pb2.Status(
+                        active="CLOSED"
+                    ),
                 )
             )
 
         self.assertEqual(
-            self.state_manager.statechart_status(context),
-            statechart_pb2.Status(active="CLOSED"),
+            self.state_manager.state_machine_status(context),
+            state_machine_pb2.Status(active="CLOSED"),
         )
 
-        # Effects without a statechart status leave it as it was.
+        # Effects without a state machine status leave it as it was.
         async with self.state_manager.writer(
             context,
             MyGreeterServicer.__state_type__,
@@ -462,16 +467,16 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             )
 
         self.assertEqual(
-            self.state_manager.statechart_status(context),
-            statechart_pb2.Status(active="CLOSED"),
+            self.state_manager.state_machine_status(context),
+            state_machine_pb2.Status(active="CLOSED"),
         )
 
-    async def test_statechart_status_change_notifies_streaming_readers(
+    async def test_state_machine_status_change_notifies_streaming_readers(
         self,
     ) -> None:
-        """Test that a writer that changes only the statechart status
+        """Test that a writer that changes only the state machine status
         notifies a streaming reader, since what a reader returns may
-        depend on where the statechart is.
+        depend on where the state machine is.
         """
         context = self.create_test_context(
             WriterContext, MyGreeterServicer, "test-1234"
@@ -488,7 +493,9 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
                     state=greeter_rbt.Greeter.State(
                         title='Dr', name='Jonathan', adjective='best'
                     ),
-                    statechart_status=statechart_pb2.Status(active="OPEN"),
+                    state_machine_status=state_machine_pb2.Status(
+                        active="OPEN"
+                    ),
                 )
             )
 
@@ -511,7 +518,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             ) as (_, writer):
                 await writer.complete(
                     Effects(
-                        statechart_status=statechart_pb2.Status(
+                        state_machine_status=state_machine_pb2.Status(
                             active="CLOSED",
                         ),
                     )
@@ -520,14 +527,14 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             state = await states.__anext__()
             self.assertEqual(state.name, 'Jonathan')
             self.assertEqual(
-                self.state_manager.statechart_status(context),
-                statechart_pb2.Status(active="CLOSED"),
+                self.state_manager.state_machine_status(context),
+                state_machine_pb2.Status(active="CLOSED"),
             )
 
-    async def test_import_actor_imports_statechart_status(self) -> None:
-        """Test that importing an actor with a statechart status gives
-        the actor that statechart status, and that importing it without
-        one leaves it with none, since importing overwrites.
+    async def test_import_actor_imports_state_machine_status(self) -> None:
+        """Test that importing an actor with a state machine status
+        gives the actor that state machine status, and that importing it
+        without one leaves it with none, since importing overwrites.
         """
         state_type = MyGreeterServicer.__state_type_name__
         state_ref = StateRef.from_id(state_type, "test-1234")
@@ -539,12 +546,12 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             state_type,
             state_ref,
             greeter_rbt.Greeter.State(name='Jonathan'),
-            statechart_status=statechart_pb2.Status(active="OPEN"),
+            state_machine_status=state_machine_pb2.Status(active="OPEN"),
         )
 
         self.assertEqual(
-            self.state_manager.statechart_status(context),
-            statechart_pb2.Status(active="OPEN"),
+            self.state_manager.state_machine_status(context),
+            state_machine_pb2.Status(active="OPEN"),
         )
 
         await self.state_manager.import_actor(
@@ -553,10 +560,10 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             greeter_rbt.Greeter.State(name='Jonathan'),
         )
 
-        self.assertIsNone(self.state_manager.statechart_status(context))
+        self.assertIsNone(self.state_manager.state_machine_status(context))
 
-    async def test_export_items_exports_statechart_status(self) -> None:
-        """Test that an actor is exported with its statechart status."""
+    async def test_export_items_exports_state_machine_status(self) -> None:
+        """Test that an actor is exported with its state machine status."""
         state_type = MyGreeterServicer.__state_type_name__
         state_ref = StateRef.from_id(state_type, "test-1234")
 
@@ -564,7 +571,7 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             state_type,
             state_ref,
             greeter_rbt.Greeter.State(name='Jonathan'),
-            statechart_status=statechart_pb2.Status(active="OPEN"),
+            state_machine_status=state_machine_pb2.Status(active="OPEN"),
         )
 
         actors = [
@@ -575,12 +582,12 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(actors), 1)
         self.assertEqual(
-            actors[0].statechart_status,
-            statechart_pb2.Status(active="OPEN"),
+            actors[0].state_machine_status,
+            state_machine_pb2.Status(active="OPEN"),
         )
 
-    async def test_statechart_status_is_a_copy(self) -> None:
-        """Test that changing the statechart status that the state
+    async def test_state_machine_status_is_a_copy(self) -> None:
+        """Test that changing the state machine status that the state
         manager returns does not change the one that it holds.
         """
         context = self.create_test_context(
@@ -596,17 +603,19 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
             await writer.complete(
                 Effects(
                     state=greeter_rbt.Greeter.State(),
-                    statechart_status=statechart_pb2.Status(active="OPEN"),
+                    state_machine_status=state_machine_pb2.Status(
+                        active="OPEN"
+                    ),
                 )
             )
 
-        statechart_status = self.state_manager.statechart_status(context)
-        assert statechart_status is not None
-        statechart_status.active = "CLOSED"
+        state_machine_status = self.state_manager.state_machine_status(context)
+        assert state_machine_status is not None
+        state_machine_status.active = "CLOSED"
 
         self.assertEqual(
-            self.state_manager.statechart_status(context),
-            statechart_pb2.Status(active="OPEN"),
+            self.state_manager.state_machine_status(context),
+            state_machine_pb2.Status(active="OPEN"),
         )
 
     async def test_multiple_readers(self) -> None:
@@ -1997,41 +2006,45 @@ class TransactionTest(unittest.IsolatedAsyncioTestCase):
         await surviving_waiter
         self.assertTrue(transaction.committed())
 
-    async def test_rollback_restores_statechart_status(self) -> None:
+    async def test_rollback_restores_state_machine_status(self) -> None:
         """Rolling back to the snapshot of a nested transaction restores
-        the statechart status from before it."""
+        the state machine status from before it."""
         transaction = self._transaction()
         transaction.state = greeter_rbt.Greeter.State(name='Jonathan')
-        transaction.statechart_status = statechart_pb2.Status(active="OPEN")
+        transaction.state_machine_status = state_machine_pb2.Status(
+            active="OPEN"
+        )
 
         transaction._push_snapshot(transaction.ids + [uuid.uuid4()])
         snapshot = transaction._snapshots[-1]
 
-        # The nested transaction changes the statechart status that the
-        # snapshot was taken of, which the snapshot has a copy of.
-        transaction.statechart_status.active = "CLOSED"
+        # The nested transaction changes the state machine status that
+        # the snapshot was taken of, which the snapshot has a copy of.
+        transaction.state_machine_status.active = "CLOSED"
 
         transaction._rollback(snapshot, lock=Lock())
 
         self.assertEqual(
-            transaction.statechart_status,
-            statechart_pb2.Status(active="OPEN"),
+            transaction.state_machine_status,
+            state_machine_pb2.Status(active="OPEN"),
         )
 
-    async def test_rollback_removes_statechart_status(self) -> None:
+    async def test_rollback_removes_state_machine_status(self) -> None:
         """Rolling back to the snapshot of a nested transaction that
-        there was no statechart status before leaves none."""
+        there was no state machine status before leaves none."""
         transaction = self._transaction()
         transaction.state = greeter_rbt.Greeter.State(name='Jonathan')
 
         transaction._push_snapshot(transaction.ids + [uuid.uuid4()])
         snapshot = transaction._snapshots[-1]
 
-        transaction.statechart_status = statechart_pb2.Status(active="OPEN")
+        transaction.state_machine_status = state_machine_pb2.Status(
+            active="OPEN"
+        )
 
         transaction._rollback(snapshot, lock=Lock())
 
-        self.assertIsNone(transaction.statechart_status)
+        self.assertIsNone(transaction.state_machine_status)
 
 
 class EffectsRequiresExclusiveTest(unittest.TestCase):
@@ -2067,15 +2080,15 @@ class EffectsRequiresExclusiveTest(unittest.TestCase):
             )
         )
 
-    def test_statechart_status_is_mutation(self) -> None:
-        """Effects that have a statechart status change where the
-        state's statechart is, even with the state as it was."""
+    def test_state_machine_status_is_mutation(self) -> None:
+        """Effects that have a state machine status change where the
+        state's state machine is, even with the state as it was."""
         state = self._state(title="Dr", name="Jonathan", adjective="best")
         initial_state_bytes = state.SerializeToString(deterministic=True)
         self.assertTrue(
             Effects(
                 state=state,
-                statechart_status=statechart_pb2.Status(active="OPEN"),
+                state_machine_status=state_machine_pb2.Status(active="OPEN"),
             ).requires_exclusive(initial_state_bytes=initial_state_bytes)
         )
 

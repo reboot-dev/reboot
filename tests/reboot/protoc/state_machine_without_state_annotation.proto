@@ -12,8 +12,8 @@ message Echo {
 }
 
 message Note {
-  // TESTS: only a Reboot state can have a statechart.
-  option (rbt.v1alpha1.statechart) = {
+  // TESTS: only a Reboot state can have a state machine.
+  option (rbt.v1alpha1.state_machine) = {
     initial: "DRAFT"
     states { name: "DRAFT" }
   };

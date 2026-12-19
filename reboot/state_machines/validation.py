@@ -1,17 +1,17 @@
-"""Checks a `rbt.v1alpha1.statecharts.Statechart` message against the
+"""Checks a `rbt.v1alpha1.state_machines.StateMachine` message against the
 rules that the message alone can break, without running anything.
 
 A state is identified by its hierarchical state name: the names of the
 states it is within, outermost first, and then its own name, separated
 by `/`. The state `WAITING` within the state `FOO` is `FOO/WAITING`,
-and a state of the statechart itself is just its own name.
+and a state of the state machine itself is just its own name.
 """
 from __future__ import annotations
 
 import itertools
 import keyword
 import re
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from typing import Iterable, Iterator, Optional, overload
 
 # What separates the names in a hierarchical state name, as in
@@ -27,7 +27,7 @@ def make_hierarchical_state_name(
     """Returns the hierarchical state name of the state named
     `state_name`. `hierarchical_superstate_name` is the hierarchical
     state name of the state that it is a substate of, or `None` if it
-    is a state of the statechart itself."""
+    is a state of the state machine itself."""
     if hierarchical_superstate_name is None:
         return state_name
     return (
@@ -37,14 +37,14 @@ def make_hierarchical_state_name(
 
 
 def _hierarchical_state_names(
-    states: Iterable[statechart_pb2.Statechart.State],
+    states: Iterable[state_machine_pb2.StateMachine.State],
     *,
     hierarchical_superstate_name: Optional[str],
 ) -> list[str]:
     """Returns the hierarchical state name of each of `states`, and of
     every state within them. `hierarchical_superstate_name` is the
     hierarchical state name of the state that `states` are the
-    substates of, or `None` if they are the states of the statechart
+    substates of, or `None` if they are the states of the state machine
     itself."""
     hierarchical_state_names: list[str] = []
 
@@ -73,7 +73,7 @@ _SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 def _method_name_problem(method: str) -> Optional[str]:
     """Returns what is wrong with `method` as the name of a method of
     a state type's implementation, to follow "which" in a message, or
-    `None` if nothing is. A statechart names a method the way that it
+    `None` if nothing is. A state machine names a method the way that it
     is implemented in Python."""
     if _SNAKE_CASE.fullmatch(method) is None:
         return "is not in snake case, as `is_paid_in_full` is"
@@ -82,7 +82,7 @@ def _method_name_problem(method: str) -> Optional[str]:
     return None
 
 
-def _check_call(call: statechart_pb2.Statechart.Call) -> list[str]:
+def _check_call(call: state_machine_pb2.StateMachine.Call) -> list[str]:
     """Returns every problem with `call`: it has a description, and it
     names a method, by a name that a method can have."""
     problems: list[str] = []
@@ -103,7 +103,7 @@ def _check_call(call: statechart_pb2.Statechart.Call) -> list[str]:
     return problems
 
 
-def _check_inject(inject: statechart_pb2.Statechart.Inject) -> list[str]:
+def _check_inject(inject: state_machine_pb2.StateMachine.Inject) -> list[str]:
     """Returns every problem with `inject`: it has an event."""
     problems: list[str] = []
 
@@ -114,7 +114,7 @@ def _check_inject(inject: statechart_pb2.Statechart.Inject) -> list[str]:
 
 
 def _check_schedule(
-    schedule: statechart_pb2.Statechart.Schedule,
+    schedule: state_machine_pb2.StateMachine.Schedule,
 ) -> list[str]:
     """Returns every problem with `schedule`: it has a description, it
     names a method, by a name that a method can have, and it says
@@ -142,7 +142,7 @@ def _check_schedule(
     return problems
 
 
-def _check_timer(timer: statechart_pb2.Statechart.Timer) -> list[str]:
+def _check_timer(timer: state_machine_pb2.StateMachine.Timer) -> list[str]:
     """Returns every problem with `timer`: it has an event to enqueue,
     none of its `seconds`, `minutes`, `hours` and `days` is negative,
     and one of them is more than zero."""
@@ -160,7 +160,7 @@ def _check_timer(timer: statechart_pb2.Statechart.Timer) -> list[str]:
 
     for field, delay in delays.items():
         if delay < 0:
-            # `:g` writes the delay the way a statechart does: -30.0
+            # `:g` writes the delay the way a state machine does: -30.0
             # as "-30" and -0.5 as "-0.5".
             problems.append(
                 f"the `timer` has `{field}: {delay:g}`, but a delay cannot "
@@ -178,14 +178,17 @@ def _check_timer(timer: statechart_pb2.Statechart.Timer) -> list[str]:
 
 
 @overload
-def _check_initial(*, statechart: statechart_pb2.Statechart) -> list[str]:
+def _check_initial(
+    *,
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
     ...
 
 
 @overload
 def _check_initial(
     *,
-    state: statechart_pb2.Statechart.State,
+    state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -193,19 +196,19 @@ def _check_initial(
 
 def _check_initial(
     *,
-    statechart: Optional[statechart_pb2.Statechart] = None,
-    state: Optional[statechart_pb2.Statechart.State] = None,
+    state_machine: Optional[state_machine_pb2.StateMachine] = None,
+    state: Optional[state_machine_pb2.StateMachine.State] = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
-    """Returns every problem with where `statechart`, or `state`, and
+    """Returns every problem with where `state_machine`, or `state`, and
     every state within it, is entered: one that has substates has an
     `initial` that names one of them, and one without has none.
     `hierarchical_state_name` is that of `state`."""
-    # `subject` is what a message calls the statechart or the state.
-    if statechart is not None:
-        subject = "the statechart"
-        initial = statechart.initial
-        substates = statechart.states
+    # `subject` is what a message calls the state machine or the state.
+    if state_machine is not None:
+        subject = "the state machine"
+        initial = state_machine.initial
+        substates = state_machine.states
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
@@ -242,14 +245,17 @@ def _check_initial(
 
 
 @overload
-def _check_state_names(*, statechart: statechart_pb2.Statechart) -> list[str]:
+def _check_state_names(
+    *,
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
     ...
 
 
 @overload
 def _check_state_names(
     *,
-    state: statechart_pb2.Statechart.State,
+    state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -257,19 +263,19 @@ def _check_state_names(
 
 def _check_state_names(
     *,
-    statechart: Optional[statechart_pb2.Statechart] = None,
-    state: Optional[statechart_pb2.Statechart.State] = None,
+    state_machine: Optional[state_machine_pb2.StateMachine] = None,
+    state: Optional[state_machine_pb2.StateMachine.State] = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
     """Returns every problem with the names of the substates of
-    `statechart`, or of `state`, and of every state within it: each
+    `state_machine`, or of `state`, and of every state within it: each
     substate has a name, which does not contain `/`, and no two
     substates of one state have the same name.
     `hierarchical_state_name` is that of `state`."""
-    # `subject` is what a message calls the statechart or the state.
-    if statechart is not None:
-        subject = "the statechart"
-        substates = statechart.states
+    # `subject` is what a message calls the state machine or the state.
+    if state_machine is not None:
+        subject = "the state machine"
+        substates = state_machine.states
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
@@ -318,7 +324,7 @@ def _check_state_names(
 @overload
 def _check_transitions(
     *,
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     all_hierarchical_state_names: frozenset[str],
 ) -> list[str]:
     ...
@@ -327,7 +333,7 @@ def _check_transitions(
 @overload
 def _check_transitions(
     *,
-    state: statechart_pb2.Statechart.State,
+    state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
     all_hierarchical_state_names: frozenset[str],
 ) -> list[str]:
@@ -336,12 +342,12 @@ def _check_transitions(
 
 def _check_transitions(
     *,
-    statechart: Optional[statechart_pb2.Statechart] = None,
-    state: Optional[statechart_pb2.Statechart.State] = None,
+    state_machine: Optional[state_machine_pb2.StateMachine] = None,
+    state: Optional[state_machine_pb2.StateMachine.State] = None,
     hierarchical_state_name: Optional[str] = None,
     all_hierarchical_state_names: frozenset[str],
 ) -> list[str]:
-    """Returns every problem with the transitions of `statechart`, or
+    """Returns every problem with the transitions of `state_machine`, or
     of `state`, and of every state within it: each transition is an
     `on` or a `when`, an `on` has an event and its guard, if it has
     one, names a method, a `when` has a description and a condition
@@ -350,12 +356,12 @@ def _check_transitions(
     `inject`, and the `to` of either, if it has one, is the
     hierarchical state name of a state. `hierarchical_state_name` is
     that of `state`, and `all_hierarchical_state_names` are those of
-    every state of the statechart."""
-    # `subject` is what a message calls the statechart or the state.
-    if statechart is not None:
-        subject = "the statechart"
-        transitions = statechart.transitions
-        substates = statechart.states
+    every state of the state machine."""
+    # `subject` is what a message calls the state machine or the state.
+    if state_machine is not None:
+        subject = "the state machine"
+        transitions = state_machine.transitions
+        substates = state_machine.states
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
@@ -500,14 +506,17 @@ def _check_transitions(
 
 
 @overload
-def _check_entries(*, statechart: statechart_pb2.Statechart) -> list[str]:
+def _check_entries(
+    *,
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
     ...
 
 
 @overload
 def _check_entries(
     *,
-    state: statechart_pb2.Statechart.State,
+    state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -515,19 +524,19 @@ def _check_entries(
 
 def _check_entries(
     *,
-    statechart: Optional[statechart_pb2.Statechart] = None,
-    state: Optional[statechart_pb2.Statechart.State] = None,
+    state_machine: Optional[state_machine_pb2.StateMachine] = None,
+    state: Optional[state_machine_pb2.StateMachine.State] = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
-    """Returns every problem with the entries of `statechart`, or of
+    """Returns every problem with the entries of `state_machine`, or of
     `state`, and of every state within it: each entry is a `call`, an
     `inject`, a `schedule` or a `timer`. `hierarchical_state_name` is
     that of `state`."""
-    # `subject` is what a message calls the statechart or the state.
-    if statechart is not None:
-        subject = "the statechart"
-        entries = statechart.entry
-        substates = statechart.states
+    # `subject` is what a message calls the state machine or the state.
+    if state_machine is not None:
+        subject = "the state machine"
+        entries = state_machine.entry
+        substates = state_machine.states
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
@@ -571,14 +580,17 @@ def _check_entries(
 
 
 @overload
-def _check_exits(*, statechart: statechart_pb2.Statechart) -> list[str]:
+def _check_exits(
+    *,
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
     ...
 
 
 @overload
 def _check_exits(
     *,
-    state: statechart_pb2.Statechart.State,
+    state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -586,19 +598,19 @@ def _check_exits(
 
 def _check_exits(
     *,
-    statechart: Optional[statechart_pb2.Statechart] = None,
-    state: Optional[statechart_pb2.Statechart.State] = None,
+    state_machine: Optional[state_machine_pb2.StateMachine] = None,
+    state: Optional[state_machine_pb2.StateMachine.State] = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
-    """Returns every problem with the exits of `statechart`, or of
+    """Returns every problem with the exits of `state_machine`, or of
     `state`, and of every state within it: each exit is a `call` or an
-    `inject`, and no exit of the statechart itself injects an event.
+    `inject`, and no exit of the state machine itself injects an event.
     `hierarchical_state_name` is that of `state`."""
-    # `subject` is what a message calls the statechart or the state.
-    if statechart is not None:
-        subject = "the statechart"
-        exits = statechart.exit
-        substates = statechart.states
+    # `subject` is what a message calls the state machine or the state.
+    if state_machine is not None:
+        subject = "the state machine"
+        exits = state_machine.exit
+        substates = state_machine.states
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
@@ -621,16 +633,16 @@ def _check_exits(
                     "`inject`",
                 )
 
-    # The statechart is exited when it has entered a final state of
+    # The state machine is exited when it has entered a final state of
     # its own, and a final state has no transitions: none would fire
     # for an event that is injected then.
-    if statechart is not None and any(
+    if state_machine is not None and any(
         exit.HasField("inject") or
         (exit.HasField("call") and len(exit.call.inline.injects) > 0)
         for exit in exits
     ):
         problems.append(
-            "the statechart cannot inject an event in an `exit`: it is in "
+            "the state machine cannot inject an event in an `exit`: it is in "
             "a final state by then, so no transition fires for the event",
         )
 
@@ -649,7 +661,7 @@ def _check_exits(
 
 
 def _check_final(
-    state: statechart_pb2.Statechart.State,
+    state: state_machine_pb2.StateMachine.State,
     *,
     hierarchical_state_name: str,
 ) -> list[str]:
@@ -713,8 +725,8 @@ def _check_final(
 
 
 def _states_and_substates(
-    states: Iterable[statechart_pb2.Statechart.State],
-) -> Iterator[statechart_pb2.Statechart.State]:
+    states: Iterable[state_machine_pb2.StateMachine.State],
+) -> Iterator[state_machine_pb2.StateMachine.State]:
     """Yields each of `states`, and every state within them."""
     for state in states:
         yield state
@@ -722,9 +734,9 @@ def _states_and_substates(
 
 
 def states_by_hierarchical_state_name(
-    statechart: statechart_pb2.Statechart,
-) -> dict[str, statechart_pb2.Statechart.State]:
-    """Returns each state of `statechart`, and every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> dict[str, state_machine_pb2.StateMachine.State]:
+    """Returns each state of `state_machine`, and every state within
     them, by its hierarchical state name."""
     # `_hierarchical_state_names` and `_states_and_substates` both go
     # through the states in the order they are written, each state
@@ -732,10 +744,10 @@ def states_by_hierarchical_state_name(
     return dict(
         zip(
             _hierarchical_state_names(
-                statechart.states,
+                state_machine.states,
                 hierarchical_superstate_name=None,
             ),
-            _states_and_substates(statechart.states),
+            _states_and_substates(state_machine.states),
         ),
     )
 
@@ -756,174 +768,176 @@ def hierarchical_state_name_and_superstate_names(
 
 
 def _entries(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Entry]:
-    """Yields every `entry` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Entry]:
+    """Yields every `entry` of `state_machine` and of every state within
     it."""
-    yield from statechart.entry
-    for state in _states_and_substates(statechart.states):
+    yield from state_machine.entry
+    for state in _states_and_substates(state_machine.states):
         yield from state.entry
 
 
 def _exits(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Exit]:
-    """Yields every `exit` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Exit]:
+    """Yields every `exit` of `state_machine` and of every state within
     it."""
-    yield from statechart.exit
-    for state in _states_and_substates(statechart.states):
+    yield from state_machine.exit
+    for state in _states_and_substates(state_machine.states):
         yield from state.exit
 
 
 def _transitions(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Transition]:
-    """Yields every transition of `statechart` and of every state
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Transition]:
+    """Yields every transition of `state_machine` and of every state
     within it."""
-    yield from statechart.transitions
-    for state in _states_and_substates(statechart.states):
+    yield from state_machine.transitions
+    for state in _states_and_substates(state_machine.states):
         yield from state.transitions
 
 
 def on_transitions(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.On]:
-    """Yields every `on` transition of `statechart` and of every state
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.On]:
+    """Yields every `on` transition of `state_machine` and of every state
     within it."""
-    for transition in _transitions(statechart):
+    for transition in _transitions(state_machine):
         if transition.WhichOneof("transition") == "on":
             yield transition.on
 
 
 def when_transitions(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.When]:
-    """Yields every `when` transition of `statechart` and of every
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.When]:
+    """Yields every `when` transition of `state_machine` and of every
     state within it."""
-    for transition in _transitions(statechart):
+    for transition in _transitions(state_machine):
         if transition.WhichOneof("transition") == "when":
             yield transition.when
 
 
 def _entry_calls(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Call]:
-    """Yields every `call` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` and of every state within
     it that is an `entry`."""
-    for entry in _entries(statechart):
+    for entry in _entries(state_machine):
         if entry.WhichOneof("entry") == "call":
             yield entry.call
 
 
 def _exit_calls(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Call]:
-    """Yields every `call` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` and of every state within
     it that is an `exit`."""
-    for exit in _exits(statechart):
+    for exit in _exits(state_machine):
         if exit.WhichOneof("exit") == "call":
             yield exit.call
 
 
 def _on_calls(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Call]:
-    """Yields every `call` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` and of every state within
     it that is an action of an `on` transition."""
-    for on in on_transitions(statechart):
+    for on in on_transitions(state_machine):
         for action in on.actions:
             if action.WhichOneof("action") == "call":
                 yield action.call
 
 
 def _when_calls(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Call]:
-    """Yields every `call` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` and of every state within
     it that is an action of a `when` transition."""
-    for when in when_transitions(statechart):
+    for when in when_transitions(state_machine):
         for action in when.actions:
             if action.WhichOneof("action") == "call":
                 yield action.call
 
 
 def calls(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Call]:
-    """Yields every `call` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
     `on` or a `when` transition."""
-    yield from _entry_calls(statechart)
-    yield from _exit_calls(statechart)
-    yield from _on_calls(statechart)
-    yield from _when_calls(statechart)
+    yield from _entry_calls(state_machine)
+    yield from _exit_calls(state_machine)
+    yield from _on_calls(state_machine)
+    yield from _when_calls(state_machine)
 
 
 def schedules(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Schedule]:
-    """Yields every `schedule` of `statechart` and of every state
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Schedule]:
+    """Yields every `schedule` of `state_machine` and of every state
     within it."""
-    for entry in _entries(statechart):
+    for entry in _entries(state_machine):
         if entry.WhichOneof("entry") == "schedule":
             yield entry.schedule
 
 
 def _injects(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Inject]:
-    """Yields every `inject` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Inject]:
+    """Yields every `inject` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
     `on` or a `when` transition."""
-    for entry in _entries(statechart):
+    for entry in _entries(state_machine):
         if entry.WhichOneof("entry") == "inject":
             yield entry.inject
 
-    for exit in _exits(statechart):
+    for exit in _exits(state_machine):
         if exit.WhichOneof("exit") == "inject":
             yield exit.inject
 
-    for on in on_transitions(statechart):
+    for on in on_transitions(state_machine):
         for action in on.actions:
             if action.WhichOneof("action") == "inject":
                 yield action.inject
 
-    for when in when_transitions(statechart):
+    for when in when_transitions(state_machine):
         for action in when.actions:
             if action.WhichOneof("action") == "inject":
                 yield action.inject
 
 
 def _timers(
-    statechart: statechart_pb2.Statechart,
-) -> Iterator[statechart_pb2.Statechart.Timer]:
-    """Yields every `timer` of `statechart` and of every state within
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Timer]:
+    """Yields every `timer` of `state_machine` and of every state within
     it."""
-    for entry in _entries(statechart):
+    for entry in _entries(state_machine):
         if entry.WhichOneof("entry") == "timer":
             yield entry.timer
 
 
-def _check_events(statechart: statechart_pb2.Statechart) -> list[str]:
-    """Returns every problem with the events of `statechart`: each
+def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
+    """Returns every problem with the events of `state_machine`: each
     event that it mentions, as the event of an `on` transition or as
     one that it injects or enqueues, is one of its `events`, and each
     event that it injects or enqueues is the event of an `on`
     transition."""
     problems: list[str] = []
 
-    events_of_on_transitions = {on.event for on in on_transitions(statechart)}
+    events_of_on_transitions = {
+        on.event for on in on_transitions(state_machine)
+    }
 
     # The event of each `inject`, and each event that a `call` may
     # inject.
-    injected_events = {inject.event for inject in _injects(statechart)}
-    for call in calls(statechart):
+    injected_events = {inject.event for inject in _injects(state_machine)}
+    for call in calls(state_machine):
         injected_events.update(call.inline.injects)
 
     # The event of each `timer`, and each event that a `schedule` may
     # enqueue.
-    enqueued_events = {timer.enqueue.event for timer in _timers(statechart)}
-    for schedule in schedules(statechart):
+    enqueued_events = {timer.enqueue.event for timer in _timers(state_machine)}
+    for schedule in schedules(state_machine):
         enqueued_events.update(schedule.inline.enqueues)
 
     injected_and_enqueued_events = injected_events | enqueued_events
@@ -936,9 +950,9 @@ def _check_events(statechart: statechart_pb2.Statechart) -> list[str]:
 
     mentioned_events = events_of_on_transitions | injected_and_enqueued_events
 
-    for event in sorted(mentioned_events - set(statechart.events)):
+    for event in sorted(mentioned_events - set(state_machine.events)):
         problems.append(
-            f"the statechart mentions the event `{event}`, which is not "
+            f"the state machine mentions the event `{event}`, which is not "
             "one of its `events`",
         )
 
@@ -946,32 +960,33 @@ def _check_events(statechart: statechart_pb2.Statechart) -> list[str]:
         injected_and_enqueued_events - events_of_on_transitions,
     ):
         problems.append(
-            f"the statechart injects or enqueues the event `{event}`, but "
+            f"the state machine injects or enqueues the event `{event}`, but "
             "has no `on` transition for it",
         )
 
     return problems
 
 
-def _check_methods(statechart: statechart_pb2.Statechart) -> list[str]:
-    """Returns every problem with the methods of `statechart`: no
+def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
+    """Returns every problem with the methods of `state_machine`: no
     method is named by two of a `condition`, a `guard`, a `call` and a
     `schedule`, and no method is named both by a `call` that is given
     an event and by one that is given none."""
     problems: list[str] = []
 
     condition_methods = {
-        when.condition.inline.method for when in when_transitions(statechart)
+        when.condition.inline.method
+        for when in when_transitions(state_machine)
     }
     guard_methods = {
-        on.guard.inline.method for on in on_transitions(statechart)
+        on.guard.inline.method for on in on_transitions(state_machine)
     }
-    call_methods = {call.inline.method for call in calls(statechart)}
+    call_methods = {call.inline.method for call in calls(state_machine)}
     schedule_methods = {
-        schedule.inline.method for schedule in schedules(statechart)
+        schedule.inline.method for schedule in schedules(state_machine)
     }
 
-    # The methods that the statechart names, by what names them.
+    # The methods that the state machine names, by what names them.
     methods = {
         "condition": condition_methods,
         "guard": guard_methods,
@@ -998,13 +1013,13 @@ def _check_methods(statechart: statechart_pb2.Statechart) -> list[str]:
     # event. A method takes an event or it does not, so every `call`
     # that names it must agree on whether it is given one.
     methods_given_event = {
-        call.inline.method for call in _on_calls(statechart)
+        call.inline.method for call in _on_calls(state_machine)
     }
     methods_given_no_event = {
         call.inline.method for call in itertools.chain(
-            _entry_calls(statechart),
-            _exit_calls(statechart),
-            _when_calls(statechart),
+            _entry_calls(state_machine),
+            _exit_calls(state_machine),
+            _when_calls(state_machine),
         )
     }
     for method in sorted(methods_given_event & methods_given_no_event):
@@ -1019,8 +1034,10 @@ def _check_methods(statechart: statechart_pb2.Statechart) -> list[str]:
     return problems
 
 
-def _check_event_methods(statechart: statechart_pb2.Statechart) -> list[str]:
-    """Returns every problem with the event methods of `statechart`:
+def _check_event_methods(
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
+    """Returns every problem with the event methods of `state_machine`:
     each names a method, by a name that a method can have, which no
     other one names and which is no `condition`, `guard`, `call` or
     `schedule`; and each has an event, which is one of the `events`,
@@ -1029,17 +1046,20 @@ def _check_event_methods(statechart: statechart_pb2.Statechart) -> list[str]:
     problems: list[str] = []
 
     other_methods = {
-        when.condition.inline.method for when in when_transitions(statechart)
-    } | {on.guard.inline.method for on in on_transitions(statechart)} | {
-        call.inline.method for call in calls(statechart)
-    } | {schedule.inline.method for schedule in schedules(statechart)}
+        when.condition.inline.method
+        for when in when_transitions(state_machine)
+    } | {on.guard.inline.method for on in on_transitions(state_machine)} | {
+        call.inline.method for call in calls(state_machine)
+    } | {schedule.inline.method for schedule in schedules(state_machine)}
 
-    events_of_on_transitions = {on.event for on in on_transitions(statechart)}
+    events_of_on_transitions = {
+        on.event for on in on_transitions(state_machine)
+    }
 
     methods: set[str] = set()
     events: set[str] = set()
 
-    for event_method in statechart.event_methods:
+    for event_method in state_machine.event_methods:
         if not event_method.method:
             problems.append("an event method has no `method`")
         else:
@@ -1068,16 +1088,16 @@ def _check_event_methods(statechart: statechart_pb2.Statechart) -> list[str]:
             )
             continue
 
-        if event_method.event not in statechart.events:
+        if event_method.event not in state_machine.events:
             problems.append(
                 f"the event method `{event_method.method}` has the event "
                 f"`{event_method.event}`, which is not one of the `events` "
-                "of the statechart",
+                "of the state machine",
             )
         elif event_method.event not in events_of_on_transitions:
             problems.append(
                 f"the event method `{event_method.method}` has the event "
-                f"`{event_method.event}`, but the statechart has no `on` "
+                f"`{event_method.event}`, but the state machine has no `on` "
                 "transition for it",
             )
         if event_method.event in events:
@@ -1091,22 +1111,22 @@ def _check_event_methods(statechart: statechart_pb2.Statechart) -> list[str]:
 
 
 def event_methods(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
 ) -> dict[str, str]:
-    """Returns the event of each event method of `statechart`, by the
+    """Returns the event of each event method of `state_machine`, by the
     method."""
     return {
         event_method.method: event_method.event
-        for event_method in statechart.event_methods
+        for event_method in state_machine.event_methods
     }
 
 
 def _check_states_are_reachable(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
 ) -> list[str]:
-    """Returns every problem with reaching the states of `statechart`:
+    """Returns every problem with reaching the states of `state_machine`:
     each state is reachable. A state is reachable by being the
-    `initial` of the statechart or of a state that a transition goes
+    `initial` of the state machine or of a state that a transition goes
     to, by being the `to` of a transition that can fire, or by having
     a reachable state within it. A transition can fire once a state
     that has it, or inherits it, is reachable: one that has no states
@@ -1114,15 +1134,15 @@ def _check_states_are_reachable(
     ever holds is not considered."""
     problems: list[str] = []
 
-    states = states_by_hierarchical_state_name(statechart)
+    states = states_by_hierarchical_state_name(state_machine)
 
     # The hierarchical state names that an `initial` or a `to` leads
     # to: those that have been followed, and those still to follow.
     followed: set[str] = set()
     to_follow: list[str] = []
-    # A statechart without states has no `initial` to follow.
-    if len(statechart.states) > 0:
-        to_follow.append(statechart.initial)
+    # A state machine without states has no `initial` to follow.
+    if len(state_machine.states) > 0:
+        to_follow.append(state_machine.initial)
 
     while len(to_follow) > 0:
         hierarchical_state_name = to_follow.pop()
@@ -1162,8 +1182,8 @@ def _check_states_are_reachable(
 
             # A state that is not final has its own transitions and
             # inherits those of every state it is within, and of the
-            # statechart, so each of them can fire.
-            transitions = list(statechart.transitions)
+            # state machine, so each of them can fire.
+            transitions = list(state_machine.transitions)
             transitions.extend(state.transitions)
             for hierarchical_superstate_name in hierarchical_superstate_names:
                 transitions.extend(
@@ -1200,28 +1220,30 @@ def _check_states_are_reachable(
     return problems
 
 
-def check_statechart(statechart: statechart_pb2.Statechart) -> list[str]:
-    """Returns every problem with `statechart`, each as a message for
-    the statechart's author. A statechart without problems returns
+def check_state_machine(
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
+    """Returns every problem with `state_machine`, each as a message for
+    the state machine's author. A state machine without problems returns
     none."""
     problems: list[str] = []
 
-    problems.extend(_check_state_names(statechart=statechart))
-    problems.extend(_check_initial(statechart=statechart))
-    problems.extend(_check_entries(statechart=statechart))
-    problems.extend(_check_exits(statechart=statechart))
+    problems.extend(_check_state_names(state_machine=state_machine))
+    problems.extend(_check_initial(state_machine=state_machine))
+    problems.extend(_check_entries(state_machine=state_machine))
+    problems.extend(_check_exits(state_machine=state_machine))
     problems.extend(
         _check_transitions(
-            statechart=statechart,
+            state_machine=state_machine,
             all_hierarchical_state_names=frozenset(
                 _hierarchical_state_names(
-                    statechart.states,
+                    state_machine.states,
                     hierarchical_superstate_name=None,
                 ),
             ),
         ),
     )
-    for state in statechart.states:
+    for state in state_machine.states:
         problems.extend(
             _check_final(
                 state,
@@ -1231,13 +1253,13 @@ def check_statechart(statechart: statechart_pb2.Statechart) -> list[str]:
                 ),
             ),
         )
-    problems.extend(_check_events(statechart))
-    problems.extend(_check_methods(statechart))
-    problems.extend(_check_event_methods(statechart))
+    problems.extend(_check_events(state_machine))
+    problems.extend(_check_methods(state_machine))
+    problems.extend(_check_event_methods(state_machine))
     # Which states are reachable follows from every `initial` and
-    # every `to`, so it is only worked out for a statechart that has
+    # every `to`, so it is only worked out for a state machine that has
     # no other problem.
     if len(problems) == 0:
-        problems.extend(_check_states_are_reachable(statechart))
+        problems.extend(_check_states_are_reachable(state_machine))
 
     return problems

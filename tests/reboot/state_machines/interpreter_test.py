@@ -1,24 +1,24 @@
 import unittest
 from google.protobuf import text_format
-from rbt.v1alpha1.statecharts import statechart_pb2
-from reboot.statecharts import interpreter
-from reboot.statecharts.events import status_event_from_message
-from tests.reboot.statecharts import order_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.state_machines import interpreter
+from reboot.state_machines.events import status_event_from_message
+from tests.reboot.state_machines import order_pb2
 from typing import Optional
 
-# The statechart that the tests run. Its guard, its condition and each
-# of its calls is a method of `Servicer` below.
+# The state machine that the tests run. Its guard, its condition and
+# each of its calls is a method of `Servicer` below.
 #
 # It starts in `OPEN/UNPAID`. There, a `Paid` of at least what is owed
 # records the payment and closes the order, and so does the order
 # being cancelled. Leaving `UNPAID` injects a `Settled`, and recording
 # a payment of more than is owed injects a `Refunded` of the rest.
 # `CLOSED` handles each event with a call and stays where it is.
-STATECHART = text_format.Parse(
+STATE_MACHINE = text_format.Parse(
     """
-    events: "tests.reboot.statecharts.Paid"
-    events: "tests.reboot.statecharts.Refunded"
-    events: "tests.reboot.statecharts.Settled"
+    events: "tests.reboot.state_machines.Paid"
+    events: "tests.reboot.state_machines.Refunded"
+    events: "tests.reboot.state_machines.Settled"
     initial: "OPEN"
     entry { call { description: "Open" inline { method: "open" } } }
     states {
@@ -34,10 +34,10 @@ STATECHART = text_format.Parse(
         exit {
           call { description: "Exit" inline { method: "exit_unpaid" } }
         }
-        exit { inject { event: "tests.reboot.statecharts.Settled" } }
+        exit { inject { event: "tests.reboot.state_machines.Settled" } }
         transitions {
           on {
-            event: "tests.reboot.statecharts.Paid"
+            event: "tests.reboot.state_machines.Paid"
             guard {
               description: "The coin is at least the fare"
               inline { method: "is_enough" }
@@ -47,7 +47,7 @@ STATECHART = text_format.Parse(
                 description: "Record"
                 inline {
                   method: "record"
-                  injects: "tests.reboot.statecharts.Refunded"
+                  injects: "tests.reboot.state_machines.Refunded"
                 }
               }
             }
@@ -73,7 +73,7 @@ STATECHART = text_format.Parse(
       }
       transitions {
         on {
-          event: "tests.reboot.statecharts.Paid"
+          event: "tests.reboot.state_machines.Paid"
           actions {
             call { description: "Late" inline { method: "pay_late" } }
           }
@@ -81,7 +81,7 @@ STATECHART = text_format.Parse(
       }
       transitions {
         on {
-          event: "tests.reboot.statecharts.Refunded"
+          event: "tests.reboot.state_machines.Refunded"
           actions {
             call { description: "Refund" inline { method: "refund" } }
           }
@@ -89,7 +89,7 @@ STATECHART = text_format.Parse(
       }
       transitions {
         on {
-          event: "tests.reboot.statecharts.Settled"
+          event: "tests.reboot.state_machines.Settled"
           actions {
             call { description: "Settle" inline { method: "settle" } }
           }
@@ -97,12 +97,12 @@ STATECHART = text_format.Parse(
       }
     }
     """,
-    statechart_pb2.Statechart(),
+    state_machine_pb2.StateMachine(),
 )
 
 
 class Servicer:
-    """Has each method that `STATECHART` names. Each call adds what it
+    """Has each method that `STATE_MACHINE` names. Each call adds what it
     is, and the event that it was given if it was given one, to
     `called`. The guard and the condition add what they were asked to
     `asked`."""
@@ -175,46 +175,46 @@ class Servicer:
 
 
 class RunTest(unittest.TestCase):
-    """Tests `run` with `STATECHART` and a `Servicer`."""
+    """Tests `run` with `STATE_MACHINE` and a `Servicer`."""
 
-    def test_statechart_that_has_not_started_starts(self) -> None:
+    def test_state_machine_that_has_not_started_starts(self) -> None:
         servicer = Servicer()
-        status = statechart_pb2.Status()
+        status = state_machine_pb2.Status()
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
         )
 
         self.assertEqual(
-            statechart_pb2.Status(active="OPEN/UNPAID"),
+            state_machine_pb2.Status(active="OPEN/UNPAID"),
             status_after,
         )
         # The status that `run` was given is left as it was.
-        self.assertEqual(statechart_pb2.Status(), status)
-        # The `entry` of the statechart, and then that of each state
+        self.assertEqual(state_machine_pb2.Status(), status)
+        # The `entry` of the state machine, and then that of each state
         # that is entered, outermost first.
         self.assertEqual(
             [("open",), ("enter_open",), ("enter_unpaid",)],
             servicer.called,
         )
 
-    def test_statechart_without_states_does_nothing(self) -> None:
-        statechart = text_format.Parse(
+    def test_state_machine_without_states_does_nothing(self) -> None:
+        state_machine = text_format.Parse(
             """
-            events: "tests.reboot.statecharts.Paid"
-            transitions { on { event: "tests.reboot.statecharts.Paid" } }
+            events: "tests.reboot.state_machines.Paid"
+            transitions { on { event: "tests.reboot.state_machines.Paid" } }
             """,
-            statechart_pb2.Statechart(),
+            state_machine_pb2.StateMachine(),
         )
-        status = statechart_pb2.Status(
+        status = state_machine_pb2.Status(
             queue=[status_event_from_message(order_pb2.Paid(cents=500))],
         )
 
         status_after = interpreter.run(
-            statechart,
+            state_machine,
             servicer=Servicer(),
             state=order_pb2.Order(),
             status=status,
@@ -222,12 +222,12 @@ class RunTest(unittest.TestCase):
 
         self.assertIsNone(status_after)
 
-    def test_statechart_with_nothing_to_do_is_left_as_it_is(self) -> None:
+    def test_state_machine_with_nothing_to_do_is_left_as_it_is(self) -> None:
         servicer = Servicer()
-        status = statechart_pb2.Status(active="OPEN/UNPAID")
+        status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -242,13 +242,13 @@ class RunTest(unittest.TestCase):
         servicer = Servicer()
         state = order_pb2.Order(owed_cents=500)
         paid = order_pb2.Paid(cents=500)
-        status = statechart_pb2.Status(
+        status = state_machine_pb2.Status(
             active="OPEN/UNPAID",
             queue=[status_event_from_message(paid)],
         )
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             state=state,
             status=status,
@@ -277,7 +277,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(0, state.owed_cents)
         # `OPEN` was last in `OPEN/UNPAID`.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="CLOSED",
                 history={"OPEN": "OPEN/UNPAID"},
             ),
@@ -287,13 +287,13 @@ class RunTest(unittest.TestCase):
     def test_event_whose_guard_does_not_hold_is_dropped(self) -> None:
         servicer = Servicer()
         state = order_pb2.Order(owed_cents=500)
-        status = statechart_pb2.Status(
+        status = state_machine_pb2.Status(
             active="OPEN/UNPAID",
             queue=[status_event_from_message(order_pb2.Paid(cents=100))],
         )
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             state=state,
             status=status,
@@ -301,7 +301,7 @@ class RunTest(unittest.TestCase):
 
         # The event was taken from the queue.
         self.assertEqual(
-            statechart_pb2.Status(active="OPEN/UNPAID"),
+            state_machine_pb2.Status(active="OPEN/UNPAID"),
             status_after,
         )
         self.assertEqual([], servicer.called)
@@ -309,20 +309,20 @@ class RunTest(unittest.TestCase):
 
     def test_event_that_state_has_no_transition_for_is_dropped(self) -> None:
         servicer = Servicer()
-        status = statechart_pb2.Status(
+        status = state_machine_pb2.Status(
             active="OPEN/UNPAID",
             queue=[status_event_from_message(order_pb2.Refunded(cents=1))],
         )
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
         )
 
         self.assertEqual(
-            statechart_pb2.Status(active="OPEN/UNPAID"),
+            state_machine_pb2.Status(active="OPEN/UNPAID"),
             status_after,
         )
         self.assertEqual([], servicer.called)
@@ -331,7 +331,7 @@ class RunTest(unittest.TestCase):
         servicer = Servicer()
         first_paid = order_pb2.Paid(cents=500)
         second_paid = order_pb2.Paid(cents=1)
-        status = statechart_pb2.Status(
+        status = state_machine_pb2.Status(
             active="OPEN/UNPAID",
             queue=[
                 status_event_from_message(first_paid),
@@ -340,7 +340,7 @@ class RunTest(unittest.TestCase):
         )
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             # Less is owed than the first `Paid` is of, so `record`
             # returns a `Refunded` of the rest.
@@ -369,10 +369,10 @@ class RunTest(unittest.TestCase):
 
     def test_when_transition_fires_without_event(self) -> None:
         servicer = Servicer()
-        status = statechart_pb2.Status(active="OPEN/UNPAID")
+        status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
@@ -392,12 +392,14 @@ class RunTest(unittest.TestCase):
         assert status_after is not None
         self.assertEqual("CLOSED", status_after.active)
 
-    def test_when_transition_fires_once_statechart_has_started(self) -> None:
+    def test_when_transition_fires_once_state_machine_has_started(
+        self,
+    ) -> None:
         servicer = Servicer()
-        status = statechart_pb2.Status()
+        status = state_machine_pb2.Status()
 
         status_after = interpreter.run(
-            STATECHART,
+            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
@@ -420,15 +422,15 @@ class RunTest(unittest.TestCase):
         self.assertEqual("CLOSED", status_after.active)
 
     def test_fixed_event_that_is_injected_has_its_value(self) -> None:
-        statechart = text_format.Parse(
+        state_machine = text_format.Parse(
             """
-            events: "tests.reboot.statecharts.Paid"
+            events: "tests.reboot.state_machines.Paid"
             initial: "OPEN"
             states {
               name: "OPEN"
               entry {
                 inject {
-                  event: "tests.reboot.statecharts.Paid"
+                  event: "tests.reboot.state_machines.Paid"
                   value {
                     fields {
                       key: "cents"
@@ -439,7 +441,7 @@ class RunTest(unittest.TestCase):
               }
               transitions {
                 on {
-                  event: "tests.reboot.statecharts.Paid"
+                  event: "tests.reboot.state_machines.Paid"
                   actions {
                     call { description: "Late" inline { method: "pay_late" } }
                   }
@@ -447,27 +449,27 @@ class RunTest(unittest.TestCase):
               }
             }
             """,
-            statechart_pb2.Statechart(),
+            state_machine_pb2.StateMachine(),
         )
         servicer = Servicer()
 
         status_after = interpreter.run(
-            statechart,
+            state_machine,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(),
+            status=state_machine_pb2.Status(),
         )
 
         self.assertEqual(
             [("pay_late", order_pb2.Paid(cents=500))],
             servicer.called,
         )
-        self.assertEqual(statechart_pb2.Status(active="OPEN"), status_after)
+        self.assertEqual(state_machine_pb2.Status(active="OPEN"), status_after)
 
     def test_transition_that_only_changes_state_leaves_status(self) -> None:
         # The `when` transition goes nowhere and its action injects
         # nothing, so taking it changes only the order.
-        statechart = text_format.Parse(
+        state_machine = text_format.Parse(
             """
             initial: "OPEN"
             states {
@@ -483,7 +485,7 @@ class RunTest(unittest.TestCase):
               }
             }
             """,
-            statechart_pb2.Statechart(),
+            state_machine_pb2.StateMachine(),
         )
 
         class UncancellingServicer(Servicer):
@@ -496,20 +498,20 @@ class RunTest(unittest.TestCase):
         state = order_pb2.Order(cancelled=True)
 
         status_after = interpreter.run(
-            statechart,
+            state_machine,
             servicer=servicer,
             state=state,
-            status=statechart_pb2.Status(active="OPEN"),
+            status=state_machine_pb2.Status(active="OPEN"),
         )
 
         self.assertIsNone(status_after)
         self.assertEqual([("void",)], servicer.called)
         self.assertFalse(state.cancelled)
 
-    def test_statechart_that_does_not_come_to_rest_is_stopped(self) -> None:
+    def test_state_machine_that_does_not_come_to_rest_is_stopped(self) -> None:
         # The `when` transition goes nowhere and its condition holds
         # for as long as the order is cancelled, which nothing changes.
-        statechart = text_format.Parse(
+        state_machine = text_format.Parse(
             """
             initial: "OPEN"
             states {
@@ -522,34 +524,34 @@ class RunTest(unittest.TestCase):
               }
             }
             """,
-            statechart_pb2.Statechart(),
+            state_machine_pb2.StateMachine(),
         )
 
         with self.assertRaises(RuntimeError) as raised:
             interpreter.run(
-                statechart,
+                state_machine,
                 servicer=Servicer(),
                 state=order_pb2.Order(cancelled=True),
-                status=statechart_pb2.Status(active="OPEN"),
+                status=state_machine_pb2.Status(active="OPEN"),
             )
 
         self.assertEqual(
-            "A statechart has taken more than 1000 transitions without "
+            "A state machine has taken more than 1000 transitions without "
             "coming to rest; does it have a `when` transition whose "
             "condition keeps holding, or events that keep being injected?",
             str(raised.exception),
         )
 
 
-# A statechart with a final state: it has an `exit` of its own and the
-# final state `CLOSED`, which a `Paid` takes `OPEN` to. A `Refunded` takes
-# `OPEN` to `REVIEW`, and so into `REVIEW/DONE`, which is a final
-# state within a state. The statechart itself has the schedule
+# A state machine with a final state: it has an `exit` of its own and
+# the final state `CLOSED`, which a `Paid` takes `OPEN` to. A `Refunded`
+# takes `OPEN` to `REVIEW`, and so into `REVIEW/DONE`, which is a final
+# state within a state. The state machine itself has the schedule
 # `audit`, which is cancellable, and a timer of five minutes.
-STATECHART_WITH_FINAL_STATE = text_format.Parse(
+STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     """
-    events: "tests.reboot.statecharts.Paid"
-    events: "tests.reboot.statecharts.Refunded"
+    events: "tests.reboot.state_machines.Paid"
+    events: "tests.reboot.state_machines.Refunded"
     initial: "OPEN"
     entry {
       schedule {
@@ -561,17 +563,17 @@ STATECHART_WITH_FINAL_STATE = text_format.Parse(
     entry {
       timer {
         minutes: 5
-        enqueue { event: "tests.reboot.statecharts.Refunded" }
+        enqueue { event: "tests.reboot.state_machines.Refunded" }
       }
     }
     exit { call { description: "Void" inline { method: "void" } } }
     states {
       name: "OPEN"
       transitions {
-        on { event: "tests.reboot.statecharts.Paid" to: "CLOSED" }
+        on { event: "tests.reboot.state_machines.Paid" to: "CLOSED" }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Refunded" to: "REVIEW" }
+        on { event: "tests.reboot.state_machines.Refunded" to: "REVIEW" }
       }
     }
     states {
@@ -587,19 +589,19 @@ STATECHART_WITH_FINAL_STATE = text_format.Parse(
       states { name: "DONE" final: true }
     }
     """,
-    statechart_pb2.Statechart(),
+    state_machine_pb2.StateMachine(),
 )
 
-# A statechart with activities. `PACKING` has the schedule `pack`,
+# A state machine with activities. `PACKING` has the schedule `pack`,
 # the schedule `label`, which is the one that is cancellable, and a
-# timer of five minutes, and the statechart itself has the schedule
+# timer of five minutes, and the state machine itself has the schedule
 # `audit`. A `Paid` and the order being cancelled each take `PACKING`
 # to `DONE`, and a `Refunded` is handled with a call where the
-# statechart is.
-STATECHART_WITH_ACTIVITIES = text_format.Parse(
+# state machine is.
+STATE_MACHINE_WITH_ACTIVITIES = text_format.Parse(
     """
-    events: "tests.reboot.statecharts.Paid"
-    events: "tests.reboot.statecharts.Refunded"
+    events: "tests.reboot.state_machines.Paid"
+    events: "tests.reboot.state_machines.Refunded"
     initial: "PACKING"
     entry {
       schedule {
@@ -620,7 +622,7 @@ STATECHART_WITH_ACTIVITIES = text_format.Parse(
       entry {
         timer {
           minutes: 5
-          enqueue { event: "tests.reboot.statecharts.Refunded" }
+          enqueue { event: "tests.reboot.state_machines.Refunded" }
         }
       }
       entry {
@@ -631,11 +633,11 @@ STATECHART_WITH_ACTIVITIES = text_format.Parse(
         }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Paid" to: "DONE" }
+        on { event: "tests.reboot.state_machines.Paid" to: "DONE" }
       }
       transitions {
         on {
-          event: "tests.reboot.statecharts.Refunded"
+          event: "tests.reboot.state_machines.Refunded"
           actions {
             call { description: "Refund" inline { method: "refund" } }
           }
@@ -651,87 +653,87 @@ STATECHART_WITH_ACTIVITIES = text_format.Parse(
     }
     states { name: "DONE" }
     """,
-    statechart_pb2.Statechart(),
+    state_machine_pb2.StateMachine(),
 )
 
-# The activities of `STATECHART_WITH_ACTIVITIES` as they are once
+# The activities of `STATE_MACHINE_WITH_ACTIVITIES` as they are once
 # their tasks have been made.
-AUDIT = statechart_pb2.Status.Activity(
-    schedule=STATECHART_WITH_ACTIVITIES.entry[0].schedule,
+AUDIT = state_machine_pb2.Status.Activity(
+    schedule=STATE_MACHINE_WITH_ACTIVITIES.entry[0].schedule,
     task_uuid=b"audit",
 )
-PACK = statechart_pb2.Status.Activity(
+PACK = state_machine_pb2.Status.Activity(
     state="PACKING",
-    schedule=STATECHART_WITH_ACTIVITIES.states[0].entry[0].schedule,
+    schedule=STATE_MACHINE_WITH_ACTIVITIES.states[0].entry[0].schedule,
     task_uuid=b"pack",
 )
-REMIND = statechart_pb2.Status.Activity(
+REMIND = state_machine_pb2.Status.Activity(
     state="PACKING",
-    timer=STATECHART_WITH_ACTIVITIES.states[0].entry[1].timer,
+    timer=STATE_MACHINE_WITH_ACTIVITIES.states[0].entry[1].timer,
     task_uuid=b"remind",
 )
-LABEL = statechart_pb2.Status.Activity(
+LABEL = state_machine_pb2.Status.Activity(
     state="PACKING",
-    schedule=STATECHART_WITH_ACTIVITIES.states[0].entry[2].schedule,
+    schedule=STATE_MACHINE_WITH_ACTIVITIES.states[0].entry[2].schedule,
     task_uuid=b"label",
 )
 # `REMIND` once it is being cancelled.
-REMIND_CANCELLING = statechart_pb2.Status.Activity(
+REMIND_CANCELLING = state_machine_pb2.Status.Activity(
     state="PACKING",
     timer=REMIND.timer,
     task_uuid=b"remind",
     cancelling=True,
 )
 # `LABEL` once it is being cancelled.
-LABEL_CANCELLING = statechart_pb2.Status.Activity(
+LABEL_CANCELLING = state_machine_pb2.Status.Activity(
     state="PACKING",
     schedule=LABEL.schedule,
     task_uuid=b"label",
     cancelling=True,
 )
 
-# The activities of `STATECHART_WITH_FINAL_STATE`, which are of the
-# statechart itself, as they are once their tasks have been made, and
+# The activities of `STATE_MACHINE_WITH_FINAL_STATE`, which are of the
+# state machine itself, as they are once their tasks have been made, and
 # as they are once they are being cancelled.
-AUDIT_OF_STATECHART = statechart_pb2.Status.Activity(
-    schedule=STATECHART_WITH_FINAL_STATE.entry[0].schedule,
+AUDIT_OF_STATE_MACHINE = state_machine_pb2.Status.Activity(
+    schedule=STATE_MACHINE_WITH_FINAL_STATE.entry[0].schedule,
     task_uuid=b"audit",
 )
-AUDIT_OF_STATECHART_CANCELLING = statechart_pb2.Status.Activity(
-    schedule=STATECHART_WITH_FINAL_STATE.entry[0].schedule,
+AUDIT_OF_STATE_MACHINE_CANCELLING = state_machine_pb2.Status.Activity(
+    schedule=STATE_MACHINE_WITH_FINAL_STATE.entry[0].schedule,
     task_uuid=b"audit",
     cancelling=True,
 )
-TIMER_OF_STATECHART = statechart_pb2.Status.Activity(
-    timer=STATECHART_WITH_FINAL_STATE.entry[1].timer,
+TIMER_OF_STATE_MACHINE = state_machine_pb2.Status.Activity(
+    timer=STATE_MACHINE_WITH_FINAL_STATE.entry[1].timer,
     task_uuid=b"timer",
 )
-TIMER_OF_STATECHART_CANCELLING = statechart_pb2.Status.Activity(
-    timer=STATECHART_WITH_FINAL_STATE.entry[1].timer,
+TIMER_OF_STATE_MACHINE_CANCELLING = state_machine_pb2.Status.Activity(
+    timer=STATE_MACHINE_WITH_FINAL_STATE.entry[1].timer,
     task_uuid=b"timer",
     cancelling=True,
 )
 
 
 class RunFinalStateTest(unittest.TestCase):
-    """Tests `run` with `STATECHART_WITH_FINAL_STATE` and a `Servicer`."""
+    """Tests `run` with `STATE_MACHINE_WITH_FINAL_STATE` and a `Servicer`."""
 
-    def test_transition_to_final_state_waits_for_schedule_of_statechart(
+    def test_transition_to_final_state_waits_for_schedule_of_state_machine(
         self,
     ) -> None:
         paid = status_event_from_message(order_pb2.Paid(cents=500))
         servicer = Servicer()
 
         status_after = interpreter.run(
-            STATECHART_WITH_FINAL_STATE,
+            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="OPEN",
                 queue=[paid],
                 activities=[
-                    AUDIT_OF_STATECHART,
-                    TIMER_OF_STATECHART,
+                    AUDIT_OF_STATE_MACHINE,
+                    TIMER_OF_STATE_MACHINE,
                 ],
             ),
         )
@@ -739,159 +741,167 @@ class RunFinalStateTest(unittest.TestCase):
         # The `Paid` waits for `audit`, which is being cancelled, as
         # the timer is.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="OPEN",
                 queue=[paid],
                 activities=[
-                    AUDIT_OF_STATECHART_CANCELLING,
-                    TIMER_OF_STATECHART_CANCELLING,
+                    AUDIT_OF_STATE_MACHINE_CANCELLING,
+                    TIMER_OF_STATE_MACHINE_CANCELLING,
                 ],
             ),
             status_after,
         )
         self.assertEqual([], servicer.called)
 
-    def test_transition_to_final_state_cancels_timer_of_statechart(
+    def test_transition_to_final_state_cancels_timer_of_state_machine(
         self,
     ) -> None:
         servicer = Servicer()
 
         status_after = interpreter.run(
-            STATECHART_WITH_FINAL_STATE,
+            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="OPEN",
                 queue=[status_event_from_message(order_pb2.Paid(cents=500))],
-                activities=[TIMER_OF_STATECHART],
+                activities=[TIMER_OF_STATE_MACHINE],
             ),
         )
 
         # No transition waits for a timer.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="CLOSED",
-                activities=[TIMER_OF_STATECHART_CANCELLING],
+                activities=[TIMER_OF_STATE_MACHINE_CANCELLING],
             ),
             status_after,
         )
         self.assertEqual([("enter_closed",), ("void",)], servicer.called)
 
-    def test_other_transition_leaves_activities_of_statechart(
+    def test_other_transition_leaves_activities_of_state_machine(
         self,
     ) -> None:
         status_after = interpreter.run(
-            STATECHART_WITH_FINAL_STATE,
+            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=Servicer(),
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="OPEN",
                 queue=[status_event_from_message(order_pb2.Refunded(cents=1))],
                 activities=[
-                    AUDIT_OF_STATECHART,
-                    TIMER_OF_STATECHART,
+                    AUDIT_OF_STATE_MACHINE,
+                    TIMER_OF_STATE_MACHINE,
                 ],
             ),
         )
 
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="REVIEW/DONE",
                 activities=[
-                    AUDIT_OF_STATECHART,
-                    TIMER_OF_STATECHART,
+                    AUDIT_OF_STATE_MACHINE,
+                    TIMER_OF_STATE_MACHINE,
                 ],
             ),
             status_after,
         )
 
-    def test_statechart_that_enters_final_state_of_its_own_is_exited(
+    def test_state_machine_that_enters_final_state_of_its_own_is_exited(
         self,
     ) -> None:
         servicer = Servicer()
 
         status_after = interpreter.run(
-            STATECHART_WITH_FINAL_STATE,
+            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="OPEN",
                 queue=[status_event_from_message(order_pb2.Paid(cents=500))],
             ),
         )
 
-        self.assertEqual(statechart_pb2.Status(active="CLOSED"), status_after)
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            status_after,
+        )
         # The `entry` of `CLOSED`, and then the `exit` of the
-        # statechart.
+        # state machine.
         self.assertEqual([("enter_closed",), ("void",)], servicer.called)
 
-    def test_statechart_in_final_state_is_not_exited_again(self) -> None:
+    def test_state_machine_in_final_state_is_not_exited_again(self) -> None:
         servicer = Servicer()
 
         status_after = interpreter.run(
-            STATECHART_WITH_FINAL_STATE,
+            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="CLOSED",
                 queue=[status_event_from_message(order_pb2.Paid(cents=500))],
             ),
         )
 
         # The `Paid` is dropped: a final state has no transitions.
-        self.assertEqual(statechart_pb2.Status(active="CLOSED"), status_after)
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            status_after,
+        )
         self.assertEqual([], servicer.called)
 
-    def test_final_state_within_state_does_not_exit_statechart(self) -> None:
+    def test_final_state_within_state_does_not_exit_state_machine(
+        self,
+    ) -> None:
         servicer = Servicer()
 
         status_after = interpreter.run(
-            STATECHART_WITH_FINAL_STATE,
+            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="OPEN",
                 queue=[status_event_from_message(order_pb2.Refunded(cents=1))],
             ),
         )
 
         self.assertEqual(
-            statechart_pb2.Status(active="REVIEW/DONE"),
+            state_machine_pb2.Status(active="REVIEW/DONE"),
             status_after,
         )
         self.assertEqual([], servicer.called)
 
 
 class RunActivitiesTest(unittest.TestCase):
-    """Tests `run` with `STATECHART_WITH_ACTIVITIES` and a
+    """Tests `run` with `STATE_MACHINE_WITH_ACTIVITIES` and a
     `Servicer`."""
 
     def test_schedule_and_timer_of_state_that_is_entered_are_to_schedule(
         self,
     ) -> None:
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(),
+            status=state_machine_pb2.Status(),
         )
 
-        # That of the statechart, and then those of the state. None
+        # That of the state machine, and then those of the state. None
         # has a task yet.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="PACKING",
                 activities=[
-                    statechart_pb2.Status.Activity(schedule=AUDIT.schedule),
-                    statechart_pb2.Status.Activity(
+                    state_machine_pb2.Status.Activity(schedule=AUDIT.schedule),
+                    state_machine_pb2.Status.Activity(
                         state="PACKING",
                         schedule=PACK.schedule,
                     ),
-                    statechart_pb2.Status.Activity(
+                    state_machine_pb2.Status.Activity(
                         state="PACKING",
                         timer=REMIND.timer,
                     ),
-                    statechart_pb2.Status.Activity(
+                    state_machine_pb2.Status.Activity(
                         state="PACKING",
                         schedule=LABEL.schedule,
                     ),
@@ -903,7 +913,7 @@ class RunActivitiesTest(unittest.TestCase):
     def test_event_waits_for_schedule_of_state_its_transition_exits(
         self,
     ) -> None:
-        status = statechart_pb2.Status(
+        status = state_machine_pb2.Status(
             active="PACKING",
             queue=[
                 status_event_from_message(order_pb2.Paid(cents=500)),
@@ -914,7 +924,7 @@ class RunActivitiesTest(unittest.TestCase):
         servicer = Servicer()
 
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=servicer,
             state=order_pb2.Order(),
             status=status,
@@ -929,10 +939,10 @@ class RunActivitiesTest(unittest.TestCase):
         self,
     ) -> None:
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(cancelled=True),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 activities=[AUDIT, PACK],
             ),
@@ -946,10 +956,10 @@ class RunActivitiesTest(unittest.TestCase):
         paid = status_event_from_message(order_pb2.Paid(cents=500))
 
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 queue=[paid],
                 activities=[AUDIT, PACK, LABEL],
@@ -960,7 +970,7 @@ class RunActivitiesTest(unittest.TestCase):
         # which is of `PACKING` as well, is not cancellable, and
         # `audit` is of no state that the transition exits.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="PACKING",
                 queue=[paid],
                 activities=[AUDIT, PACK, LABEL_CANCELLING],
@@ -972,17 +982,17 @@ class RunActivitiesTest(unittest.TestCase):
         self,
     ) -> None:
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(cancelled=True),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 activities=[AUDIT, LABEL],
             ),
         )
 
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="PACKING",
                 activities=[AUDIT, LABEL_CANCELLING],
             ),
@@ -995,10 +1005,10 @@ class RunActivitiesTest(unittest.TestCase):
         paid = status_event_from_message(order_pb2.Paid(cents=500))
 
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 queue=[paid],
                 activities=[AUDIT, PACK, REMIND],
@@ -1008,7 +1018,7 @@ class RunActivitiesTest(unittest.TestCase):
         # The `Paid` waits for `pack`, which is not cancellable, and
         # the timer of `PACKING` is being cancelled from now on.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="PACKING",
                 queue=[paid],
                 activities=[AUDIT, PACK, REMIND_CANCELLING],
@@ -1020,10 +1030,10 @@ class RunActivitiesTest(unittest.TestCase):
         self,
     ) -> None:
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 queue=[status_event_from_message(order_pb2.Paid(cents=500))],
                 activities=[AUDIT, LABEL_CANCELLING],
@@ -1036,10 +1046,10 @@ class RunActivitiesTest(unittest.TestCase):
         refunded = order_pb2.Refunded(cents=1)
 
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 queue=[status_event_from_message(refunded)],
                 activities=[AUDIT, LABEL],
@@ -1047,7 +1057,7 @@ class RunActivitiesTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="PACKING",
                 activities=[AUDIT, LABEL],
             ),
@@ -1061,10 +1071,10 @@ class RunActivitiesTest(unittest.TestCase):
         servicer = Servicer()
 
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 queue=[status_event_from_message(refunded)],
                 activities=[AUDIT, PACK],
@@ -1073,7 +1083,7 @@ class RunActivitiesTest(unittest.TestCase):
 
         self.assertEqual([("refund", refunded)], servicer.called)
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="PACKING",
                 activities=[AUDIT, PACK],
             ),
@@ -1082,13 +1092,13 @@ class RunActivitiesTest(unittest.TestCase):
 
     def test_event_is_handled_once_schedule_has_finished(self) -> None:
         status_after = interpreter.run(
-            STATECHART_WITH_ACTIVITIES,
+            STATE_MACHINE_WITH_ACTIVITIES,
             servicer=Servicer(),
             state=order_pb2.Order(),
-            # `pack` has finished. The schedule of the statechart
+            # `pack` has finished. The schedule of the state machine
             # itself is of no state, so no transition waits for it,
             # and no transition waits for a timer.
-            status=statechart_pb2.Status(
+            status=state_machine_pb2.Status(
                 active="PACKING",
                 queue=[status_event_from_message(order_pb2.Paid(cents=500))],
                 activities=[AUDIT, REMIND],
@@ -1098,7 +1108,7 @@ class RunActivitiesTest(unittest.TestCase):
         # The timer of `PACKING`, which was exited, is being
         # cancelled.
         self.assertEqual(
-            statechart_pb2.Status(
+            state_machine_pb2.Status(
                 active="DONE",
                 activities=[
                     AUDIT,

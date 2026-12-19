@@ -1,12 +1,12 @@
 import unittest
 from google.protobuf import struct_pb2
 from google.protobuf.message import Message
-from rbt.v1alpha1.statecharts import statechart_pb2
-from reboot.statecharts.events import (
+from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.state_machines.events import (
     message_from_status_event,
     status_event_from_message,
 )
-from tests.reboot.statecharts import order_pb2
+from tests.reboot.state_machines import order_pb2
 
 
 class EventsTest(unittest.TestCase):
@@ -16,8 +16,8 @@ class EventsTest(unittest.TestCase):
 
     def test_status_event_has_full_name_and_fields_of_message(self) -> None:
         self.assertEqual(
-            statechart_pb2.Status.Event(
-                event="tests.reboot.statecharts.Paid",
+            state_machine_pb2.Status.Event(
+                event="tests.reboot.state_machines.Paid",
                 value=struct_pb2.Struct(
                     fields={"cents": struct_pb2.Value(number_value=500)},
                 ),
@@ -31,8 +31,8 @@ class EventsTest(unittest.TestCase):
         status_event = status_event_from_message(order_pb2.Settled())
 
         self.assertEqual(
-            statechart_pb2.Status.Event(
-                event="tests.reboot.statecharts.Settled",
+            state_machine_pb2.Status.Event(
+                event="tests.reboot.state_machines.Settled",
             ),
             status_event,
         )

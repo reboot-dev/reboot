@@ -17,7 +17,7 @@ from jinja2_strcase.jinja2_strcase import to_snake
 from reboot.options import (
     get_field_options,
     get_method_options,
-    get_statechart_options,
+    get_state_machine_options,
 )
 from reboot.protoc_gen_reboot_generic import (
     BaseClient,
@@ -34,8 +34,8 @@ from reboot.protoc_gen_reboot_generic import (
     RebootProtocPlugin,
     UserProtoError,
 )
-from reboot.settings import RUN_STATECHART_ACTIVITY_METHOD
-from reboot.statecharts.validation import (
+from reboot.settings import RUN_STATE_MACHINE_ACTIVITY_METHOD
+from reboot.state_machines.validation import (
     calls,
     event_methods,
     on_transitions,
@@ -102,7 +102,7 @@ class PythonService(BaseService):
 
 
 @dataclass
-class PythonStatechartCall:
+class PythonStateMachineCall:
     # The type of every event that an `on` transition with the call as
     # an action is on. Empty for a call that is given no event.
     event_types: list[PythonType]
@@ -120,33 +120,33 @@ class PythonState(BaseState):
     # cannot derive a schema from a protobuf class. Empty for an API
     # defined in pydantic, whose request is a model.
     proto_ui_request_fields: dict[str, dict[str, str]]
-    # Whether the state has a statechart.
-    has_statechart: bool
+    # Whether the state has a state machine.
+    has_state_machine: bool
     # Each method of the state that is of no rpc and so cannot be
     # called, but that is dispatched and run as a method of its kind
-    # is. For a state with a statechart, that is the workflow that
-    # runs an activity of the statechart.
+    # is. For a state with a state machine, that is the workflow that
+    # runs an activity of the state machine.
     internal_methods: list[PythonMethod]
-    # For a state with a statechart, the type of each of its events.
-    statechart_event_types: list[PythonType]
-    # For a state with a statechart, each method that a guard of the
-    # statechart names, with the type of every event that a transition
-    # with that guard is on.
-    statechart_guards: dict[str, list[PythonType]]
-    # For a state with a statechart, each method that a condition of
-    # the statechart names.
-    statechart_conditions: list[str]
-    # For a state with a statechart, each method that a call of the
-    # statechart names.
-    statechart_calls: dict[str, PythonStatechartCall]
-    # For a state with a statechart, each method that a schedule of
-    # the statechart names, with the type of every event that the
+    # For a state with a state machine, the type of each of its events.
+    state_machine_event_types: list[PythonType]
+    # For a state with a state machine, each method that a guard of the
+    # state machine names, with the type of every event that a
+    # transition with that guard is on.
+    state_machine_guards: dict[str, list[PythonType]]
+    # For a state with a state machine, each method that a condition of
+    # the state machine names.
+    state_machine_conditions: list[str]
+    # For a state with a state machine, each method that a call of the
+    # state machine names.
+    state_machine_calls: dict[str, PythonStateMachineCall]
+    # For a state with a state machine, each method that a schedule of
+    # the state machine names, with the type of every event that the
     # schedule may enqueue.
-    statechart_schedules: dict[str, list[PythonType]]
-    # For a state with a statechart, the name of each rpc that is an
-    # event method of the statechart, which is implemented for the
+    state_machine_schedules: dict[str, list[PythonType]]
+    # For a state with a state machine, the name of each rpc that is an
+    # event method of the state machine, which is implemented for the
     # servicer.
-    statechart_event_methods: list[str]
+    state_machine_event_methods: list[str]
 
 
 @dataclass
@@ -227,27 +227,27 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
     def _py_state(self, file: BaseFile, state: BaseState) -> PythonState:
         from_pydantic = file.options.proto.pydantic is not None
 
-        statechart_event_types: list[PythonType] = []
-        statechart_guards: dict[str, list[PythonType]] = {}
-        statechart_conditions: list[str] = []
-        statechart_calls: dict[str, PythonStatechartCall] = {}
-        statechart_schedules: dict[str, list[PythonType]] = {}
-        statechart_event_methods: list[str] = []
+        state_machine_event_types: list[PythonType] = []
+        state_machine_guards: dict[str, list[PythonType]] = {}
+        state_machine_conditions: list[str] = []
+        state_machine_calls: dict[str, PythonStateMachineCall] = {}
+        state_machine_schedules: dict[str, list[PythonType]] = {}
+        state_machine_event_methods: list[str] = []
 
-        statechart = get_statechart_options(
+        state_machine = get_state_machine_options(
             file.proto._descriptor.message_types_by_name[state.proto.name],
         )
 
         internal_methods: list[PythonMethod] = []
 
-        if statechart is not None:
+        if state_machine is not None:
             internal_methods.append(
                 PythonMethod(
                     proto=ProtoMethod(
-                        name=RUN_STATECHART_ACTIVITY_METHOD,
+                        name=RUN_STATE_MACHINE_ACTIVITY_METHOD,
                         full_name=(
                             f"{state.proto.full_name}."
-                            f"{RUN_STATECHART_ACTIVITY_METHOD}"
+                            f"{RUN_STATE_MACHINE_ACTIVITY_METHOD}"
                         ),
                         client_streaming=False,
                         server_streaming=False,
@@ -269,12 +269,12 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         pydantic_error_field_details={},
                     ),
                     input_type=(
-                        "rbt.v1alpha1.statecharts.statechart_pb2."
+                        "rbt.v1alpha1.state_machines.state_machine_pb2."
                         "RunActivityRequest"
                     ),
                     input_type_name="RunActivityRequest",
                     output_type=(
-                        "rbt.v1alpha1.statecharts.statechart_pb2."
+                        "rbt.v1alpha1.state_machines.state_machine_pb2."
                         "RunActivityResponse"
                     ),
                     output_type_name="RunActivityResponse",
@@ -284,53 +284,55 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                 ),
             )
 
-            statechart_event_types = [
+            state_machine_event_types = [
                 self._python_type_from_proto_type(
                     self.pool.FindMessageTypeByName(event),
-                ) for event in statechart.events
+                ) for event in state_machine.events
             ]
 
-            for on in on_transitions(statechart):
+            for on in on_transitions(state_machine):
                 if on.HasField("guard"):
                     event_type = self._python_type_from_proto_type(
                         self.pool.FindMessageTypeByName(on.event),
                     )
-                    event_types = statechart_guards.setdefault(
+                    event_types = state_machine_guards.setdefault(
                         on.guard.inline.method,
                         [],
                     )
                     if event_type not in event_types:
                         event_types.append(event_type)
 
-            for when in when_transitions(statechart):
-                if when.condition.inline.method not in statechart_conditions:
-                    statechart_conditions.append(when.condition.inline.method)
+            for when in when_transitions(state_machine):
+                if when.condition.inline.method not in state_machine_conditions:
+                    state_machine_conditions.append(
+                        when.condition.inline.method,
+                    )
 
-            for call in calls(statechart):
-                statechart_call = statechart_calls.setdefault(
+            for call in calls(state_machine):
+                state_machine_call = state_machine_calls.setdefault(
                     call.inline.method,
-                    PythonStatechartCall(event_types=[], inject_types=[]),
+                    PythonStateMachineCall(event_types=[], inject_types=[]),
                 )
                 for inject in call.inline.injects:
                     inject_type = self._python_type_from_proto_type(
                         self.pool.FindMessageTypeByName(inject),
                     )
-                    if inject_type not in statechart_call.inject_types:
-                        statechart_call.inject_types.append(inject_type)
+                    if inject_type not in state_machine_call.inject_types:
+                        state_machine_call.inject_types.append(inject_type)
 
-            for on in on_transitions(statechart):
+            for on in on_transitions(state_machine):
                 event_type = self._python_type_from_proto_type(
                     self.pool.FindMessageTypeByName(on.event),
                 )
                 for action in on.actions:
                     if action.WhichOneof("action") == "call":
-                        statechart_call = statechart_calls[
+                        state_machine_call = state_machine_calls[
                             action.call.inline.method]
-                        if event_type not in statechart_call.event_types:
-                            statechart_call.event_types.append(event_type)
+                        if event_type not in state_machine_call.event_types:
+                            state_machine_call.event_types.append(event_type)
 
-            for schedule in schedules(statechart):
-                enqueue_types = statechart_schedules.setdefault(
+            for schedule in schedules(state_machine):
+                enqueue_types = state_machine_schedules.setdefault(
                     schedule.inline.method,
                     [],
                 )
@@ -342,12 +344,12 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         enqueue_types.append(enqueue_type)
 
             # An rpc is a method by its name in snake case, which is
-            # how a statechart names a method.
-            statechart_event_methods = [
+            # how a state machine names a method.
+            state_machine_event_methods = [
                 method.proto.name
                 for service in state.services
                 for method in service.methods
-                if to_snake(method.proto.name) in event_methods(statechart)
+                if to_snake(method.proto.name) in event_methods(state_machine)
             ]
 
         return PythonState(
@@ -364,14 +366,14 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                             ui.request_message]
                     ) for ui in state.proto.uis if ui.request_message
             },
-            has_statechart=statechart is not None,
+            has_state_machine=state_machine is not None,
             internal_methods=internal_methods,
-            statechart_event_types=statechart_event_types,
-            statechart_guards=statechart_guards,
-            statechart_conditions=statechart_conditions,
-            statechart_calls=statechart_calls,
-            statechart_schedules=statechart_schedules,
-            statechart_event_methods=statechart_event_methods,
+            state_machine_event_types=state_machine_event_types,
+            state_machine_guards=state_machine_guards,
+            state_machine_conditions=state_machine_conditions,
+            state_machine_calls=state_machine_calls,
+            state_machine_schedules=state_machine_schedules,
+            state_machine_event_methods=state_machine_event_methods,
         )
 
     def add_language_dependent_data(self, file: BaseFile) -> BaseFile:

@@ -122,7 +122,7 @@ import google.protobuf.empty_pb2
 import google.protobuf.struct_pb2
 import google.protobuf.timestamp_pb2
 import rbt.v1alpha1.options_pb2
-import rbt.v1alpha1.statecharts.statechart_pb2
+import rbt.v1alpha1.state_machines.state_machine_pb2
 import rbt.v1alpha1.tasks_pb2
 import rbt.v1alpha1.tasks_pb2_grpc
 import tests.reboot.greeter_pb2
@@ -1101,7 +1101,7 @@ class GreeterServicerMiddleware(IMPORT_reboot_aio_internals_middleware.Middlewar
             tasks_cache=tasks_cache,
             ready=ready,
             complete_task=self._state_manager.complete_task,
-            cancel_statechart_activities=self.cancel_statechart_activities,
+            cancel_state_machine_activities=self.cancel_state_machine_activities,
         )
 
         # Store the type of each method's request so that stored requests can be

@@ -6,12 +6,12 @@ import os
 import typing
 from google.protobuf import text_format
 from rbt.v1alpha1.api import api_pb2, schema_pb2
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import API, UserPydanticError, to_pascal_case, to_snake_case
 from reboot.fail import fail
 from reboot.pydantic_api import api_digest, api_of
 from reboot.pydantic_schema import Schemas
-from reboot.pydantic_statechart import rename_events
+from reboot.pydantic_state_machine import rename_events
 from types import MappingProxyType
 from typing import List, Optional
 
@@ -132,8 +132,8 @@ async def generate_from_schema(
     auto_construct: Optional[str] = None,
     # What the state type does, in the author's own words.
     description: Optional[str] = None,
-    # The statechart of this state type, if it has one.
-    statechart: Optional[statechart_pb2.Statechart] = None,
+    # The state machine of this state type, if it has one.
+    state_machine: Optional[state_machine_pb2.StateMachine] = None,
     # Every schema `schema` may refer to, by reference name.
     schemas: Schemas = MappingProxyType({}),
 ):
@@ -190,13 +190,15 @@ async def generate_from_schema(
             else:
                 await proto.write("  option (rbt.v1alpha1.state) = {};\n")
 
-            if statechart is not None:
-                # The value of the option is the statechart in the
+            if state_machine is not None:
+                # The value of the option is the state machine in the
                 # text format, which is what the value of a message
                 # option is written in.
-                await proto.write("  option (rbt.v1alpha1.statechart) = {\n")
                 await proto.write(
-                    text_format.MessageToString(statechart, indent=4),
+                    "  option (rbt.v1alpha1.state_machine) = {\n",
+                )
+                await proto.write(
+                    text_format.MessageToString(state_machine, indent=4),
                 )
                 await proto.write("  };\n")
 
@@ -594,33 +596,33 @@ async def generate_from_api(
 
     await proto.write('\n')
 
-    # The model of each event of a statechart that a message has been
+    # The model of each event of a state machine that a message has been
     # generated for, as a `Reference` names it, by the name of the
     # message: state types that share an event share its message.
-    statechart_event_messages: dict[str, str] = {}
+    state_machine_event_messages: dict[str, str] = {}
 
     for state_type in api.state_types:
         type_name = state_type.name
 
-        # The statechart that is generated for the state type, if it
+        # The state machine that is generated for the state type, if it
         # has one: that of the API, with each event that is a model
         # named by the message that is generated for the model, which
         # is of the package of the API and has the name of the model.
-        statechart: Optional[statechart_pb2.Statechart] = None
+        state_machine: Optional[state_machine_pb2.StateMachine] = None
 
-        if state_type.HasField('statechart'):
-            for event in state_type.statechart.events:
+        if state_type.HasField('state_machine'):
+            for event in state_type.state_machine.events:
                 if event not in schemas:
                     continue
 
                 message_name = schemas[event].name
 
-                if message_name in statechart_event_messages:
-                    other_event = statechart_event_messages[message_name]
+                if message_name in state_machine_event_messages:
+                    other_event = state_machine_event_messages[message_name]
 
                     if other_event != event:
                         fail(
-                            f"The statechart of `{type_name}` has the event "
+                            f"The state machine of `{type_name}` has the event "
                             f"`{event}`, and another has the event "
                             f"`{other_event}`; the message that is "
                             "generated for an event that is a model has the "
@@ -631,7 +633,7 @@ async def generate_from_api(
                     # The message has been generated.
                     continue
 
-                statechart_event_messages[message_name] = event
+                state_machine_event_messages[message_name] = event
 
                 await generate_from_schema(
                     proto,
@@ -641,8 +643,8 @@ async def generate_from_api(
                 )
                 await proto.write('\n')
 
-            statechart = rename_events(
-                state_type.statechart,
+            state_machine = rename_events(
+                state_type.state_machine,
                 lambda event: (
                     f"{api.package}.{schemas[event].name}"
                     if event in schemas else event
@@ -690,7 +692,7 @@ async def generate_from_api(
                 state_type.description
                 if state_type.HasField('description') else None
             ),
-            statechart=statechart,
+            state_machine=state_machine,
         )
         await proto.write('\n')
 

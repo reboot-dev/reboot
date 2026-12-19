@@ -8,15 +8,11 @@ package tests.reboot.protoc;
 message Echo {
   option (rbt.v1alpha1.state) = {
   };
-  option (rbt.v1alpha1.statechart) = {
-    // TESTS: an event of a statechart must be the full name of a
-    //        message.
-    events: "tests.reboot.protoc.Shouted"
-    initial: "QUIET"
-    states {
-      name: "QUIET"
-      transitions { on { event: "tests.reboot.protoc.Shouted" to: "LOUD" } }
-    }
+  option (rbt.v1alpha1.state_machine) = {
+    // TESTS: a state machine with states must say which one it is
+    // entered
+    //        at.
+    states { name: "QUIET" }
     states { name: "LOUD" }
   };
   Text last_message = 1;

@@ -1,22 +1,22 @@
 import unittest
 from google.protobuf import text_format
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import API, Methods, Type, Writer
 from reboot.pydantic_api import api_of
-from reboot.pydantic_statechart import model_of_event, rename_events
-from tests.reboot.statecharts import door_api, door_api_pb2
-from tests.reboot.statecharts.door_api import Opened
-from tests.reboot.statecharts.door_api_rbt import Door
+from reboot.pydantic_state_machine import model_of_event, rename_events
+from tests.reboot.state_machines import door_api, door_api_pb2
+from tests.reboot.state_machines.door_api import Opened
+from tests.reboot.state_machines.door_api_rbt import Door
 
 
 class DoorTest(unittest.TestCase):
-    """Tests the statechart that a state type of a Pydantic API is
+    """Tests the state machine that a state type of a Pydantic API is
     given, with the `Door` of `door_api.py`."""
 
     def test_event_that_is_named_as_model_is_imported_is_model(self) -> None:
         self.assertIs(
             Opened,
-            model_of_event("tests.reboot.statecharts.door_api.Opened"),
+            model_of_event("tests.reboot.state_machines.door_api.Opened"),
         )
 
     def test_event_that_is_named_as_message_is_no_model(self) -> None:
@@ -24,60 +24,62 @@ class DoorTest(unittest.TestCase):
             # A message.
             "google.protobuf.Empty",
             # What `door_api.py` has that is no model.
-            "tests.reboot.statecharts.door_api.STATECHART",
+            "tests.reboot.state_machines.door_api.STATE_MACHINE",
             # What it does not have.
-            "tests.reboot.statecharts.door_api.Knocked",
+            "tests.reboot.state_machines.door_api.Knocked",
             "Opened",
         ]:
             self.assertIsNone(model_of_event(event))
 
-    def test_state_type_of_api_has_statechart_as_api_declares_it(self) -> None:
+    def test_state_type_of_api_has_state_machine_as_api_declares_it(
+        self,
+    ) -> None:
         (state_type,) = api_of(
             door_api.api,
-            filename="tests/reboot/statecharts/door_api.py",
+            filename="tests/reboot/state_machines/door_api.py",
         ).state_types
 
         # Each event is still named as its model is.
-        self.assertEqual(door_api.STATECHART, state_type.statechart)
+        self.assertEqual(door_api.STATE_MACHINE, state_type.state_machine)
 
     def test_api_has_schema_of_model_of_each_event(self) -> None:
         api = api_of(
             door_api.api,
-            filename="tests/reboot/statecharts/door_api.py",
+            filename="tests/reboot/state_machines/door_api.py",
         )
 
         # `Closed` and `Alarmed` are of no method.
-        for event in api.state_types[0].statechart.events:
+        for event in api.state_types[0].state_machine.events:
             self.assertIn(event, api.schemas)
 
     def test_event_that_is_named_as_model_is_reexported_is_renamed(
         self,
     ) -> None:
         # `door_test.py` imports `Opened`, so it is also what
-        # `tests.reboot.statecharts.door_test.Opened` is.
-        statechart = text_format.Parse(
+        # `tests.reboot.state_machines.door_test.Opened` is.
+        state_machine = text_format.Parse(
             """
-            events: "tests.reboot.statecharts.door_test.Opened"
+            events: "tests.reboot.state_machines.door_test.Opened"
             events: "google.protobuf.Empty"
             initial: "CLOSED"
             states {
               name: "CLOSED"
               transitions {
                 on {
-                  event: "tests.reboot.statecharts.door_test.Opened"
+                  event: "tests.reboot.state_machines.door_test.Opened"
                 }
               }
               transitions { on { event: "google.protobuf.Empty" } }
             }
             """,
-            statechart_pb2.Statechart(),
+            state_machine_pb2.StateMachine(),
         )
 
         (state_type,) = api_of(
             API(
                 Door=Type(
                     state=door_api.DoorState,
-                    statechart=statechart,
+                    state_machine=state_machine,
                     methods=Methods(
                         create=Writer(
                             request=None,
@@ -88,7 +90,7 @@ class DoorTest(unittest.TestCase):
                     ),
                 ),
             ),
-            filename="tests/reboot/statecharts/door_test.py",
+            filename="tests/reboot/state_machines/door_test.py",
         ).state_types
 
         # The model is named by the module that it is declared in, as
@@ -96,20 +98,20 @@ class DoorTest(unittest.TestCase):
         # is.
         self.assertEqual(
             rename_events(
-                statechart,
+                state_machine,
                 lambda event: {
-                    "tests.reboot.statecharts.door_test.Opened":
-                        "tests.reboot.statecharts.door_api.Opened",
+                    "tests.reboot.state_machines.door_test.Opened":
+                        "tests.reboot.state_machines.door_api.Opened",
                 }.get(event, event),
             ),
-            state_type.statechart,
+            state_type.state_machine,
         )
         self.assertEqual(
             [
-                "tests.reboot.statecharts.door_api.Opened",
+                "tests.reboot.state_machines.door_api.Opened",
                 "google.protobuf.Empty",
             ],
-            list(state_type.statechart.events),
+            list(state_type.state_machine.events),
         )
 
     def test_message_is_generated_for_model_of_each_event(self) -> None:
@@ -125,41 +127,41 @@ class DoorTest(unittest.TestCase):
         )
         self.assertEqual([], list(door_api_pb2.Alarmed.DESCRIPTOR.fields))
 
-    def test_generated_servicer_has_statechart_with_events_as_messages(
+    def test_generated_servicer_has_state_machine_with_events_as_messages(
         self,
     ) -> None:
-        # What `door_api.STATECHART` generates to: each event is the
+        # What `door_api.STATE_MACHINE` generates to: each event is the
         # message of its model, which is of the package of the API
         # file and has the name of the model.
         self.assertEqual(
             rename_events(
-                door_api.STATECHART,
+                door_api.STATE_MACHINE,
                 lambda event: {
-                    "tests.reboot.statecharts.door_api.Opened":
-                        "tests.reboot.statecharts.Opened",
-                    "tests.reboot.statecharts.door_api.Closed":
-                        "tests.reboot.statecharts.Closed",
-                    "tests.reboot.statecharts.door_api.Alarmed":
-                        "tests.reboot.statecharts.Alarmed",
+                    "tests.reboot.state_machines.door_api.Opened":
+                        "tests.reboot.state_machines.Opened",
+                    "tests.reboot.state_machines.door_api.Closed":
+                        "tests.reboot.state_machines.Closed",
+                    "tests.reboot.state_machines.door_api.Alarmed":
+                        "tests.reboot.state_machines.Alarmed",
                 }[event],
             ),
-            Door.Servicer.__statechart__,
+            Door.Servicer.__state_machine__,
         )
         self.assertEqual(
             [
-                "tests.reboot.statecharts.Opened",
-                "tests.reboot.statecharts.Closed",
-                "tests.reboot.statecharts.Alarmed",
+                "tests.reboot.state_machines.Opened",
+                "tests.reboot.state_machines.Closed",
+                "tests.reboot.state_machines.Alarmed",
             ],
-            list(Door.Servicer.__statechart__.events),
+            list(Door.Servicer.__state_machine__.events),
         )
         self.assertEqual(
-            "tests.reboot.statecharts.Closed",
-            Door.Servicer.__statechart__.states[1].entry[1].timer.enqueue.
+            "tests.reboot.state_machines.Closed",
+            Door.Servicer.__state_machine__.states[1].entry[1].timer.enqueue.
             event,
         )
 
-    def test_generated_servicer_has_methods_of_statechart(self) -> None:
+    def test_generated_servicer_has_methods_of_state_machine(self) -> None:
         for method in ["is_allowed", "is_locked", "count", "report", "watch"]:
             self.assertIn(method, Door.Servicer.__abstractmethods__)
 

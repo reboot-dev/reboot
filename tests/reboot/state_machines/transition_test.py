@@ -1,19 +1,19 @@
-"""Which transition of a statechart fires, and which states taking it
+"""Which transition of a state machine fires, and which states taking it
 exits and enters."""
 import unittest
 from google.protobuf import text_format
 from google.protobuf.message import Message
-from rbt.v1alpha1.statecharts import statechart_pb2
-from reboot.statecharts.interpreter import (
+from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.state_machines.interpreter import (
     maybe_on_transition,
     maybe_when_transition,
     states_exited_and_entered_from_transition,
 )
-from tests.reboot.statecharts import shop_pb2
+from tests.reboot.state_machines import shop_pb2
 
 
 class Servicer:
-    """Has the guard and the condition that the statecharts of the
+    """Has the guard and the condition that the state machines of the
     tests name. Each returns what the test says that it does."""
 
     def __init__(
@@ -32,10 +32,10 @@ class Servicer:
         return self._is_cancelled
 
 
-def make_statechart(text: str) -> statechart_pb2.Statechart:
-    """Returns the statechart written in `text`, in the protobuf text
+def make_state_machine(text: str) -> state_machine_pb2.StateMachine:
+    """Returns the state machine written in `text`, in the protobuf text
     format."""
-    return text_format.Parse(text, statechart_pb2.Statechart())
+    return text_format.Parse(text, state_machine_pb2.StateMachine())
 
 
 class TransitionTest(unittest.TestCase):
@@ -43,7 +43,7 @@ class TransitionTest(unittest.TestCase):
     def test_an_on_of_the_active_state_fires(self) -> None:
         # `OPEN/PAYING` and `OPEN/SHIPPING` are both within `OPEN`, which
         # is kept.
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
@@ -64,7 +64,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
@@ -72,18 +72,18 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING",
             transition=transition,
             history={},
         )
-        assert isinstance(transition, statechart_pb2.Statechart.On)
+        assert isinstance(transition, state_machine_pb2.StateMachine.On)
         self.assertEqual(transition.to, "OPEN/SHIPPING")
         self.assertEqual(exited, ["OPEN/PAYING"])
         self.assertEqual(entered, ["OPEN/SHIPPING"])
 
     def test_an_event_that_no_on_is_for_fires_no_transition(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
@@ -104,7 +104,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
@@ -112,8 +112,10 @@ class TransitionTest(unittest.TestCase):
         )
         self.assertIsNone(transition)
 
-    def test_a_state_inherits_the_transitions_of_the_statechart(self) -> None:
-        statechart = make_statechart(
+    def test_a_state_inherits_the_transitions_of_the_state_machine(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
@@ -134,7 +136,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
@@ -142,18 +144,18 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             transition=transition,
             history={},
         )
-        assert isinstance(transition, statechart_pb2.Statechart.On)
+        assert isinstance(transition, state_machine_pb2.StateMachine.On)
         self.assertEqual(transition.to, "CANCELLED")
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
         self.assertEqual(entered, ["CANCELLED"])
 
     def test_a_final_state_inherits_no_transition(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
@@ -174,7 +176,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="CANCELLED",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
@@ -183,7 +185,7 @@ class TransitionTest(unittest.TestCase):
         self.assertIsNone(transition)
 
     def test_an_on_whose_guard_holds_fires(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -208,7 +210,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=True),
@@ -216,7 +218,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             transition=transition,
             history={},
@@ -229,7 +231,7 @@ class TransitionTest(unittest.TestCase):
     ) -> None:
         # The second `on` for the event has no `guard`, so it fires, and
         # the third never does.
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -254,7 +256,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
@@ -262,7 +264,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             transition=transition,
             history={},
@@ -271,7 +273,7 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(entered, ["PARTLY_PAID"])
 
     def test_no_on_whose_guard_holds_fires_no_transition(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -292,7 +294,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
@@ -301,7 +303,7 @@ class TransitionTest(unittest.TestCase):
         self.assertIsNone(transition)
 
     def test_the_on_of_the_innermost_state_fires_first(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Cancelled"
             events: "shop.v1.Paid"
@@ -328,7 +330,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
@@ -336,7 +338,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING",
             transition=transition,
             history={},
@@ -344,10 +346,10 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(exited, ["OPEN/PAYING", "OPEN"])
         self.assertEqual(entered, ["REFUNDING"])
 
-    def test_the_on_of_a_state_fires_before_that_of_the_statechart(
+    def test_the_on_of_a_state_fires_before_that_of_the_state_machine(
         self,
     ) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Cancelled"
             events: "shop.v1.Paid"
@@ -374,7 +376,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
@@ -382,7 +384,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             transition=transition,
             history={},
@@ -391,7 +393,7 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(entered, ["CLOSED"])
 
     def test_a_transition_without_a_to_exits_and_enters_nothing(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -412,7 +414,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
@@ -420,12 +422,12 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             transition=transition,
             history={},
         )
-        assert isinstance(transition, statechart_pb2.Statechart.On)
+        assert isinstance(transition, state_machine_pb2.StateMachine.On)
         self.assertEqual(
             transition.actions[0].call.inline.method,
             "record_payment",
@@ -434,7 +436,7 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(entered, [])
 
     def test_a_state_that_has_states_is_entered_at_each_initial(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Reopened"
             events: "shop.v1.Restarted"
@@ -470,7 +472,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="CLOSED",
             event=shop_pb2.Reopened(),
             servicer=Servicer(),
@@ -478,7 +480,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="CLOSED",
             transition=transition,
             history={},
@@ -491,7 +493,7 @@ class TransitionTest(unittest.TestCase):
 
     def test_a_to_that_is_the_active_state_exits_and_enters_it(self) -> None:
         # `OPEN` and `OPEN/PAYING` are kept.
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Reopened"
             events: "shop.v1.Restarted"
@@ -527,7 +529,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
             event=shop_pb2.Retried(),
             servicer=Servicer(),
@@ -535,7 +537,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
             transition=transition,
             history={},
@@ -548,7 +550,7 @@ class TransitionTest(unittest.TestCase):
     ) -> None:
         # `OPEN` is the `to`, so it is exited and entered at its
         # `initial`.
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Reopened"
             events: "shop.v1.Restarted"
@@ -584,7 +586,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
             event=shop_pb2.Restarted(),
             servicer=Servicer(),
@@ -592,7 +594,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
             transition=transition,
             history={},
@@ -607,7 +609,7 @@ class TransitionTest(unittest.TestCase):
         )
 
     def test_a_when_whose_condition_holds_fires_without_an_event(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -627,19 +629,19 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_when_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             servicer=Servicer(is_cancelled=True),
             state=None,
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             transition=transition,
             history={},
         )
-        assert isinstance(transition, statechart_pb2.Statechart.When)
+        assert isinstance(transition, state_machine_pb2.StateMachine.When)
         self.assertEqual(transition.description, "Cancelled")
         self.assertEqual(exited, ["PENDING"])
         self.assertEqual(entered, ["CANCELLED"])
@@ -647,7 +649,7 @@ class TransitionTest(unittest.TestCase):
     def test_a_when_whose_condition_does_not_hold_fires_no_transition(
         self,
     ) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -667,7 +669,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_when_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             servicer=Servicer(is_cancelled=False),
             state=None,
@@ -675,9 +677,9 @@ class TransitionTest(unittest.TestCase):
         self.assertIsNone(transition)
 
     def test_a_when_is_passed_over_for_an_event(self) -> None:
-        # The `when` transition of the statechart is not one that an
+        # The `when` transition of the state machine is not one that an
         # event fires, whatever its `condition`.
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -697,7 +699,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
@@ -705,7 +707,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             transition=transition,
             history={},
@@ -714,7 +716,7 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(entered, ["SHIPPING"])
 
     def test_an_on_is_passed_over_without_an_event(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
@@ -726,7 +728,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_when_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PENDING",
             servicer=Servicer(),
             state=None,
@@ -736,7 +738,7 @@ class TransitionTest(unittest.TestCase):
     def test_a_transition_that_has_resume_enters_each_last_substate(
         self,
     ) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Resumed"
             events: "shop.v1.Charging"
@@ -787,7 +789,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
@@ -795,7 +797,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PAUSED",
             transition=transition,
             history={
@@ -812,7 +814,7 @@ class TransitionTest(unittest.TestCase):
     def test_resume_enters_the_initial_of_a_state_without_a_last_substate(
         self,
     ) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Resumed"
             events: "shop.v1.Charging"
@@ -863,7 +865,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
@@ -871,7 +873,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PAUSED",
             transition=transition,
             history={"OPEN": "OPEN/SHIPPING"},
@@ -883,7 +885,7 @@ class TransitionTest(unittest.TestCase):
         )
 
     def test_a_transition_without_resume_enters_each_initial(self) -> None:
-        statechart = make_statechart(
+        state_machine = make_state_machine(
             """
             events: "shop.v1.Resumed"
             events: "shop.v1.Charging"
@@ -934,7 +936,7 @@ class TransitionTest(unittest.TestCase):
             """,
         )
         transition = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
@@ -942,7 +944,7 @@ class TransitionTest(unittest.TestCase):
         )
         assert transition is not None
         exited, entered = states_exited_and_entered_from_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name="PAUSED",
             transition=transition,
             history={

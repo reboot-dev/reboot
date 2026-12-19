@@ -10,7 +10,7 @@ from rbt.v1alpha1.admin.export_import_pb2 import (
     ListServersRequest,
     ListServersResponse,
 )
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.admin.export_import_converters import ExportImportItemConverters
 from reboot.aio.auth.admin_auth import (
     AdminAuthMixin,
@@ -160,21 +160,22 @@ class ExportImportServicer(
                             item.actor.state,
                             state_type_name,
                         )
+                        has_status = item.actor.HasField(
+                            'state_machine_status',
+                        )
                         yield ExportImportItem(
                             state_type=state_type_name,
                             state_ref=item.actor.state_ref,
                             actor=ExportImportItem.Actor(
                                 state=state,
-                                statechart_status=(
+                                state_machine_status=(
                                     json_format.ParseDict(
                                         json_format.MessageToDict(
-                                            item.actor.statechart_status,
+                                            item.actor.state_machine_status,
                                             preserving_proto_field_name=True,
                                         ),
                                         struct_pb2.Struct(),
-                                    ) if
-                                    item.actor.HasField('statechart_status')
-                                    else None
+                                    ) if has_status else None
                                 ),
                             ),
                         )
@@ -218,11 +219,11 @@ class ExportImportServicer(
                     item.actor.state,
                     state_type_name,
                 ),
-                statechart_status=(
+                state_machine_status=(
                     _maybe_parse_if_backwards_compatible(
-                        item.actor.statechart_status,
-                        statechart_pb2.Status(),
-                    ) if item.actor.HasField('statechart_status') else None
+                        item.actor.state_machine_status,
+                        state_machine_pb2.Status(),
+                    ) if item.actor.HasField('state_machine_status') else None
                 ),
                 # While importing it is safe to allow concurrent writes
                 # without additional DB synchronization, in case of
@@ -231,7 +232,7 @@ class ExportImportServicer(
             )
         elif active_field_name == "state":
             # An actor that was exported before `actor` was, which was
-            # before there was a statechart status, so it has none.
+            # before there was a state machine status, so it has none.
             await self._state_manager.import_actor(
                 state_type_name,
                 state_ref,

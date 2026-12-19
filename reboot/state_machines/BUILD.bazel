@@ -7,7 +7,7 @@ py_library(
     srcs_version = "PY3",
     visibility = ["//visibility:public"],
     deps = [
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
     ],
 )
 
@@ -17,7 +17,7 @@ py_library(
     srcs_version = "PY3",
     visibility = ["//visibility:public"],
     deps = [
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         requirement("protobuf"),
     ],
 )
@@ -30,7 +30,7 @@ py_library(
     deps = [
         ":events_py",
         ":validation_py",
-        "//rbt/v1alpha1/statecharts:statechart_py_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         requirement("protobuf"),
     ],
 )

@@ -135,10 +135,10 @@ failure_test(
 )
 
 failure_test(
-    name = "statechart_with_event_method_that_returns",
+    name = "state_machine_with_event_method_that_returns",
     expected_error = """
-        Error processing 'tests/reboot/protoc/statechart_with_event_method_that_returns.proto':
-        The statechart of 'tests.reboot.protoc.Echo' has the event
+        Error processing 'tests/reboot/protoc/state_machine_with_event_method_that_returns.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has the event
         method 'reply' for the event 'tests.reboot.protoc.Text', so the
         rpc 'Reply' of 'tests.reboot.protoc.EchoMethods' must be a
         writer that is no constructor, takes 'tests.reboot.protoc.Text'
@@ -147,10 +147,10 @@ failure_test(
 )
 
 failure_test(
-    name = "statechart_with_event_method_without_rpc",
+    name = "state_machine_with_event_method_without_rpc",
     expected_error = """
-        Error processing 'tests/reboot/protoc/statechart_with_event_method_without_rpc.proto':
-        The statechart of 'tests.reboot.protoc.Echo' has the event
+        Error processing 'tests/reboot/protoc/state_machine_with_event_method_without_rpc.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has the event
         method 'shout' for the event 'tests.reboot.protoc.Text', but
         'tests.reboot.protoc.Echo' has no rpc that is 'shout' as a
         method; an event method is generated for an rpc, which is a
@@ -160,44 +160,44 @@ failure_test(
 )
 
 failure_test(
-    name = "statechart_with_event_that_is_not_a_message",
+    name = "state_machine_with_event_that_is_not_a_message",
     expected_error = """
-        Error processing 'tests/reboot/protoc/statechart_with_event_that_is_not_a_message.proto':
-        The statechart of 'tests.reboot.protoc.Echo' has the event
+        Error processing 'tests/reboot/protoc/state_machine_with_event_that_is_not_a_message.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has the event
         'tests.reboot.protoc.Shouted', which is not a message; an event
         is the full name of a message of
-        'tests/reboot/protoc/statechart_with_event_that_is_not_a_message.proto'
+        'tests/reboot/protoc/state_machine_with_event_that_is_not_a_message.proto'
         or of a file that it imports.
     """,
 )
 
 failure_test(
-    name = "statechart_with_method_that_is_an_rpc",
+    name = "state_machine_with_method_that_is_an_rpc",
     expected_error = """
-        Error processing 'tests/reboot/protoc/statechart_with_method_that_is_an_rpc.proto':
-        The statechart of 'tests.reboot.protoc.Echo' names the method
+        Error processing 'tests/reboot/protoc/state_machine_with_method_that_is_an_rpc.proto':
+        The state machine of 'tests.reboot.protoc.Echo' names the method
         'reply', which is also what the rpc 'Reply' of
         'tests.reboot.protoc.EchoMethods' is as a method; a method of a
-        statechart and an rpc cannot have the same name.
+        state machine and an rpc cannot have the same name.
     """,
 )
 
 failure_test(
-    name = "statechart_without_initial",
+    name = "state_machine_without_initial",
     expected_error = """
-        Error processing 'tests/reboot/protoc/statechart_without_initial.proto':
-        The statechart of 'tests.reboot.protoc.Echo' has 1 problem:
-        - the statechart has states but no `initial`
+        Error processing 'tests/reboot/protoc/state_machine_without_initial.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has 1 problem:
+        - the state machine has states but no `initial`
     """,
 )
 
 failure_test(
-    name = "statechart_without_state_annotation",
+    name = "state_machine_without_state_annotation",
     expected_error = """
         Error processing
-        'tests/reboot/protoc/statechart_without_state_annotation.proto':
-        Message 'tests.reboot.protoc.Note' has a statechart but is not
-        annotated as a Reboot state; the 'rbt.v1alpha1.statechart' annotation
+        'tests/reboot/protoc/state_machine_without_state_annotation.proto':
+        Message 'tests.reboot.protoc.Note' has a state machine but is not
+        annotated as a Reboot state; the 'rbt.v1alpha1.state_machine' annotation
         is only for a message that also has the 'rbt.v1alpha1.state'
         annotation.
     """,
@@ -265,7 +265,7 @@ js_proto_library(
         # use `create_protoc_plugin_rule` we need to repeat the dependencies of
         # the `proto_libraries` here.
         "//rbt/v1alpha1:options_proto",
-        "//rbt/v1alpha1/statecharts:statechart_proto",
+        "//rbt/v1alpha1/state_machines:state_machine_proto",
         "@com_google_protobuf//:descriptor_proto",
         "@com_google_protobuf//:struct_proto",
     ],

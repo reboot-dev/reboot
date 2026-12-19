@@ -1,10 +1,10 @@
-"""What a statechart that a state type of a Pydantic API declares
+"""What a state machine that a state type of a Pydantic API declares
 needs: an event of it may be a model, which is named as the model is
-imported, where a statechart names an event by the full name of a
+imported, where a state machine names an event by the full name of a
 message."""
 
 import importlib
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import Model
 from typing import Callable, Optional
 
@@ -33,20 +33,23 @@ def model_of_event(event: str) -> Optional[type[Model]]:
 
 
 def rename_events(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     renamed: Callable[[str], str],
-) -> statechart_pb2.Statechart:
-    """Returns `statechart` with each event `event`, everywhere that
-    it is named, as `renamed(event)`. `statechart` is left as it
+) -> state_machine_pb2.StateMachine:
+    """Returns `state_machine` with each event `event`, everywhere that
+    it is named, as `renamed(event)`. `state_machine` is left as it
     is."""
 
-    def rename_call(call: statechart_pb2.Statechart.Call) -> None:
+    def rename_call(call: state_machine_pb2.StateMachine.Call) -> None:
         injects = [renamed(event) for event in call.inline.injects]
         del call.inline.injects[:]
         call.inline.injects.extend(injects)
 
     def rename_entries_exits_and_transitions(
-        state: statechart_pb2.Statechart | statechart_pb2.Statechart.State,
+        state: (
+            state_machine_pb2.StateMachine |
+            state_machine_pb2.StateMachine.State
+        ),
     ) -> None:
         for entry in state.entry:
             if entry.HasField("call"):
@@ -84,13 +87,13 @@ def rename_events(
         for substate in state.states:
             rename_entries_exits_and_transitions(substate)
 
-    renamed_statechart = statechart_pb2.Statechart()
-    renamed_statechart.CopyFrom(statechart)
+    renamed_state_machine = state_machine_pb2.StateMachine()
+    renamed_state_machine.CopyFrom(state_machine)
 
-    events = [renamed(event) for event in renamed_statechart.events]
-    del renamed_statechart.events[:]
-    renamed_statechart.events.extend(events)
+    events = [renamed(event) for event in renamed_state_machine.events]
+    del renamed_state_machine.events[:]
+    renamed_state_machine.events.extend(events)
 
-    rename_entries_exits_and_transitions(renamed_statechart)
+    rename_entries_exits_and_transitions(renamed_state_machine)
 
-    return renamed_statechart
+    return renamed_state_machine

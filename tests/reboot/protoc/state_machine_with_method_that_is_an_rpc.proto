@@ -8,16 +8,24 @@ package tests.reboot.protoc;
 message Echo {
   option (rbt.v1alpha1.state) = {
   };
-  option (rbt.v1alpha1.statechart) = {
-    // TESTS: the rpc of an event method of a statechart must be a
-    //        writer that takes the event and returns
-    //        `google.protobuf.Empty`.
+  option (rbt.v1alpha1.state_machine) = {
+    // TESTS: a method that a state machine names must not also be what
+    // an
+    //        rpc of the state is as a method.
     events: "tests.reboot.protoc.Text"
-    event_methods { method: "reply" event: "tests.reboot.protoc.Text" }
     initial: "QUIET"
     states {
       name: "QUIET"
-      transitions { on { event: "tests.reboot.protoc.Text" to: "LOUD" } }
+      transitions {
+        on {
+          event: "tests.reboot.protoc.Text"
+          guard {
+            description: "The greeter has replied"
+            inline { method: "reply" }
+          }
+          to: "LOUD"
+        }
+      }
     }
     states { name: "LOUD" }
   };

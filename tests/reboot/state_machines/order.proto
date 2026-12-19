@@ -1,10 +1,10 @@
 syntax = "proto3";
 
-package tests.reboot.statecharts;
+package tests.reboot.state_machines;
 
 import "google/protobuf/empty.proto";
 import "rbt/v1alpha1/options.proto";
-import "rbt/v1alpha1/statecharts/statechart.proto";
+import "rbt/v1alpha1/state_machines/state_machine.proto";
 
 message Paid {
   uint32 cents = 1;
@@ -19,10 +19,10 @@ message Settled {}
 message Order {
   option (rbt.v1alpha1.state) = {
   };
-  option (rbt.v1alpha1.statechart) = {
-    events: "tests.reboot.statecharts.Paid"
-    events: "tests.reboot.statecharts.Refunded"
-    events: "tests.reboot.statecharts.Settled"
+  option (rbt.v1alpha1.state_machine) = {
+    events: "tests.reboot.state_machines.Paid"
+    events: "tests.reboot.state_machines.Refunded"
+    events: "tests.reboot.state_machines.Settled"
     initial: "OPEN"
     states {
       name: "OPEN"
@@ -34,7 +34,7 @@ message Order {
       }
       transitions {
         on {
-          event: "tests.reboot.statecharts.Paid"
+          event: "tests.reboot.state_machines.Paid"
           guard {
             description: "The order has been paid in full"
             inline { method: "is_settled" }
@@ -44,24 +44,24 @@ message Order {
       }
       transitions {
         on {
-          event: "tests.reboot.statecharts.Paid"
+          event: "tests.reboot.state_machines.Paid"
           actions {
             call {
               description: "Record the payment"
               inline {
                 method: "record_payment"
-                injects: "tests.reboot.statecharts.Settled"
+                injects: "tests.reboot.state_machines.Settled"
               }
             }
           }
         }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Settled" to: "CLOSED" }
+        on { event: "tests.reboot.state_machines.Settled" to: "CLOSED" }
       }
       transitions {
         on {
-          event: "tests.reboot.statecharts.Refunded"
+          event: "tests.reboot.state_machines.Refunded"
           guard {
             description: "The order has been paid in full"
             inline { method: "is_settled" }
@@ -96,7 +96,7 @@ message Order {
   uint32 owed_cents = 1;
   bool cancelled = 2;
   bool receipt_sent = 3;
-  // The method of each `call` of the statechart that was called, in
+  // The method of each `call` of the state machine that was called, in
   // the order they were called.
   repeated string calls = 4;
 }
@@ -142,7 +142,7 @@ service OrderMethods {
   // Enqueues a `Paid` of 200 cents and returns the status that it then
   // reads.
   rpc PayThenStatus(google.protobuf.Empty)
-      returns (rbt.v1alpha1.statecharts.Status) {
+      returns (rbt.v1alpha1.state_machines.Status) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
@@ -167,7 +167,7 @@ service OrderMethods {
   }
 
   rpc StatusFromWorkflow(google.protobuf.Empty)
-      returns (rbt.v1alpha1.statecharts.Status) {
+      returns (rbt.v1alpha1.state_machines.Status) {
     option (rbt.v1alpha1.method).workflow = {
     };
   }
@@ -178,19 +178,19 @@ service OrderMethods {
   }
 
   rpc StatusFromReader(google.protobuf.Empty)
-      returns (rbt.v1alpha1.statecharts.Status) {
+      returns (rbt.v1alpha1.state_machines.Status) {
     option (rbt.v1alpha1.method).reader = {
     };
   }
 
   rpc StatusFromWriter(google.protobuf.Empty)
-      returns (rbt.v1alpha1.statecharts.Status) {
+      returns (rbt.v1alpha1.state_machines.Status) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
 
   rpc StatusFromTransaction(google.protobuf.Empty)
-      returns (rbt.v1alpha1.statecharts.Status) {
+      returns (rbt.v1alpha1.state_machines.Status) {
     option (rbt.v1alpha1.method).transaction = {
       shared: {}
     };

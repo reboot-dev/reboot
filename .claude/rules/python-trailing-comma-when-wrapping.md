@@ -7,7 +7,7 @@ lines, put a comma after the last one:
 ```python
 def _check_initial(
     *,
-    state: statechart_pb2.Statechart.State,
+    state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
 ) -> list[str]:
     ...

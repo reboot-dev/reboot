@@ -1,17 +1,17 @@
-"""An event of a statechart in its two forms: the message that it is,
+"""An event of a state machine in its two forms: the message that it is,
 and what the queue of a `Status` has for it."""
 from google.protobuf import json_format, symbol_database
 from google.protobuf.message import Message
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 
 
 def status_event_from_message(
     message: Message,
-) -> statechart_pb2.Status.Event:
+) -> state_machine_pb2.Status.Event:
     """Returns what the queue of a `Status` has for `message`, which is
     an event: the full name of the message and, unless the message has
     no fields, its fields."""
-    status_event = statechart_pb2.Status.Event(
+    status_event = state_machine_pb2.Status.Event(
         event=message.DESCRIPTOR.full_name,
     )
 
@@ -27,7 +27,7 @@ def status_event_from_message(
 
 
 def message_from_status_event(
-    status_event: statechart_pb2.Status.Event,
+    status_event: state_machine_pb2.Status.Event,
 ) -> Message:
     """Returns the message that `status_event`, which is from the queue
     of a `Status`, is for. The module that the message is generated in

@@ -3,7 +3,7 @@ syntax = "proto3";
 package rbt.v1alpha1;
 
 import "google/protobuf/descriptor.proto";
-import "rbt/v1alpha1/statecharts/statechart.proto";
+import "rbt/v1alpha1/state_machines/state_machine.proto";
 
 message ReaderMethodOptions {
   // Option specifying how to pass the state to this method. By
@@ -211,11 +211,11 @@ extend google.protobuf.MessageOptions {
   //       For now we use the 50000-99999 range for "in-house" applications.
   StateOptions state = 50000;
 
-  // The statechart of a state type, if it has one: the states an
+  // The state machine of a state type, if it has one: the states an
   // instance can be in, the events and conditions that move it
   // between them, and the work that runs while it is in each one.
   // Only relevant on a message that also has the `state` option.
-  rbt.v1alpha1.statecharts.Statechart statechart = 50001;
+  rbt.v1alpha1.state_machines.StateMachine state_machine = 50001;
 }
 
 message FileOptions {

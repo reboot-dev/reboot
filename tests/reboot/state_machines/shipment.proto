@@ -1,10 +1,10 @@
 syntax = "proto3";
 
-package tests.reboot.statecharts;
+package tests.reboot.state_machines;
 
 import "google/protobuf/empty.proto";
 import "rbt/v1alpha1/options.proto";
-import "rbt/v1alpha1/statecharts/statechart.proto";
+import "rbt/v1alpha1/state_machines/state_machine.proto";
 
 message Packed {}
 
@@ -16,7 +16,7 @@ message Returned {}
 
 message Reimbursed {}
 
-// A shipment, whose statechart has activities.
+// A shipment, whose state machine has activities.
 //
 // While it is `PACKING` it is being packed, which ends in a `Packed`
 // or a `Cancelled`, and labelled, which ends in no event. A shipment
@@ -27,12 +27,12 @@ message Reimbursed {}
 message Shipment {
   option (rbt.v1alpha1.state) = {
   };
-  option (rbt.v1alpha1.statechart) = {
-    events: "tests.reboot.statecharts.Packed"
-    events: "tests.reboot.statecharts.Cancelled"
-    events: "tests.reboot.statecharts.Delivered"
-    events: "tests.reboot.statecharts.Returned"
-    events: "tests.reboot.statecharts.Reimbursed"
+  option (rbt.v1alpha1.state_machine) = {
+    events: "tests.reboot.state_machines.Packed"
+    events: "tests.reboot.state_machines.Cancelled"
+    events: "tests.reboot.state_machines.Delivered"
+    events: "tests.reboot.state_machines.Returned"
+    events: "tests.reboot.state_machines.Reimbursed"
     initial: "PACKING"
     states {
       name: "PACKING"
@@ -41,8 +41,8 @@ message Shipment {
           description: "Pack the shipment"
           inline {
             method: "pack"
-            enqueues: "tests.reboot.statecharts.Packed"
-            enqueues: "tests.reboot.statecharts.Cancelled"
+            enqueues: "tests.reboot.state_machines.Packed"
+            enqueues: "tests.reboot.state_machines.Cancelled"
           }
           cancellable: false
         }
@@ -55,10 +55,10 @@ message Shipment {
         }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Packed" to: "SHIPPED" }
+        on { event: "tests.reboot.state_machines.Packed" to: "SHIPPED" }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Cancelled" to: "CANCELLED" }
+        on { event: "tests.reboot.state_machines.Cancelled" to: "CANCELLED" }
       }
     }
     states {
@@ -66,14 +66,14 @@ message Shipment {
       entry {
         timer {
           seconds: 1
-          enqueue { event: "tests.reboot.statecharts.Delivered" }
+          enqueue { event: "tests.reboot.state_machines.Delivered" }
         }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Delivered" to: "DELIVERED" }
+        on { event: "tests.reboot.state_machines.Delivered" to: "DELIVERED" }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Returned" to: "RETURNED" }
+        on { event: "tests.reboot.state_machines.Returned" to: "RETURNED" }
       }
     }
     states {
@@ -81,14 +81,14 @@ message Shipment {
       entry {
         timer {
           seconds: 1.5
-          enqueue { event: "tests.reboot.statecharts.Reimbursed" }
+          enqueue { event: "tests.reboot.state_machines.Reimbursed" }
         }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Delivered" to: "DELIVERED" }
+        on { event: "tests.reboot.state_machines.Delivered" to: "DELIVERED" }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Reimbursed" to: "REIMBURSED" }
+        on { event: "tests.reboot.state_machines.Reimbursed" to: "REIMBURSED" }
       }
     }
     states { name: "DELIVERED" }
@@ -132,7 +132,8 @@ service ShipmentMethods {
     };
   }
 
-  rpc Status(google.protobuf.Empty) returns (rbt.v1alpha1.statecharts.Status) {
+  rpc Status(google.protobuf.Empty)
+      returns (rbt.v1alpha1.state_machines.Status) {
     option (rbt.v1alpha1.method).reader = {
     };
   }

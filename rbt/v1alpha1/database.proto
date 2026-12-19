@@ -6,7 +6,7 @@ import "google/protobuf/any.proto";
 import "google/protobuf/timestamp.proto";
 
 import "rbt/v1alpha1/application_metadata.proto";
-import "rbt/v1alpha1/statecharts/statechart.proto";
+import "rbt/v1alpha1/state_machines/state_machine.proto";
 import "rbt/v1alpha1/tasks.proto";
 
 ////////////////////////////////////////////////////////////////////////
@@ -38,10 +38,10 @@ message Actor {
   //
   optional bytes state = 3;
 
-  // Where the actor's statechart is, if its state type has one and it
-  // has started. It is stored with 'state', which replaces what was
+  // Where the actor's state machine is, if its state type has one and
+  // it has started. It is stored with 'state', which replaces what was
   // stored for the actor: storing an actor without it removes it.
-  optional rbt.v1alpha1.statecharts.Status statechart_status = 4;
+  optional rbt.v1alpha1.state_machines.Status state_machine_status = 4;
 }
 
 ////////////////////////////////////////////////////////////////////////
@@ -474,9 +474,9 @@ message TransactionParticipantPrepareRequest {
   // Idempotent mutations recorded during the transaction.
   repeated IdempotentMutation idempotent_mutations = 6;
 
-  // Where the participant's statechart is, which is stored with
+  // Where the participant's state machine is, which is stored with
   // `state`, as it is in an `Actor`.
-  optional rbt.v1alpha1.statecharts.Status statechart_status = 7;
+  optional rbt.v1alpha1.state_machines.Status state_machine_status = 7;
 }
 
 message TransactionParticipantPrepareResponse {

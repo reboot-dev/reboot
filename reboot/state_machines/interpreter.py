@@ -1,72 +1,72 @@
-"""Runs a statechart: starts it, and then, for as long as there is a
+"""Runs a state machine: starts it, and then, for as long as there is a
 transition that fires, takes it, by calling the methods of the
-servicer that the statechart names and changing the state and the
+servicer that the state machine names and changing the state and the
 status."""
 from google.protobuf.message import Message
-from rbt.v1alpha1.statecharts import statechart_pb2
-from reboot.statecharts.events import (
+from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.state_machines.events import (
     message_from_status_event,
     status_event_from_message,
 )
-from reboot.statecharts.validation import (
+from reboot.state_machines.validation import (
     hierarchical_state_name_and_superstate_names,
     make_hierarchical_state_name,
     states_by_hierarchical_state_name,
 )
 from typing import Any, Iterable, Mapping, Optional
 
-# How many transitions a statechart may take in one `run`. A statechart
-# that takes more has a transition that keeps firing, or events that
-# keep being injected, and would never come to rest.
+# How many transitions a state machine may take in one `run`. A state
+# machine that takes more has a transition that keeps firing, or events
+# that keep being injected, and would never come to rest.
 TRANSITION_LIMIT = 1000
 
 
 def _transitions(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     *,
     hierarchical_state_name: str,
-) -> list[statechart_pb2.Statechart.Transition]:
-    """Returns each transition that the state of `statechart` that has
+) -> list[state_machine_pb2.StateMachine.Transition]:
+    """Returns each transition that the state of `state_machine` that has
     `hierarchical_state_name` has or inherits, in the order that they
     are looked at to find the one that fires.
 
     A state has its own transitions and inherits those of each state
-    it is within and of the statechart, so that is the order,
+    it is within and of the state machine, so that is the order,
     innermost state first, each in the order written. A final state
     has none and inherits none."""
-    states = states_by_hierarchical_state_name(statechart)
+    states = states_by_hierarchical_state_name(state_machine)
 
     if states[hierarchical_state_name].final:
         return []
 
-    transitions: list[statechart_pb2.Statechart.Transition] = []
+    transitions: list[state_machine_pb2.StateMachine.Transition] = []
     for active_hierarchical_state_name in (
         hierarchical_state_name_and_superstate_names(hierarchical_state_name)
     ):
         transitions.extend(states[active_hierarchical_state_name].transitions)
-    transitions.extend(statechart.transitions)
+    transitions.extend(state_machine.transitions)
 
     return transitions
 
 
 def maybe_when_transition(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     *,
     hierarchical_state_name: str,
     servicer: Any,
     state: Any,
-) -> Optional[statechart_pb2.Statechart.When]:
-    """Returns the `when` transition of `statechart` that fires, or
+) -> Optional[state_machine_pb2.StateMachine.When]:
+    """Returns the `when` transition of `state_machine` that fires, or
     `None` if none does: the first whose `condition` holds, of those
     that the innermost active state, which has
-    `hierarchical_state_name`, has or inherits. `statechart` has no
+    `hierarchical_state_name`, has or inherits. `state_machine` has no
     problems.
 
     A `condition` is a method of `servicer` that is called with
     `state`, and only if what it returns decides whether a transition
     fires."""
     for transition in _transitions(
-        statechart,
+        state_machine,
         hierarchical_state_name=hierarchical_state_name,
     ):
         if not transition.HasField("when"):
@@ -79,24 +79,24 @@ def maybe_when_transition(
 
 
 def maybe_on_transition(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     *,
     hierarchical_state_name: str,
     event: Message,
     servicer: Any,
     state: Any,
-) -> Optional[statechart_pb2.Statechart.On]:
-    """Returns the `on` transition of `statechart` that fires for
+) -> Optional[state_machine_pb2.StateMachine.On]:
+    """Returns the `on` transition of `state_machine` that fires for
     `event`, or `None` if none does: the first for that event that has
     no `guard`, or whose `guard` holds, of those that the innermost
     active state, which has `hierarchical_state_name`, has or
-    inherits. `statechart` has no problems.
+    inherits. `state_machine` has no problems.
 
     A `guard` is a method of `servicer` that is called with `state`
     and `event`, and only if what it returns decides whether a
     transition fires."""
     for transition in _transitions(
-        statechart,
+        state_machine,
         hierarchical_state_name=hierarchical_state_name,
     ):
         if (
@@ -114,7 +114,7 @@ def maybe_on_transition(
 
 
 def _entered_substates(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
     *,
     resume: bool,
@@ -127,7 +127,7 @@ def _entered_substates(
     A state that has states within it is entered at its `initial`, or,
     with `resume`, at the substate that `history` has for its
     hierarchical state name, if it has one."""
-    states = states_by_hierarchical_state_name(statechart)
+    states = states_by_hierarchical_state_name(state_machine)
 
     entered: list[str] = []
     state = states[hierarchical_state_name]
@@ -146,18 +146,18 @@ def _entered_substates(
 
 
 def states_exited_and_entered_from_transition(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     *,
     hierarchical_state_name: str,
     transition: (
-        statechart_pb2.Statechart.On | statechart_pb2.Statechart.When
+        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
     ),
     history: Mapping[str, str],
 ) -> tuple[list[str], list[str]]:
     """Returns the hierarchical state name of each state that taking
     `transition` exits, innermost first, and of each state that it
     enters, outermost first. `hierarchical_state_name` is that of the
-    innermost active state. `statechart` has no problems.
+    innermost active state. `state_machine` has no problems.
 
     A transition without a `to` exits and enters nothing. One with a
     `to` keeps the states that both the innermost active state and
@@ -198,7 +198,7 @@ def states_exited_and_entered_from_transition(
         for entered_hierarchical_state_name in reversed(to_and_superstates)
         if entered_hierarchical_state_name not in kept
     ] + _entered_substates(
-        statechart,
+        state_machine,
         transition.to,
         resume=transition.resume,
         history=history,
@@ -208,12 +208,12 @@ def states_exited_and_entered_from_transition(
 
 
 def _run_call(
-    call: statechart_pb2.Statechart.Call,
+    call: state_machine_pb2.StateMachine.Call,
     *,
     servicer: Any,
     state: Any,
     event: Optional[Message],
-) -> Optional[statechart_pb2.Status.Event]:
+) -> Optional[state_machine_pb2.Status.Event]:
     """Calls the method of `servicer` that `call` names with `state`,
     and with `event` if the call is given one. Returns the event that
     the method injects by returning it, if it returns one."""
@@ -231,10 +231,10 @@ def _run_call(
 
 
 def _run_inject(
-    inject: statechart_pb2.Statechart.Inject,
-) -> statechart_pb2.Status.Event:
+    inject: state_machine_pb2.StateMachine.Inject,
+) -> state_machine_pb2.Status.Event:
     """Returns the event that `inject` injects."""
-    injected_event = statechart_pb2.Status.Event(event=inject.event)
+    injected_event = state_machine_pb2.Status.Event(event=inject.event)
 
     if inject.HasField("value"):
         injected_event.value.CopyFrom(inject.value)
@@ -244,14 +244,15 @@ def _run_inject(
 
 def _run_action(
     action: (
-        statechart_pb2.Statechart.Entry | statechart_pb2.Statechart.Exit |
-        statechart_pb2.Statechart.Action
+        state_machine_pb2.StateMachine.Entry |
+        state_machine_pb2.StateMachine.Exit |
+        state_machine_pb2.StateMachine.Action
     ),
     *,
     servicer: Any,
     state: Any,
     event: Optional[Message],
-) -> Optional[statechart_pb2.Status.Event]:
+) -> Optional[state_machine_pb2.Status.Event]:
     """Runs `action`, which is a `call` or an `inject`: an `entry` or
     an `exit` of a state that is one, or an action of a transition. A
     `call` is given `event` if there is one. Returns the event that
@@ -270,16 +271,16 @@ def _run_action(
 
 
 def _run_actions(
-    actions: Iterable[statechart_pb2.Statechart.Exit |
-                      statechart_pb2.Statechart.Action],
+    actions: Iterable[state_machine_pb2.StateMachine.Exit |
+                      state_machine_pb2.StateMachine.Action],
     *,
     servicer: Any,
     state: Any,
     event: Optional[Message],
-) -> list[statechart_pb2.Status.Event]:
+) -> list[state_machine_pb2.Status.Event]:
     """Runs each of `actions`, in order. Returns each event that was
     injected."""
-    injected_events: list[statechart_pb2.Status.Event] = []
+    injected_events: list[state_machine_pb2.Status.Event] = []
 
     for action in actions:
         injected_event = _run_action(
@@ -295,27 +296,27 @@ def _run_actions(
 
 
 def _run_entries(
-    entries: Iterable[statechart_pb2.Statechart.Entry],
+    entries: Iterable[state_machine_pb2.StateMachine.Entry],
     *,
     hierarchical_state_name: Optional[str],
     servicer: Any,
     state: Any,
 ) -> tuple[
-    list[statechart_pb2.Status.Event],
-    list[statechart_pb2.Status.Activity],
+    list[state_machine_pb2.Status.Event],
+    list[state_machine_pb2.Status.Activity],
 ]:
     """Runs each of `entries`, in order, which are those of the state
-    that has `hierarchical_state_name`, or of the statechart itself if
-    that is `None`. An action is run, and a `schedule` or a `timer` is
-    an activity to schedule. Returns each event that was injected, and
-    each activity that is to be scheduled."""
-    injected_events: list[statechart_pb2.Status.Event] = []
-    activities_to_schedule: list[statechart_pb2.Status.Activity] = []
+    that has `hierarchical_state_name`, or of the state machine itself
+    if that is `None`. An action is run, and a `schedule` or a `timer`
+    is an activity to schedule. Returns each event that was injected,
+    and each activity that is to be scheduled."""
+    injected_events: list[state_machine_pb2.Status.Event] = []
+    activities_to_schedule: list[state_machine_pb2.Status.Activity] = []
 
     for entry in entries:
         if entry.HasField("schedule"):
             activities_to_schedule.append(
-                statechart_pb2.Status.Activity(
+                state_machine_pb2.Status.Activity(
                     state=hierarchical_state_name,
                     schedule=entry.schedule,
                 ),
@@ -324,7 +325,7 @@ def _run_entries(
 
         if entry.HasField("timer"):
             activities_to_schedule.append(
-                statechart_pb2.Status.Activity(
+                state_machine_pb2.Status.Activity(
                     state=hierarchical_state_name,
                     timer=entry.timer,
                 ),
@@ -344,38 +345,41 @@ def _run_entries(
 
 
 def _enter_state(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
     *,
     servicer: Any,
     state: Any,
 ) -> tuple[
-    list[statechart_pb2.Status.Event],
-    list[statechart_pb2.Status.Activity],
+    list[state_machine_pb2.Status.Event],
+    list[state_machine_pb2.Status.Activity],
 ]:
-    """Enters the state of `statechart` that has
-    `hierarchical_state_name`: runs each `entry` of it, in order. If
-    it is a final state of the statechart itself, the statechart is
-    then exited. Returns each event that was injected, and each
-    activity that is to be scheduled."""
+    """Enters the state of `state_machine` that has
+    `hierarchical_state_name`: runs each `entry` of it, in order. If it
+    is a final state of the state machine itself, the state machine is
+    then exited. Returns each event that was injected, and each activity
+    that is to be scheduled."""
     injected_events, activities_to_schedule = _run_entries(
-        states_by_hierarchical_state_name(statechart)
+        states_by_hierarchical_state_name(state_machine)
         [hierarchical_state_name].entry,
         hierarchical_state_name=hierarchical_state_name,
         servicer=servicer,
         state=state,
     )
 
-    if _is_final_state_of_statechart(statechart, hierarchical_state_name):
+    if _is_final_state_of_state_machine(
+        state_machine,
+        hierarchical_state_name,
+    ):
         # A final state injects no event and has no activities, so
-        # there is nothing left for the statechart to do.
+        # there is nothing left for the state machine to do.
         assert len(injected_events) == 0
         assert len(activities_to_schedule) == 0
 
-        # Exit the statechart: run each `exit` of it, in order. None
+        # Exit the state machine: run each `exit` of it, in order. None
         # of them injects an event.
         injected_events = _run_actions(
-            statechart.exit,
+            state_machine.exit,
             servicer=servicer,
             state=state,
             event=None,
@@ -387,17 +391,17 @@ def _enter_state(
 
 
 def _exit_state(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
     *,
     servicer: Any,
     state: Any,
-) -> list[statechart_pb2.Status.Event]:
-    """Exits the state of `statechart` that has
+) -> list[state_machine_pb2.Status.Event]:
+    """Exits the state of `state_machine` that has
     `hierarchical_state_name`: runs each `exit` of it, in order.
     Returns each event that was injected."""
     return _run_actions(
-        states_by_hierarchical_state_name(statechart)
+        states_by_hierarchical_state_name(state_machine)
         [hierarchical_state_name].exit,
         servicer=servicer,
         state=state,
@@ -405,50 +409,50 @@ def _exit_state(
     )
 
 
-def _is_final_state_of_statechart(
-    statechart: statechart_pb2.Statechart,
+def _is_final_state_of_state_machine(
+    state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
 ) -> bool:
     """Returns whether the state that has `hierarchical_state_name` is
-    a final state of `statechart` itself, rather than one within
+    a final state of `state_machine` itself, rather than one within
     another state."""
     superstate_names = hierarchical_state_name_and_superstate_names(
         hierarchical_state_name,
     )[1:]
 
-    states = states_by_hierarchical_state_name(statechart)
+    states = states_by_hierarchical_state_name(state_machine)
 
     return len(superstate_names) == 0 and states[hierarchical_state_name].final
 
 
 def _start(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     *,
     servicer: Any,
     state: Any,
-    status: statechart_pb2.Status,
-) -> statechart_pb2.Status:
-    """Starts `statechart`, which has states and, as `status` says, has
-    not started: enters the statechart, and then its `initial` and on
-    into the states within that, outermost first. A statechart that
+    status: state_machine_pb2.Status,
+) -> state_machine_pb2.Status:
+    """Starts `state_machine`, which has states and, as `status` says, has
+    not started: enters the state machine, and then its `initial` and on
+    into the states within that, outermost first. A state machine that
     has entered a final state of its own by then is exited.
 
-    Returns the status that the statechart then has: that of
+    Returns the status that the state machine then has: that of
     `status`, with the innermost of the states that were entered as
     the state that is active, each event that was injected ahead of
     every event that is waiting, and each activity that is to be
     scheduled.
     """
     injected_events, activities_to_schedule = _run_entries(
-        statechart.entry,
+        state_machine.entry,
         hierarchical_state_name=None,
         servicer=servicer,
         state=state,
     )
 
-    entered = [statechart.initial] + _entered_substates(
-        statechart,
-        statechart.initial,
+    entered = [state_machine.initial] + _entered_substates(
+        state_machine,
+        state_machine.initial,
         resume=False,
         history=status.history,
     )
@@ -458,7 +462,7 @@ def _start(
             injected_events_of_state,
             activities_to_schedule_of_state,
         ) = _enter_state(
-            statechart,
+            state_machine,
             hierarchical_state_name,
             servicer=servicer,
             state=state,
@@ -466,7 +470,7 @@ def _start(
         injected_events.extend(injected_events_of_state)
         activities_to_schedule.extend(activities_to_schedule_of_state)
 
-    return statechart_pb2.Status(
+    return state_machine_pb2.Status(
         active=entered[-1],
         history=status.history,
         queue=injected_events + list(status.queue),
@@ -475,48 +479,48 @@ def _start(
 
 
 def _take_transition(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     transition: (
-        statechart_pb2.Statechart.On | statechart_pb2.Statechart.When
+        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
     ),
     *,
     servicer: Any,
     state: Any,
-    status: statechart_pb2.Status,
+    status: state_machine_pb2.Status,
     event: Optional[Message],
-) -> statechart_pb2.Status:
+) -> state_machine_pb2.Status:
     """Takes `transition`, which has fired, for `event` if it is an
     `on` transition: exits each state that it exits, innermost
     first, runs each of its actions, and enters each state that it
     enters, outermost first. Only an action of an `on` transition is
-    given `event`. A statechart that has entered a final state of its
+    given `event`. A state machine that has entered a final state of its
     own by then is exited.
 
-    Returns the status that the statechart then has, which is `status`
-    itself if the transition left it as it is: that of `status`, with
-    the innermost of the states that were entered as the state that is
-    active, with each state that was exited as what the state it is
-    within was last in, with each event that was injected ahead of
-    every event that is waiting, and with each activity that is to be
-    scheduled.
+    Returns the status that the state machine then has, which is
+    `status` itself if the transition left it as it is: that of
+    `status`, with the innermost of the states that were entered as the
+    state that is active, with each state that was exited as what the
+    state it is within was last in, with each event that was injected
+    ahead of every event that is waiting, and with each activity that is
+    to be scheduled.
 
-    Nothing that the transition exits, which is the statechart
-    itself if the transition enters a final state of the statechart,
+    Nothing that the transition exits, which is the state machine
+    itself if the transition enters a final state of the state machine,
     has a schedule that is running, and each timer of what it exits is
     being cancelled."""
     exited, entered = states_exited_and_entered_from_transition(
-        statechart,
+        state_machine,
         hierarchical_state_name=status.active,
         transition=transition,
         history=status.history,
     )
 
-    injected_events: list[statechart_pb2.Status.Event] = []
+    injected_events: list[state_machine_pb2.Status.Event] = []
 
     for hierarchical_state_name in exited:
         injected_events.extend(
             _exit_state(
-                statechart,
+                state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
                 state=state,
@@ -532,14 +536,14 @@ def _take_transition(
         ),
     )
 
-    activities_to_schedule: list[statechart_pb2.Status.Activity] = []
+    activities_to_schedule: list[state_machine_pb2.Status.Activity] = []
 
     for hierarchical_state_name in entered:
         (
             injected_events_of_state,
             activities_to_schedule_of_state,
         ) = _enter_state(
-            statechart,
+            state_machine,
             hierarchical_state_name,
             servicer=servicer,
             state=state,
@@ -562,7 +566,7 @@ def _take_transition(
         if len(superstate_names) > 0:
             history[superstate_names[0]] = hierarchical_state_name
 
-    return statechart_pb2.Status(
+    return state_machine_pb2.Status(
         active=entered[-1] if len(entered) > 0 else status.active,
         history=history,
         queue=injected_events + list(status.queue),
@@ -571,18 +575,18 @@ def _take_transition(
 
 
 def _try_cancel_running_activities(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     transition: (
-        statechart_pb2.Statechart.On | statechart_pb2.Statechart.When
+        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
     ),
     *,
-    status: statechart_pb2.Status,
-) -> tuple[statechart_pb2.Status, bool]:
+    status: state_machine_pb2.Status,
+) -> tuple[state_machine_pb2.Status, bool]:
     """Cancels what can be cancelled of the activities that are
     running, as `status` says, in what taking `transition` exits: each
     timer, and each schedule that is `cancellable`. A transition exits
-    states, and it exits the statechart itself, whose own activities
-    are of no state, if it enters a final state of the statechart.
+    states, and it exits the state machine itself, whose own activities
+    are of no state, if it enters a final state of the state machine.
 
     Returns the status with each of those as one that is being
     cancelled, which is `status` itself if there is none to mark, and
@@ -590,23 +594,25 @@ def _try_cancel_running_activities(
     schedule that is running in what it exits has finished, whether or
     not the schedule is `cancellable`. It waits for no timer."""
     exited, entered = states_exited_and_entered_from_transition(
-        statechart,
+        state_machine,
         hierarchical_state_name=status.active,
         transition=transition,
         history=status.history,
     )
 
-    enters_final_state_of_statechart = (
+    enters_final_state_of_state_machine = (
         len(entered) > 0 and
-        _is_final_state_of_statechart(statechart, entered[-1])
+        _is_final_state_of_state_machine(state_machine, entered[-1])
     )
 
-    def is_exited(activity: statechart_pb2.Status.Activity) -> bool:
+    def is_exited(activity: state_machine_pb2.Status.Activity) -> bool:
         if not activity.HasField("state"):
-            return enters_final_state_of_statechart
+            return enters_final_state_of_state_machine
         return activity.state in exited
 
-    def is_to_be_cancelled(activity: statechart_pb2.Status.Activity) -> bool:
+    def is_to_be_cancelled(
+        activity: state_machine_pb2.Status.Activity,
+    ) -> bool:
         return (
             is_exited(activity) and not activity.cancelling and
             (activity.HasField("timer") or activity.schedule.cancellable)
@@ -620,11 +626,11 @@ def _try_cancel_running_activities(
     if not any(is_to_be_cancelled(activity) for activity in status.activities):
         return (status, must_wait)
 
-    activities: list[statechart_pb2.Status.Activity] = []
+    activities: list[state_machine_pb2.Status.Activity] = []
 
     for activity in status.activities:
         if is_to_be_cancelled(activity):
-            cancelling_activity = statechart_pb2.Status.Activity()
+            cancelling_activity = state_machine_pb2.Status.Activity()
             cancelling_activity.CopyFrom(activity)
             cancelling_activity.cancelling = True
             activities.append(cancelling_activity)
@@ -632,7 +638,7 @@ def _try_cancel_running_activities(
             activities.append(activity)
 
     return (
-        statechart_pb2.Status(
+        state_machine_pb2.Status(
             active=status.active,
             history=status.history,
             queue=status.queue,
@@ -643,50 +649,50 @@ def _try_cancel_running_activities(
 
 
 def run(
-    statechart: statechart_pb2.Statechart,
+    state_machine: state_machine_pb2.StateMachine,
     *,
     servicer: Any,
     state: Any,
-    status: statechart_pb2.Status,
-) -> Optional[statechart_pb2.Status]:
-    """Runs `statechart`, which is that of `state` and is where
+    status: state_machine_pb2.Status,
+) -> Optional[state_machine_pb2.Status]:
+    """Runs `state_machine`, which is that of `state` and is where
     `status` says, until it has nothing left to do. Returns the status
-    that the statechart then has, or `None` if that is `status`, which
-    is left as it is.
+    that the state machine then has, or `None` if that is `status`,
+    which is left as it is.
 
-    A statechart that has not started starts. Then each event in the
+    A state machine that has not started starts. Then each event in the
     queue is handled, in order: it is taken from the queue, and the
     `on` transition that fires for it, if any, is taken; an event that
     no transition fires for is dropped. Before the first event and
     after each one, every `when` transition that fires is taken.
 
     A transition that would exit a state that has a schedule that is
-    running is not taken, and the statechart then has nothing left to
-    do until the schedule has finished: an event that such a
-    transition fires for stays at the head of the queue. Each such
-    schedule that is `cancellable` is from then on being cancelled, as
-    is each timer of a state that a transition that fires would exit,
-    which no transition waits for. A transition that enters a final
-    state of the statechart itself exits the statechart as well, so
-    the same holds for the activities of the statechart itself.
+    running is not taken, and the state machine then has nothing left to
+    do until the schedule has finished: an event that such a transition
+    fires for stays at the head of the queue. Each such schedule that is
+    `cancellable` is from then on being cancelled, as is each timer of a
+    state that a transition that fires would exit, which no transition
+    waits for. A transition that enters a final state of the state
+    machine itself exits the state machine as well, so the same holds
+    for the activities of the state machine itself.
 
-    `servicer` has the methods that the statechart names, each of
-    which is called with `state`, which it may change. `statechart`
+    `servicer` has the methods that the state machine names, each of
+    which is called with `state`, which it may change. `state_machine`
     has no problems."""
-    # A statechart without states has nothing to start, and nothing
+    # A state machine without states has nothing to start, and nothing
     # that could fire.
-    if len(statechart.states) == 0:
+    if len(state_machine.states) == 0:
         return None
 
     # The status that we were given, to tell at the end whether the
-    # statechart has come to another: nothing changes a status, so the
-    # statechart is where it was if and only if `status` is still this
-    # one.
+    # state machine has come to another: nothing changes a status, so
+    # the state machine is where it was if and only if `status` is still
+    # this one.
     given_status = status
 
     if not status.HasField("active"):
         status = _start(
-            statechart,
+            state_machine,
             servicer=servicer,
             state=state,
             status=status,
@@ -699,7 +705,7 @@ def run(
         transitions_taken += 1
         if transitions_taken > TRANSITION_LIMIT:
             raise RuntimeError(
-                f"A statechart has taken more than {TRANSITION_LIMIT} "
+                f"A state machine has taken more than {TRANSITION_LIMIT} "
                 "transitions without coming to rest; does it have a `when` "
                 "transition whose condition keeps holding, or events that "
                 "keep being injected?",
@@ -708,7 +714,7 @@ def run(
     while True:
         while (
             when := maybe_when_transition(
-                statechart,
+                state_machine,
                 hierarchical_state_name=status.active,
                 servicer=servicer,
                 state=state,
@@ -717,10 +723,10 @@ def run(
             # Each activity of a state that the transition would
             # exit is cancelled, if it can be. A transition that
             # would exit a state that has a schedule that is running
-            # is not taken, and the statechart then has nothing left
+            # is not taken, and the state machine then has nothing left
             # to do until the schedule has finished.
             status, must_wait = _try_cancel_running_activities(
-                statechart,
+                state_machine,
                 when,
                 status=status,
             )
@@ -728,7 +734,7 @@ def run(
                 return status if status is not given_status else None
 
             status = _take_transition(
-                statechart,
+                state_machine,
                 when,
                 servicer=servicer,
                 state=state,
@@ -743,7 +749,7 @@ def run(
         event = message_from_status_event(status.queue[0])
 
         on = maybe_on_transition(
-            statechart,
+            state_machine,
             hierarchical_state_name=status.active,
             event=event,
             servicer=servicer,
@@ -753,12 +759,12 @@ def run(
         # Each activity of a state that the transition would exit is
         # cancelled, if it can be. A transition that would exit a
         # state that has a schedule that is running is not taken, and
-        # the statechart then has nothing left to do until the
+        # the state machine then has nothing left to do until the
         # schedule has finished. The event that the transition fires
         # for stays at the head of the queue.
         if on is not None:
             status, must_wait = _try_cancel_running_activities(
-                statechart,
+                state_machine,
                 on,
                 status=status,
             )
@@ -766,7 +772,7 @@ def run(
                 break
 
         # Take the event from the queue.
-        status = statechart_pb2.Status(
+        status = state_machine_pb2.Status(
             active=status.active,
             history=status.history,
             queue=status.queue[1:],
@@ -775,7 +781,7 @@ def run(
 
         if on is not None:
             status = _take_transition(
-                statechart,
+                state_machine,
                 on,
                 servicer=servicer,
                 state=state,

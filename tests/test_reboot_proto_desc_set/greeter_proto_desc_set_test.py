@@ -57,7 +57,7 @@ class GreeterProtoDescriptorSetTest(unittest.TestCase):
             'rbt/v1alpha1/errors.proto',
             "google/protobuf/descriptor.proto",
             "google/protobuf/struct.proto",
-            "rbt/v1alpha1/statecharts/statechart.proto",
+            "rbt/v1alpha1/state_machines/state_machine.proto",
             "rbt/v1alpha1/options.proto",
             "tests/test_reboot_proto_desc_set/beans.proto",
             "tests/test_reboot_proto_desc_set/tests.proto",

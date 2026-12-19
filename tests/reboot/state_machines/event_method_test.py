@@ -2,24 +2,24 @@ import asyncio
 import unittest
 from google.protobuf.empty_pb2 import Empty
 from rbt.v1alpha1 import errors_pb2
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
 from reboot.aio.contexts import ReaderContext, WorkflowContext, WriterContext
 from reboot.aio.tests import Reboot
-from reboot.statecharts.events import status_event_from_message
-from tests.reboot.statecharts import turnstile_pb2
-from tests.reboot.statecharts.turnstile_rbt import Turnstile
+from reboot.state_machines.events import status_event_from_message
+from tests.reboot.state_machines import turnstile_pb2
+from tests.reboot.state_machines.turnstile_rbt import Turnstile
 
 
 class TurnstileServicer(Turnstile.Servicer):
-    """A turnstile whose statechart, which is in `turnstile.proto`,
+    """A turnstile whose state machine, which is in `turnstile.proto`,
     starts in `LOCKED`. A `Coin` of at least 25 cents, which it counts,
     makes it `UNLOCKED`, where it is rotating until a test lets it
     finish, and a `Pushed` then makes it `LOCKED` again.
 
     It has `insert` for a `Coin` and `push` for a `Pushed`, which are
-    the event methods of the statechart, and implements neither."""
+    the event methods of the state machine, and implements neither."""
 
     # Set by a test to let `rotate` finish.
     rotated: asyncio.Event
@@ -45,8 +45,8 @@ class TurnstileServicer(Turnstile.Servicer):
         self,
         context: ReaderContext,
         request: Empty,
-    ) -> statechart_pb2.Status:
-        return self.statechart(context).status()
+    ) -> state_machine_pb2.Status:
+        return self.state_machine(context).status()
 
     def is_enough(
         self,
@@ -64,8 +64,8 @@ class TurnstileServicer(Turnstile.Servicer):
 
 
 class EventMethodTest(unittest.IsolatedAsyncioTestCase):
-    """Tests the event methods of a statechart in an application, with
-    the turnstile of `TurnstileServicer`."""
+    """Tests the event methods of a state machine in an application,
+    with the turnstile of `TurnstileServicer`."""
 
     async def asyncSetUp(self) -> None:
         TurnstileServicer.rotated = asyncio.Event()
@@ -81,7 +81,7 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
         TurnstileServicer.rotated.set()
         await self.rbt.stop()
 
-    async def status_once(self, holds) -> statechart_pb2.Status:
+    async def status_once(self, holds) -> state_machine_pb2.Status:
         """Returns the status of the turnstile once `holds` returns
         true for it."""
         async for status, _ in self.turnstile.reactively().Status(
@@ -91,7 +91,9 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
                 return status
         raise AssertionError("Unreachable")
 
-    async def test_event_method_has_statechart_handle_its_event(self) -> None:
+    async def test_event_method_has_state_machine_handle_its_event(
+        self,
+    ) -> None:
         await self.turnstile.Insert(self.context, cents=25)
 
         status = await self.turnstile.Status(self.context)
@@ -112,15 +114,15 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
             errors_pb2.FailedPrecondition,
         )
         self.assertIn(
-            "No transition of the statechart of "
-            "'tests.reboot.statecharts.Turnstile' fires for the event "
-            "'tests.reboot.statecharts.Pushed' in the state 'LOCKED'",
+            "No transition of the state machine of "
+            "'tests.reboot.state_machines.Turnstile' fires for the event "
+            "'tests.reboot.state_machines.Pushed' in the state 'LOCKED'",
             str(raised.exception),
         )
 
         # Nothing was enqueued.
         self.assertEqual(
-            statechart_pb2.Status(active="LOCKED"),
+            state_machine_pb2.Status(active="LOCKED"),
             await self.turnstile.Status(self.context),
         )
 
@@ -133,7 +135,7 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
             errors_pb2.FailedPrecondition,
         )
         self.assertEqual(
-            statechart_pb2.Status(active="LOCKED"),
+            state_machine_pb2.Status(active="LOCKED"),
             await self.turnstile.Status(self.context),
         )
         self.assertEqual(0, (await self.turnstile.Get(self.context)).coins)

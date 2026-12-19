@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from google.protobuf.message import Message
 from logging import Logger
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.auth.authorizers import Authorizer
 from reboot.aio.auth.token_verifiers import TokenVerifier
 from reboot.aio.contexts import (
@@ -233,13 +233,13 @@ class Middleware(ABC):
         """
         await self.tasks_dispatcher.stop()
 
-    def cancel_statechart_activities(
+    def cancel_state_machine_activities(
         self,
-        status: statechart_pb2.Status,
+        status: state_machine_pb2.Status,
     ) -> None:
         """Cancels each activity that is being cancelled, as `status`,
-        which is where the statechart of a state of this state type
-        is, says. A state type without a statechart has no
+        which is where the state machine of a state of this state type
+        is, says. A state type without a state machine has no
         activities."""
         pass
 

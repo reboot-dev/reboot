@@ -3,9 +3,9 @@ import inspect
 import unittest
 from google.protobuf.empty_pb2 import Empty
 from reboot.aio.contexts import ReaderContext, WorkflowContext
-from tests.reboot.statecharts import order_pb2, shipment_pb2
-from tests.reboot.statecharts.order_rbt import Order
-from tests.reboot.statecharts.shipment_rbt import Shipment
+from tests.reboot.state_machines import order_pb2, shipment_pb2
+from tests.reboot.state_machines.order_rbt import Order
+from tests.reboot.state_machines.shipment_rbt import Shipment
 from typing import Optional
 
 
@@ -56,19 +56,19 @@ class ShipmentServicer(Shipment.Servicer):
 
 
 class ServicerTest(unittest.TestCase):
-    """Tests the methods that a servicer has for the statechart of its
-    state. The statechart is that of `Order` in `order.proto`: the
-    guard `is_settled` is on a transition on `Paid` and on one on
+    """Tests the methods that a servicer has for the state machine of
+    its state. The state machine is that of `Order` in `order.proto`:
+    the guard `is_settled` is on a transition on `Paid` and on one on
     `Refunded`, and `is_cancelled` is a condition. Of its calls,
-    `record_payment` is an action of a transition on `Paid` and
-    injects `Settled`, `void` is an action of a `when` transition,
+    `record_payment` is an action of a transition on `Paid` and injects
+    `Settled`, `void` is an action of a `when` transition,
     `send_receipt` is an `entry` and `stop_reminders` is an `exit`.
 
-    The statechart of `Shipment` in `shipment.proto` has the
+    The state machine of `Shipment` in `shipment.proto` has the
     schedules: `pack` enqueues `Packed` or `Cancelled` and `label`
     enqueues nothing."""
 
-    def test_servicer_implements_methods_of_statechart(self) -> None:
+    def test_servicer_implements_methods_of_state_machine(self) -> None:
         servicer = OrderServicer()
 
         self.assertTrue(
@@ -108,8 +108,8 @@ class ServicerTest(unittest.TestCase):
         self.assertEqual(["self", "state", "event"], list(parameters))
         self.assertEqual("Order.State", parameters["state"].annotation)
         self.assertEqual(
-            "tests.reboot.statecharts.order_pb2.Paid | "
-            "tests.reboot.statecharts.order_pb2.Refunded",
+            "tests.reboot.state_machines.order_pb2.Paid | "
+            "tests.reboot.state_machines.order_pb2.Refunded",
             parameters["event"].annotation,
         )
 
@@ -129,11 +129,11 @@ class ServicerTest(unittest.TestCase):
             list(signature.parameters),
         )
         self.assertEqual(
-            "tests.reboot.statecharts.order_pb2.Paid",
+            "tests.reboot.state_machines.order_pb2.Paid",
             signature.parameters["event"].annotation,
         )
         self.assertEqual(
-            "IMPORT_typing.Optional[tests.reboot.statecharts.order_pb2."
+            "IMPORT_typing.Optional[tests.reboot.state_machines.order_pb2."
             "Settled]",
             signature.return_annotation,
         )
@@ -173,8 +173,8 @@ class ServicerTest(unittest.TestCase):
             signature.parameters["context"].annotation,
         )
         self.assertEqual(
-            "IMPORT_typing.Optional[tests.reboot.statecharts.shipment_pb2."
-            "Packed | tests.reboot.statecharts.shipment_pb2.Cancelled]",
+            "IMPORT_typing.Optional[tests.reboot.state_machines.shipment_pb2."
+            "Packed | tests.reboot.state_machines.shipment_pb2.Cancelled]",
             signature.return_annotation,
         )
         self.assertEqual(
@@ -182,21 +182,21 @@ class ServicerTest(unittest.TestCase):
             inspect.signature(Shipment.Servicer.label).return_annotation,
         )
 
-    def test_servicer_has_statechart_only_within_method(self) -> None:
+    def test_servicer_has_state_machine_only_within_method(self) -> None:
         # The context of a reader, which a servicer is only given by
         # an application that is running.
         context = ReaderContext.__new__(ReaderContext)
 
         with self.assertRaises(RuntimeError) as raised:
-            OrderServicer().statechart(context)
+            OrderServicer().state_machine(context)
 
         self.assertEqual(
-            "A servicer has the statechart of its state only within a "
+            "A servicer has the state machine of its state only within a "
             "reader, a writer or a transaction",
             str(raised.exception),
         )
 
-    def test_servicer_has_no_statechart_for_context_of_workflow(
+    def test_servicer_has_no_state_machine_for_context_of_workflow(
         self,
     ) -> None:
         # The context of a workflow, which a servicer is only given
@@ -204,7 +204,7 @@ class ServicerTest(unittest.TestCase):
         context = WorkflowContext.__new__(WorkflowContext)
 
         with self.assertRaises(TypeError) as raised:
-            OrderServicer().statechart(
+            OrderServicer().state_machine(
                 context,  # type: ignore[call-overload]
             )
 
@@ -214,22 +214,24 @@ class ServicerTest(unittest.TestCase):
             "['reboot.aio.contexts.ReaderContext', "
             "'reboot.aio.contexts.WriterContext', "
             "'reboot.aio.contexts.TransactionContext']; a servicer has the "
-            "statechart of its state within a reader, a writer or a "
+            "state machine of its state within a reader, a writer or a "
             "transaction, which have the state",
             str(raised.exception),
         )
 
-    def test_only_statechart_that_is_not_immutable_has_enqueue(self) -> None:
+    def test_only_state_machine_that_is_not_immutable_has_enqueue(
+        self,
+    ) -> None:
         self.assertTrue(
-            issubclass(Order.Statechart, Order.ImmutableStatechart),
+            issubclass(Order.StateMachine, Order.ImmutableStateMachine),
         )
-        self.assertTrue(hasattr(Order.Statechart, "enqueue"))
-        self.assertFalse(hasattr(Order.ImmutableStatechart, "enqueue"))
+        self.assertTrue(hasattr(Order.StateMachine, "enqueue"))
+        self.assertFalse(hasattr(Order.ImmutableStateMachine, "enqueue"))
 
-    def test_event_that_is_enqueued_is_event_of_statechart(self) -> None:
+    def test_event_that_is_enqueued_is_event_of_state_machine(self) -> None:
         with self.assertRaises(TypeError) as raised:
             asyncio.run(
-                Order.Statechart(status=None).enqueue(
+                Order.StateMachine(status=None).enqueue(
                     Empty(),  # type: ignore[arg-type]
                 ),
             )
@@ -237,10 +239,10 @@ class ServicerTest(unittest.TestCase):
         self.assertEqual(
             "google.protobuf.empty_pb2.Empty is not an instance or "
             "subclass of one of the expected type(s): "
-            "['tests.reboot.statecharts.order_pb2.Paid', "
-            "'tests.reboot.statecharts.order_pb2.Refunded', "
-            "'tests.reboot.statecharts.order_pb2.Settled']; an event that "
-            "is enqueued is one of the `events` of the statechart",
+            "['tests.reboot.state_machines.order_pb2.Paid', "
+            "'tests.reboot.state_machines.order_pb2.Refunded', "
+            "'tests.reboot.state_machines.order_pb2.Settled']; an event that "
+            "is enqueued is one of the `events` of the state machine",
             str(raised.exception),
         )
 

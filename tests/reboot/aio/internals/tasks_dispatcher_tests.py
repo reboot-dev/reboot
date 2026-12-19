@@ -4,7 +4,7 @@ from google.protobuf.empty_pb2 import Empty
 from google.protobuf.message import Message
 from google.rpc import status_pb2
 from rbt.v1alpha1 import tasks_pb2
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.internals.tasks_cache import TasksCache
 from reboot.aio.internals.tasks_dispatcher import (
     OnLoopIterationCallable,
@@ -13,7 +13,7 @@ from reboot.aio.internals.tasks_dispatcher import (
 )
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.types import ApplicationId, StateRef, StateTypeName
-from reboot.settings import RUN_STATECHART_ACTIVITY_METHOD
+from reboot.settings import RUN_STATE_MACHINE_ACTIVITY_METHOD
 from typing import Optional
 
 STATE_TYPE = StateTypeName("tests.reboot.Shipment")
@@ -60,7 +60,7 @@ class TasksDispatcherTestCase(unittest.IsolatedAsyncioTestCase):
             tasks_cache=TasksCache(),
             ready=ready,
             complete_task=complete_task,
-            cancel_statechart_activities=lambda status: None,
+            cancel_state_machine_activities=lambda status: None,
         )
 
     async def asyncTearDown(self) -> None:
@@ -94,12 +94,12 @@ class TasksDispatcherTestCase(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(self.tasks_dispatcher.is_task_cancelled(task_uuid))
 
-    async def test_cancelling_task_of_statechart_activity_is_ignored(
+    async def test_cancelling_task_of_state_machine_activity_is_ignored(
         self,
     ) -> None:
         task_uuid = await self.dispatch(
-            RUN_STATECHART_ACTIVITY_METHOD,
-            statechart_pb2.RunActivityRequest(),
+            RUN_STATE_MACHINE_ACTIVITY_METHOD,
+            state_machine_pb2.RunActivityRequest(),
         )
 
         response = await self.tasks_dispatcher.cancel_task(task_uuid)

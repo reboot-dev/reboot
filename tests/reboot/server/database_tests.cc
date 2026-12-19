@@ -781,7 +781,7 @@ TEST_F(TwoShardDatabaseTest, StoreRestartLoad) {
 
 ////////////////////////////////////////////////////////////////////////
 
-TEST_F(TwoShardDatabaseTest, StoreRestartLoadStatechartStatus) {
+TEST_F(TwoShardDatabaseTest, StoreRestartLoadStateMachineStatus) {
   const std::string state_type = "Greeter";
   const std::string state_ref = make_state_ref("test_1234");
 
@@ -809,11 +809,11 @@ TEST_F(TwoShardDatabaseTest, StoreRestartLoadStatechartStatus) {
   actor.set_state_ref(state_ref);
   actor.set_state("hello world");
 
-  v1alpha1::statecharts::Status* statechart_status =
-      actor.mutable_statechart_status();
-  statechart_status->set_active("OPEN/SHIPPING");
-  (*statechart_status->mutable_history())["OPEN"] = "OPEN/SHIPPING";
-  statechart_status->add_queue()->set_event("shop.v1.Cancelled");
+  v1alpha1::state_machines::Status* state_machine_status =
+      actor.mutable_state_machine_status();
+  state_machine_status->set_active("OPEN/SHIPPING");
+  (*state_machine_status->mutable_history())["OPEN"] = "OPEN/SHIPPING";
+  state_machine_status->add_queue()->set_event("shop.v1.Cancelled");
 
   store({actor}, {});
 
@@ -823,13 +823,13 @@ TEST_F(TwoShardDatabaseTest, StoreRestartLoadStatechartStatus) {
       google::protobuf::util::MessageDifferencer::Equals(actor, load_actor()));
 
   // What is stored for an actor is replaced, so storing the actor
-  // without a statechart status removes the one that was stored.
-  actor.clear_statechart_status();
+  // without a state machine status removes the one that was stored.
+  actor.clear_state_machine_status();
 
   store({actor}, {});
 
   EXPECT_EQ("hello world", load_actor().state());
-  EXPECT_FALSE(load_actor().has_statechart_status());
+  EXPECT_FALSE(load_actor().has_state_machine_status());
 }
 
 ////////////////////////////////////////////////////////////////////////

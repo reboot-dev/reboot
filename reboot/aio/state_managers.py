@@ -42,7 +42,7 @@ from rbt.v1alpha1.errors_pb2 import (
     TransactionShouldRetry,
     Unavailable,
 )
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.admin.export_import_converters import ExportImportItemConverters
 from reboot.aio import tracing
 from reboot.aio.aborted import Aborted, SystemAborted
@@ -180,16 +180,16 @@ class Effects:
         self,
         *,
         state: Optional[Message] = None,
-        statechart_status: Optional[statechart_pb2.Status] = None,
+        state_machine_status: Optional[state_machine_pb2.Status] = None,
         response: Optional[Message] = None,
         error: Optional[Message] = None,
         tasks: Optional[list[TaskEffect]] = None,
         _colocated_upserts: Optional[list[tuple[str, Optional[bytes]]]] = None,
     ):
         self.state = state
-        # Where the state's statechart is after the method, if the
+        # Where the state's state machine is after the method, if the
         # method changed that. `None` leaves it as it was.
-        self.statechart_status = statechart_status
+        self.state_machine_status = state_machine_status
         self.response = response
         self.error = error
         self.tasks = tasks
@@ -202,7 +202,7 @@ class Effects:
     ) -> bool:
         """Returns `True` iff applying these effects require the
         exclusive transaction lock, i.e., the state has been mutated,
-        its statechart status has changed, tasks were scheduled, or
+        its state machine status has changed, tasks were scheduled, or
         there are colocated keys.
 
         `initial_state_bytes` is the serialized state loaded for the
@@ -212,7 +212,7 @@ class Effects:
             return True
         if self._colocated_upserts:
             return True
-        if self.statechart_status is not None:
+        if self.state_machine_status is not None:
             return True
         if self.state is not None:
             if initial_state_bytes is None:
@@ -573,10 +573,12 @@ class StateManager(ABC):
             # Provisional state within the transaction.
             self.state: Optional[Message] = None
 
-            # Where the state's statechart is within the transaction,
+            # Where the state's state machine is within the transaction,
             # if its state type has one and it has started. Set
             # whenever `state` is, and stored whenever `state` is.
-            self.statechart_status: Optional[statechart_pb2.Status] = None
+            self.state_machine_status: (
+                Optional[state_machine_pb2.Status]
+            ) = None
 
             # Streaming readers executing within this transaction,
             # tagged with the transaction ids of the (possibly nested)
@@ -1091,9 +1093,9 @@ class StateManager(ABC):
             # or `None` if it was not yet constructed.
             state: Optional[bytes]
 
-            # A copy of the statechart status from before the nested
+            # A copy of the state machine status from before the nested
             # transaction, or `None` if there was none.
-            statechart_status: Optional[statechart_pb2.Status]
+            state_machine_status: Optional[state_machine_pb2.Status]
 
             # We keep only the idempotent mutation KEYS, not the
             # mutations themselves: because mutations are only ever
@@ -1118,11 +1120,11 @@ class StateManager(ABC):
             used_by_ancestor = len(self.owner_ids) > 0
 
             # A copy, since the nested transaction may change what
-            # `self.statechart_status` is.
-            statechart_status: Optional[statechart_pb2.Status] = None
-            if self.statechart_status is not None:
-                statechart_status = statechart_pb2.Status()
-                statechart_status.CopyFrom(self.statechart_status)
+            # `self.state_machine_status` is.
+            state_machine_status: Optional[state_machine_pb2.Status] = None
+            if self.state_machine_status is not None:
+                state_machine_status = state_machine_pb2.Status()
+                state_machine_status.CopyFrom(self.state_machine_status)
 
             self._snapshots.append(
                 StateManager.Transaction.Snapshot(
@@ -1140,7 +1142,7 @@ class StateManager(ABC):
                         self.state.SerializeToString(deterministic=True)
                         if self.state is not None else None
                     ),
-                    statechart_status=statechart_status,
+                    state_machine_status=state_machine_status,
                     idempotent_mutation_keys=set(self.idempotent_mutations),
                     task_uuids={task.task_id.task_uuid for task in self.tasks},
                 )
@@ -1234,11 +1236,13 @@ class StateManager(ABC):
                 # ancestor transaction method may hold a live
                 # reference to `self.state`.
                 self.state.CopyFrom(state)
-            if snapshot.statechart_status is None:
-                self.statechart_status = None
+            if snapshot.state_machine_status is None:
+                self.state_machine_status = None
             else:
-                self.statechart_status = statechart_pb2.Status()
-                self.statechart_status.CopyFrom(snapshot.statechart_status)
+                self.state_machine_status = state_machine_pb2.Status()
+                self.state_machine_status.CopyFrom(
+                    snapshot.state_machine_status,
+                )
             self.idempotent_mutations = {
                 key: idempotent_mutation
                 for key, idempotent_mutation in
@@ -1434,10 +1438,10 @@ class StateManager(ABC):
         state_ref: StateRef,
         state: Message,
         *,
-        statechart_status: Optional[statechart_pb2.Status] = None,
+        state_machine_status: Optional[state_machine_pb2.Status] = None,
         sync: bool = True,
     ) -> None:
-        """Imports state for an actor, and where its statechart is if
+        """Imports state for an actor, and where its state machine is if
         it is given, overwriting on collision."""
         raise NotImplementedError
 
@@ -1467,11 +1471,11 @@ class StateManager(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def statechart_status(
+    def state_machine_status(
         self,
         context: Context,
-    ) -> Optional[statechart_pb2.Status]:
-        """Returns a copy of where the statechart of the state that
+    ) -> Optional[state_machine_pb2.Status]:
+        """Returns a copy of where the state machine of the state that
         `context` is for is, or `None` if its state type has none or
         it has not started.
 
@@ -1645,10 +1649,10 @@ class StateManager(ABC):
         self,
         context: WorkflowContext,
         state_type: type[StateT],
-    ) -> tuple[StateT, Optional[statechart_pb2.Status]]:
+    ) -> tuple[StateT, Optional[state_machine_pb2.Status]]:
         """Helper for reading, within a workflow, the state and where
-        its statechart is, which is `None` for a state type that has
-        no statechart or whose statechart has not started."""
+        its state machine is, which is `None` for a state type that has
+        no state machine or whose state machine has not started."""
         raise NotImplementedError()
 
     @abstractmethod
@@ -2804,12 +2808,12 @@ class SidecarStateManager(
                                   dict[StateRef,
                                        Message]] = defaultdict(lambda: {})
 
-        # Where the statechart of each state in `_states` is, for each
-        # one whose state type has a statechart that has started. It
-        # is loaded and stored with the state.
-        self._statechart_statuses: defaultdict[
+        # Where the state machine of each state in `_states` is, for
+        # each one whose state type has a state machine that has
+        # started. It is loaded and stored with the state.
+        self._state_machine_statuses: defaultdict[
             StateTypeName,
-            dict[StateRef, statechart_pb2.Status],
+            dict[StateRef, state_machine_pb2.Status],
         ] = defaultdict(dict)
 
         # Per-state read/write lock, held by writers and transactions,
@@ -3253,11 +3257,11 @@ class SidecarStateManager(
             if pending_task_effect is not None:
                 middleware.tasks_dispatcher.dispatch([pending_task_effect])
 
-    def statechart_status(
+    def state_machine_status(
         self,
         context: Context,
-    ) -> Optional[statechart_pb2.Status]:
-        """Override of StateManager.statechart_status(...) for
+    ) -> Optional[state_machine_pb2.Status]:
+        """Override of StateManager.state_machine_status(...) for
         SidecarStateManager."""
         state_type_name = context.state_type_name
         state_ref = context._state_ref
@@ -3269,22 +3273,22 @@ class SidecarStateManager(
                 context.transaction_root_id,
             )
             assert transaction is not None and transaction.state is not None, (
-                "The statechart status is only read for a state that has "
+                "The state machine status is only read for a state that has "
                 "been loaded"
             )
-            statechart_status = transaction.statechart_status
+            state_machine_status = transaction.state_machine_status
         else:
-            statechart_status = (
-                self._statechart_statuses[state_type_name].get(state_ref)
+            state_machine_status = (
+                self._state_machine_statuses[state_type_name].get(state_ref)
             )
 
-        if statechart_status is None:
+        if state_machine_status is None:
             return None
 
         # A copy, so that whoever asks cannot change what we hold.
-        statechart_status_copy = statechart_pb2.Status()
-        statechart_status_copy.CopyFrom(statechart_status)
-        return statechart_status_copy
+        state_machine_status_copy = state_machine_pb2.Status()
+        state_machine_status_copy.CopyFrom(state_machine_status)
+        return state_machine_status_copy
 
     async def import_actor(
         self,
@@ -3292,22 +3296,22 @@ class SidecarStateManager(
         state_ref: StateRef,
         state: Message,
         *,
-        statechart_status: Optional[statechart_pb2.Status] = None,
+        state_machine_status: Optional[state_machine_pb2.Status] = None,
         sync: bool = True,
     ) -> None:
         async with self._locks[state_type][state_ref].exclusive(deadline=None):
-            if statechart_status is None:
+            if state_machine_status is None:
                 # Importing overwrites, so an actor that is imported
-                # without a statechart status has none, whatever it
+                # without a state machine status has none, whatever it
                 # had. Effects without one would leave it as it was.
-                self._statechart_statuses[state_type].pop(state_ref, None)
+                self._state_machine_statuses[state_type].pop(state_ref, None)
 
             await self._store(
                 state_type=state_type,
                 state_ref=state_ref,
                 effects=Effects(
                     state=state,
-                    statechart_status=statechart_status,
+                    state_machine_status=state_machine_status,
                 ),
                 sync=sync,
             )
@@ -3631,16 +3635,16 @@ class SidecarStateManager(
                     # the transaction aren't seen by concurrent readers.
                     transaction.state = state_type()
                     transaction.state.CopyFrom(state)
-                    statechart_status = (
-                        self._statechart_statuses[state_type_name].
+                    state_machine_status = (
+                        self._state_machine_statuses[state_type_name].
                         get(state_ref)
                     )
-                    if statechart_status is not None:
-                        transaction.statechart_status = (
-                            statechart_pb2.Status()
+                    if state_machine_status is not None:
+                        transaction.state_machine_status = (
+                            state_machine_pb2.Status()
                         )
-                        transaction.statechart_status.CopyFrom(
-                            statechart_status,
+                        transaction.state_machine_status.CopyFrom(
+                            state_machine_status,
                         )
                 state = cast(StateT, transaction.state)
 
@@ -3753,9 +3757,9 @@ class SidecarStateManager(
 
                         self._states[state_type_name][state_ref] = state
 
-                        if actor.HasField('statechart_status'):
-                            self._statechart_statuses[state_type_name][
-                                state_ref] = actor.statechart_status
+                        if actor.HasField('state_machine_status'):
+                            self._state_machine_statuses[state_type_name][
+                                state_ref] = actor.state_machine_status
 
                         if transaction is not None:
                             # Make a copy of `state` so that
@@ -3763,12 +3767,12 @@ class SidecarStateManager(
                             # aren't seen by concurrent readers.
                             transaction.state = state_type()
                             transaction.state.CopyFrom(state)
-                            if actor.HasField('statechart_status'):
-                                transaction.statechart_status = (
-                                    statechart_pb2.Status()
+                            if actor.HasField('state_machine_status'):
+                                transaction.state_machine_status = (
+                                    state_machine_pb2.Status()
                                 )
-                                transaction.statechart_status.CopyFrom(
-                                    actor.statechart_status,
+                                transaction.state_machine_status.CopyFrom(
+                                    actor.state_machine_status,
                                 )
                             state = cast(StateT, transaction.state)
 
@@ -3918,9 +3922,9 @@ class SidecarStateManager(
         # readers queues below.
         state_copy: Optional[Message] = None
 
-        # Likewise a copy of the statechart status, if these effects
+        # Likewise a copy of the state machine status, if these effects
         # change it.
-        statechart_status_copy: Optional[statechart_pb2.Status] = None
+        state_machine_status_copy: Optional[state_machine_pb2.Status] = None
 
         if effects is not None:
             # Invariant for storing state is that the caller holds the
@@ -3930,14 +3934,14 @@ class SidecarStateManager(
             # asyncio context holds the lock ... maybe use a contextvar?
             assert self._locks[state_type][state_ref].is_locked()
 
-            # We store the actor when these effects change its state
-            # or its statechart status. Storing an actor replaces what
+            # We store the actor when these effects change its state or
+            # its state machine status. Storing an actor replaces what
             # is stored for it, so whichever of the two the effects
             # leave as it was is stored as the actor has it: within a
             # transaction, as the transaction has it.
             if (
                 effects.state is not None or
-                effects.statechart_status is not None
+                effects.state_machine_status is not None
             ):
                 if effects.state is not None:
                     state_copy = type(effects.state)()
@@ -3949,29 +3953,30 @@ class SidecarStateManager(
                         self._states[state_type].get(state_ref)
                     )
                     assert existing_state is not None, (
-                        "A statechart status is only stored for a state "
+                        "A state machine status is only stored for a state "
                         "that has been loaded"
                     )
                     state = existing_state.SerializeToString()
 
-                statechart_status: Optional[statechart_pb2.Status]
-                if effects.statechart_status is not None:
-                    statechart_status_copy = statechart_pb2.Status()
-                    statechart_status_copy.CopyFrom(effects.statechart_status)
-                    statechart_status = statechart_status_copy
-                else:
-                    statechart_status = (
-                        transaction.statechart_status
-                        if transaction is not None else
-                        self._statechart_statuses[state_type].get(state_ref)
+                state_machine_status: Optional[state_machine_pb2.Status]
+                if effects.state_machine_status is not None:
+                    state_machine_status_copy = state_machine_pb2.Status()
+                    state_machine_status_copy.CopyFrom(
+                        effects.state_machine_status,
                     )
+                    state_machine_status = state_machine_status_copy
+                elif transaction is not None:
+                    state_machine_status = transaction.state_machine_status
+                else:
+                    statuses = self._state_machine_statuses[state_type]
+                    state_machine_status = statuses.get(state_ref)
 
                 actor_upserts.append(
                     database_pb2.Actor(
                         state_type=state_type,
                         state_ref=state_ref.to_str(),
                         state=state,
-                        statechart_status=statechart_status,
+                        state_machine_status=state_machine_status,
                     )
                 )
 
@@ -4108,16 +4113,17 @@ class SidecarStateManager(
 
         # Now that everything is stored we can update in memory
         # state. First what these effects changed of the actor, its
-        # state or its statechart status, and then we notify the
+        # state or its state machine status, and then we notify the
         # streaming readers, since what a reader returns may depend
         # on either.
         if effects is not None and (
-            effects.state is not None or effects.statechart_status is not None
+            effects.state is not None or
+            effects.state_machine_status is not None
         ):
             queues: Optional[list[asyncio.Queue[_StreamingReaderItem]]] = None
 
             # What we put on the streaming readers' queues: the new
-            # state, or the state as it is if only the statechart
+            # state, or the state as it is if only the state machine
             # status changed.
             state_to_queue: Optional[Message] = state_copy
 
@@ -4129,8 +4135,8 @@ class SidecarStateManager(
                     transaction.state.CopyFrom(state_copy)
                 else:
                     state_to_queue = transaction.state
-                if statechart_status_copy is not None:
-                    transaction.statechart_status = statechart_status_copy
+                if state_machine_status_copy is not None:
+                    transaction.state_machine_status = state_machine_status_copy
                 # Only notify streaming readers belonging to the
                 # (possibly nested) transaction doing this store: a
                 # nested transaction's modifications only become
@@ -4157,9 +4163,9 @@ class SidecarStateManager(
                             event.set()
                 else:
                     state_to_queue = self._states[state_type].get(state_ref)
-                if statechart_status_copy is not None:
-                    self._statechart_statuses[state_type][state_ref] = (
-                        statechart_status_copy
+                if state_machine_status_copy is not None:
+                    self._state_machine_statuses[state_type][state_ref] = (
+                        state_machine_status_copy
                     )
                 queues = self._streaming_readers[state_type].get(state_ref)
 
@@ -4917,9 +4923,9 @@ class SidecarStateManager(
                         tasks_dispatcher.dispatch(effects.tasks)
                     # An activity is cancelled once the status that
                     # says it is being cancelled has been stored.
-                    if effects.statechart_status is not None:
-                        tasks_dispatcher.cancel_statechart_activities(
-                            effects.statechart_status,
+                    if effects.state_machine_status is not None:
+                        tasks_dispatcher.cancel_state_machine_activities(
+                            effects.state_machine_status,
                         )
                 else:
                     # NOTE: we do this store while holding the
@@ -5643,7 +5649,7 @@ class SidecarStateManager(
         self,
         context: WorkflowContext,
         state_type: type[StateT],
-    ) -> tuple[StateT, Optional[statechart_pb2.Status]]:
+    ) -> tuple[StateT, Optional[state_machine_pb2.Status]]:
         """Override of StateManager.read(...) for SidecarStateManager."""
         assert_type(context, [WorkflowContext])
         state = await self._load(context, state_type, authorize=None)
@@ -5651,10 +5657,10 @@ class SidecarStateManager(
         # fields it won't be seen by any other methods.
         state_copy = state_type()
         state_copy.CopyFrom(state)
-        # Loading the state loaded the statechart status that is stored
-        # with it, and we have not waited on anything since, so the two
-        # are of the same store.
-        return (state_copy, self.statechart_status(context))
+        # Loading the state loaded the state machine status that is
+        # stored with it, and we have not waited on anything since, so
+        # the two are of the same store.
+        return (state_copy, self.state_machine_status(context))
 
     async def _transaction_participant_start(
         self,
@@ -6707,11 +6713,11 @@ class SidecarStateManager(
                             # has not been mutated!
                             transaction.mode == Lock.Mode.EXCLUSIVE else None
                         ),
-                        # The statechart status is stored with the
+                        # The state machine status is stored with the
                         # state, which replaces what is stored for
                         # the actor.
-                        statechart_status=(
-                            transaction.statechart_status
+                        state_machine_status=(
+                            transaction.state_machine_status
                             if transaction.state is not None and
                             transaction.mode == Lock.Mode.EXCLUSIVE else None
                         ),
@@ -6882,11 +6888,11 @@ class SidecarStateManager(
                     state_was_cached = state_ref in self._states[state_type]
                     if transaction.state is not None:
                         self._states[state_type][state_ref] = transaction.state
-                        if transaction.statechart_status is not None:
-                            self._statechart_statuses[state_type][
-                                state_ref] = transaction.statechart_status
+                        if transaction.state_machine_status is not None:
+                            self._state_machine_statuses[state_type][
+                                state_ref] = transaction.state_machine_status
                         else:
-                            self._statechart_statuses[state_type].pop(
+                            self._state_machine_statuses[state_type].pop(
                                 state_ref,
                                 None,
                             )
@@ -6929,9 +6935,10 @@ class SidecarStateManager(
 
                     # An activity is cancelled once the status that
                     # says it is being cancelled has been committed.
-                    if transaction.statechart_status is not None:
-                        transaction.tasks_dispatcher.cancel_statechart_activities(
-                            transaction.statechart_status,
+                    if transaction.state_machine_status is not None:
+                        tasks_dispatcher = transaction.tasks_dispatcher
+                        tasks_dispatcher.cancel_state_machine_activities(
+                            transaction.state_machine_status,
                         )
 
                     if not state_was_cached:

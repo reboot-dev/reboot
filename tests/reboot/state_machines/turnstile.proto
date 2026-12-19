@@ -1,10 +1,10 @@
 syntax = "proto3";
 
-package tests.reboot.statecharts;
+package tests.reboot.state_machines;
 
 import "google/protobuf/empty.proto";
 import "rbt/v1alpha1/options.proto";
-import "rbt/v1alpha1/statecharts/statechart.proto";
+import "rbt/v1alpha1/state_machines/state_machine.proto";
 
 message Coin {
   int32 cents = 1;
@@ -12,7 +12,7 @@ message Coin {
 
 message Pushed {}
 
-// A turnstile, whose statechart has an event method for each of its
+// A turnstile, whose state machine has an event method for each of its
 // events: `Insert` for a `Coin` and `Push` for a `Pushed`.
 //
 // It is `LOCKED` until a `Coin` of at least 25 cents, which it counts,
@@ -20,17 +20,17 @@ message Pushed {}
 message Turnstile {
   option (rbt.v1alpha1.state) = {
   };
-  option (rbt.v1alpha1.statechart) = {
-    events: "tests.reboot.statecharts.Coin"
-    events: "tests.reboot.statecharts.Pushed"
-    event_methods { method: "insert" event: "tests.reboot.statecharts.Coin" }
-    event_methods { method: "push" event: "tests.reboot.statecharts.Pushed" }
+  option (rbt.v1alpha1.state_machine) = {
+    events: "tests.reboot.state_machines.Coin"
+    events: "tests.reboot.state_machines.Pushed"
+    event_methods { method: "insert" event: "tests.reboot.state_machines.Coin" }
+    event_methods { method: "push" event: "tests.reboot.state_machines.Pushed" }
     initial: "LOCKED"
     states {
       name: "LOCKED"
       transitions {
         on {
-          event: "tests.reboot.statecharts.Coin"
+          event: "tests.reboot.state_machines.Coin"
           guard {
             description: "The coin is at least the fare"
             inline { method: "is_enough" }
@@ -55,7 +55,7 @@ message Turnstile {
         }
       }
       transitions {
-        on { event: "tests.reboot.statecharts.Pushed" to: "LOCKED" }
+        on { event: "tests.reboot.state_machines.Pushed" to: "LOCKED" }
       }
     }
   };
@@ -88,7 +88,8 @@ service TurnstileMethods {
     };
   }
 
-  rpc Status(google.protobuf.Empty) returns (rbt.v1alpha1.statecharts.Status) {
+  rpc Status(google.protobuf.Empty)
+      returns (rbt.v1alpha1.state_machines.Status) {
     option (rbt.v1alpha1.method).reader = {
     };
   }

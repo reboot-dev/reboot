@@ -13,7 +13,7 @@ from collections import defaultdict, namedtuple
 from google.protobuf.empty_pb2 import Empty
 from rbt.v1alpha1 import errors_pb2, transactions_pb2
 from rbt.v1alpha1.errors_pb2 import StateNotConstructed
-from rbt.v1alpha1.statecharts import statechart_pb2
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.aborted import SystemAborted
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
@@ -3017,17 +3017,17 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(commit_done.is_set())
             self.assertTrue(load_done.is_set())
 
-    async def test_transaction_stores_statechart_status_with_state(
+    async def test_transaction_stores_state_machine_status_with_state(
         self,
     ) -> None:
         """Tests that a transaction that changes a state stores the
-        statechart status that the state has with it, since storing an
-        actor replaces what is stored for it.
+        state machine status that the state has with it, since storing
+        an actor replaces what is stored for it.
         """
         account_type = AccountServicer.__state_type_name__
         ben = StateRef.from_id(account_type, 'ben')
 
-        statechart_status = statechart_pb2.Status(active="OPEN")
+        state_machine_status = state_machine_pb2.Status(active="OPEN")
 
         # The state manager that has `ben`.
         state_managers: list[SidecarStateManager] = []
@@ -3054,11 +3054,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 initial_deposit=42,
             )
 
-            # Nothing sets a statechart status yet, so we give `ben`
+            # Nothing sets a state machine status yet, so we give `ben`
             # one where the state manager keeps it.
             state_manager = state_managers[-1]
-            state_manager._statechart_statuses[account_type][ben] = (
-                statechart_status
+            state_manager._state_machine_statuses[account_type][ben] = (
+                state_machine_status
             )
 
             await bank.Transfer(
@@ -3075,8 +3075,8 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(balance_response.amount, 32)
 
             self.assertEqual(
-                state_manager._statechart_statuses[account_type].get(ben),
-                statechart_status,
+                state_manager._state_machine_statuses[account_type].get(ben),
+                state_machine_status,
             )
 
             actor = await state_manager._database_client.load_actor(
@@ -3089,19 +3089,19 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 bank_pb2.Account.FromString(actor.state).balance,
                 32,
             )
-            self.assertEqual(actor.statechart_status, statechart_status)
+            self.assertEqual(actor.state_machine_status, state_machine_status)
 
-    async def test_aborted_transaction_leaves_statechart_status(
+    async def test_aborted_transaction_leaves_state_machine_status(
         self,
     ) -> None:
-        """Tests that a transaction that aborts leaves the statechart
+        """Tests that a transaction that aborts leaves the state machine
         status of a state that it changed as it was, and that what
-        stores the state next stores that statechart status with it.
+        stores the state next stores that state machine status with it.
         """
         account_type = AccountServicer.__state_type_name__
         ben = StateRef.from_id(account_type, 'ben')
 
-        statechart_status = statechart_pb2.Status(active="OPEN")
+        state_machine_status = state_machine_pb2.Status(active="OPEN")
 
         # The state manager that has `ben`.
         state_managers: list[SidecarStateManager] = []
@@ -3128,11 +3128,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 initial_deposit=42,
             )
 
-            # Nothing sets a statechart status yet, so we give `ben`
+            # Nothing sets a state machine status yet, so we give `ben`
             # one where the state manager keeps it.
             state_manager = state_managers[-1]
-            state_manager._statechart_statuses[account_type][ben] = (
-                statechart_status
+            state_manager._state_machine_statuses[account_type][ben] = (
+                state_machine_status
             )
 
             # `ben` does not have this much, so the transfer aborts
@@ -3147,8 +3147,8 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 )
 
             self.assertEqual(
-                state_manager._statechart_statuses[account_type].get(ben),
-                statechart_status,
+                state_manager._state_machine_statuses[account_type].get(ben),
+                state_machine_status,
             )
 
             await Account.ref('ben').Deposit(context, amount=1)
@@ -3163,37 +3163,37 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 bank_pb2.Account.FromString(actor.state).balance,
                 43,
             )
-            self.assertEqual(actor.statechart_status, statechart_status)
+            self.assertEqual(actor.state_machine_status, state_machine_status)
 
-    async def test_statechart_status_is_read_within_transaction(
+    async def test_state_machine_status_is_read_within_transaction(
         self,
     ) -> None:
         """Tests that within a transaction the state manager returns
-        the statechart status that the transaction has for a state.
+        the state machine status that the transaction has for a state.
         """
         account_type = AccountServicer.__state_type_name__
         ben = StateRef.from_id(account_type, 'ben')
 
-        statechart_status = statechart_pb2.Status(active="OPEN")
+        state_machine_status = state_machine_pb2.Status(active="OPEN")
 
-        # The state manager that has `ben`, and each statechart status
-        # that it returned for `ben` at the end of a call on `ben`
-        # that was within a transaction.
+        # The state manager that has `ben`, and each state machine
+        # status that it returned for `ben` at the end of a call on
+        # `ben` that was within a transaction.
         state_managers: list[SidecarStateManager] = []
-        statechart_statuses: list[Optional[statechart_pb2.Status]] = []
+        state_machine_statuses: list[Optional[state_machine_pb2.Status]] = []
 
-        def read_statechart_status(
+        def read_state_machine_status(
             state_manager, context, transaction, exception
         ):
             if context._state_ref != ben:
                 return
             state_managers.append(state_manager)
             if transaction is not None:
-                statechart_statuses.append(
-                    state_manager.statechart_status(context)
+                state_machine_statuses.append(
+                    state_manager.state_machine_status(context)
                 )
 
-        with self.get_transactionally_patch(read_statechart_status):
+        with self.get_transactionally_patch(read_state_machine_status):
             await self.rbt.up(
                 Application(servicers=[AccountServicer, BankServicer])
             )
@@ -3209,13 +3209,13 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 initial_deposit=42,
             )
 
-            # Nothing sets a statechart status yet, so we give `ben`
+            # Nothing sets a state machine status yet, so we give `ben`
             # one where the state manager keeps it.
             state_manager = state_managers[-1]
-            state_manager._statechart_statuses[account_type][ben] = (
-                statechart_status
+            state_manager._state_machine_statuses[account_type][ben] = (
+                state_machine_status
             )
-            statechart_statuses.clear()
+            state_machine_statuses.clear()
 
             await bank.Transfer(
                 context,
@@ -3224,11 +3224,11 @@ class TransactionTestCase(unittest.IsolatedAsyncioTestCase):
                 amount=10,
             )
 
-        self.assertGreater(len(statechart_statuses), 0)
-        for statechart_status_within_transaction in statechart_statuses:
+        self.assertGreater(len(state_machine_statuses), 0)
+        for state_machine_status_within_transaction in state_machine_statuses:
             self.assertEqual(
-                statechart_status_within_transaction,
-                statechart_status,
+                state_machine_status_within_transaction,
+                state_machine_status,
             )
 
     async def test_simple_transaction_failure(self):
