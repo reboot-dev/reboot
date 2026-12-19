@@ -414,3 +414,38 @@ vitest_test(
     ],
     node_modules = "//:node_modules",
 )
+
+# The page's dress follows the MCP host through a React effect.
+ts_project(
+    name = "appearance_test_ts",
+    srcs = ["appearance.test.tsx"],
+    declaration = True,
+    tsconfig = {
+        "compilerOptions": {
+            "declaration": True,
+            "jsx": "react-jsx",
+            "module": "esnext",
+            "moduleResolution": "bundler",
+            "skipLibCheck": True,
+            "target": "es2020",
+        },
+    },
+    deps = [
+        "//:node_modules/@testing-library/react",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//reboot/dashboard/web:dashboard_ts",
+        "//reboot/std/vitest:vitest_ts",
+    ],
+)
+
+vitest_test(
+    name = "appearance_test",
+    config = "appearance.vitest.config.mjs",
+    data = [
+        "package.json",
+        ":appearance_test_ts",
+    ],
+    node_modules = "//:node_modules",
+)
