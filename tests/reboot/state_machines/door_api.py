@@ -57,7 +57,9 @@ STATE_MACHINE = text_format.Parse(
     states {
       name: "OPEN"
       initial: "QUIET"
-      exit { inject { event: "tests.reboot.state_machines.door_api.Alarmed" } }
+      exit {
+        generate { event: "tests.reboot.state_machines.door_api.Alarmed" }
+      }
       transitions {
         on {
           event: "tests.reboot.state_machines.door_api.Closed"

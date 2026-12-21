@@ -490,7 +490,7 @@ class ValidationTest(unittest.TestCase):
             }
             states {
               name: "PENDING"
-              entry { inject { event: "shop.v1.Opened" } }
+              entry { generate { event: "shop.v1.Opened" } }
             }
             """,
         )
@@ -507,8 +507,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `entry` of the state machine is neither a `call` nor an "
-                "`inject`"
+                "an `entry` of the state machine is neither a `call` nor a "
+                "`generate`"
             ],
         )
 
@@ -525,8 +525,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `entry` of state `PENDING` is neither a `call` nor an "
-                "`inject`"
+                "an `entry` of state `PENDING` is neither a `call` nor a "
+                "`generate`"
             ],
         )
 
@@ -541,7 +541,7 @@ class ValidationTest(unittest.TestCase):
             }
             states {
               name: "PENDING"
-              exit { inject { event: "shop.v1.Left" } }
+              exit { generate { event: "shop.v1.Left" } }
             }
             """,
         )
@@ -558,8 +558,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `exit` of the state machine is neither a `call` nor an "
-                "`inject`"
+                "an `exit` of the state machine is neither a `call` nor a "
+                "`generate`"
             ],
         )
 
@@ -576,8 +576,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `exit` of state `PENDING` is neither a `call` nor an "
-                "`inject`"
+                "an `exit` of state `PENDING` is neither a `call` nor a "
+                "`generate`"
             ],
         )
 
@@ -593,7 +593,7 @@ class ValidationTest(unittest.TestCase):
                 description: "Cancelled"
                 condition { inline { method: "is_cancelled" } }
                 to: "CANCELLED"
-                actions { inject { event: "shop.v1.Refunded" } }
+                actions { generate { event: "shop.v1.Refunded" } }
               }
             }
             states {
@@ -634,7 +634,7 @@ class ValidationTest(unittest.TestCase):
             check_state_machine(state_machine),
             [
                 "an action of an `on` transition of state `PENDING` is "
-                "neither a `call` nor an `inject`"
+                "neither a `call` nor a `generate`"
             ],
         )
 
@@ -658,7 +658,7 @@ class ValidationTest(unittest.TestCase):
             check_state_machine(state_machine),
             [
                 "an action of a `when` transition of the state machine is "
-                "neither a `call` nor an `inject`"
+                "neither a `call` nor a `generate`"
             ],
         )
 
@@ -774,37 +774,43 @@ class ValidationTest(unittest.TestCase):
             ["in an `exit` of the state machine: the `call` has no `method`"],
         )
 
-    def test_an_inject_in_an_entry_has_an_event(self) -> None:
+    def test_a_generate_in_an_entry_has_an_event(self) -> None:
         state_machine = make_state_machine(
             """
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry { inject {} }
+              entry { generate {} }
             }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
-            ["in an `entry` of state `PENDING`: the `inject` has no `event`"],
+            [
+                "in an `entry` of state `PENDING`: the `generate` has no "
+                "`event`"
+            ],
         )
 
-    def test_an_inject_in_an_exit_has_an_event(self) -> None:
+    def test_a_generate_in_an_exit_has_an_event(self) -> None:
         state_machine = make_state_machine(
             """
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { inject {} }
+              exit { generate {} }
             }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
-            ["in an `exit` of state `PENDING`: the `inject` has no `event`"],
+            [
+                "in an `exit` of state `PENDING`: the `generate` has no "
+                "`event`"
+            ],
         )
 
-    def test_an_inject_in_an_on_has_an_event(self) -> None:
+    def test_a_generate_in_an_on_has_an_event(self) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
@@ -815,7 +821,7 @@ class ValidationTest(unittest.TestCase):
                 on {
                   event: "shop.v1.Paid"
                   to: "SHIPPED"
-                  actions { inject {} }
+                  actions { generate {} }
                 }
               }
             }
@@ -825,12 +831,12 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "in an `on` transition of state `PENDING`: the `inject` has "
-                "no `event`"
+                "in an `on` transition of state `PENDING`: the `generate` "
+                "has no `event`"
             ],
         )
 
-    def test_an_inject_in_a_when_has_an_event(self) -> None:
+    def test_a_generate_in_a_when_has_an_event(self) -> None:
         state_machine = make_state_machine(
             """
             initial: "PENDING"
@@ -839,7 +845,7 @@ class ValidationTest(unittest.TestCase):
                 description: "Cancelled"
                 condition { inline { method: "is_cancelled" } }
                 to: "CANCELLED"
-                actions { inject {} }
+                actions { generate {} }
               }
             }
             states { name: "PENDING" }
@@ -849,8 +855,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "in a `when` transition of the state machine: the `inject` has "
-                "no `event`"
+                "in a `when` transition of the state machine: the `generate` "
+                "has no `event`"
             ],
         )
 
@@ -869,7 +875,7 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(check_state_machine(state_machine), [])
 
-    def test_a_final_state_has_no_inject(self) -> None:
+    def test_a_final_state_has_no_generate(self) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Refunded"
@@ -878,7 +884,7 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "CANCELLED"
               final: true
-              entry { inject { event: "shop.v1.Refunded" } }
+              entry { generate { event: "shop.v1.Refunded" } }
             }
             """,
         )
@@ -887,7 +893,7 @@ class ValidationTest(unittest.TestCase):
             ["state `CANCELLED` is final and cannot generate an event"],
         )
 
-    def test_a_final_state_has_no_call_that_may_inject(self) -> None:
+    def test_a_final_state_has_no_call_that_may_generate(self) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Refunded"
@@ -921,7 +927,7 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "CANCELLED"
               final: true
-              entry { inject { event: "shop.v1.Refunded" } }
+              entry { generate { event: "shop.v1.Refunded" } }
               entry {
                 call {
                   description: "Refund"
@@ -936,13 +942,13 @@ class ValidationTest(unittest.TestCase):
             ["state `CANCELLED` is final and cannot generate an event"],
         )
 
-    def test_the_state_machine_has_no_exit_that_injects(self) -> None:
+    def test_the_state_machine_has_no_exit_that_generates(self) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Refunded"
             initial: "CANCELLED"
             transitions { on { event: "shop.v1.Refunded" } }
-            exit { inject { event: "shop.v1.Refunded" } }
+            exit { generate { event: "shop.v1.Refunded" } }
             states { name: "CANCELLED" }
             """,
         )
@@ -955,7 +961,7 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_the_state_machine_has_no_exit_with_call_that_may_inject(
+    def test_the_state_machine_has_no_exit_with_call_that_may_generate(
         self,
     ) -> None:
         state_machine = make_state_machine(
@@ -1017,7 +1023,7 @@ class ValidationTest(unittest.TestCase):
                   inline { method: "release_stock" }
                 }
               }
-              exit { inject { event: "shop.v1.Left" } }
+              exit { generate { event: "shop.v1.Left" } }
             }
             """,
         )
@@ -1085,14 +1091,14 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_an_event_of_an_inject_is_one_of_the_events(self) -> None:
+    def test_an_event_of_a_generate_is_one_of_the_events(self) -> None:
         state_machine = make_state_machine(
             """
             initial: "PENDING"
             transitions { on { event: "shop.v1.Left" } }
             states {
               name: "PENDING"
-              exit { inject { event: "shop.v1.Left" } }
+              exit { generate { event: "shop.v1.Left" } }
             }
             """,
         )
@@ -1104,7 +1110,7 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_an_event_a_call_may_inject_is_one_of_the_events(self) -> None:
+    def test_an_event_a_call_may_generate_is_one_of_the_events(self) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
@@ -1350,7 +1356,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { inject { event: "shop.v1.Left" } }
+              exit { generate { event: "shop.v1.Left" } }
             }
             """,
         )
@@ -1362,7 +1368,7 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_an_event_a_call_may_inject_has_an_on(self) -> None:
+    def test_an_event_a_call_may_generate_has_an_on(self) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
@@ -1405,7 +1411,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { inject { event: "shop.v1.TimedOut" } }
+              exit { generate { event: "shop.v1.TimedOut" } }
               transitions { on { event: "shop.v1.Closed" to: "CLOSING" } }
             }
             states {
@@ -1427,11 +1433,11 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { inject { event: "shop.v1.Left" } }
+              exit { generate { event: "shop.v1.Left" } }
             }
             states {
               name: "SHIPPING"
-              exit { inject { event: "shop.v1.Left" } }
+              exit { generate { event: "shop.v1.Left" } }
             }
             """,
         )

@@ -54,14 +54,14 @@ def rename_events(
         for entry in state.entry:
             if entry.HasField("call"):
                 rename_call(entry.call)
-            elif entry.HasField("inject"):
-                entry.inject.event = renamed(entry.inject.event)
+            elif entry.HasField("generate"):
+                entry.generate.event = renamed(entry.generate.event)
 
         for exit in state.exit:
             if exit.HasField("call"):
                 rename_call(exit.call)
-            elif exit.HasField("inject"):
-                exit.inject.event = renamed(exit.inject.event)
+            elif exit.HasField("generate"):
+                exit.generate.event = renamed(exit.generate.event)
 
         for transition in state.transitions:
             if transition.HasField("on"):
@@ -73,8 +73,8 @@ def rename_events(
             for action in actions:
                 if action.HasField("call"):
                     rename_call(action.call)
-                elif action.HasField("inject"):
-                    action.inject.event = renamed(action.inject.event)
+                elif action.HasField("generate"):
+                    action.generate.event = renamed(action.generate.event)
 
         for substate in state.states:
             rename_entries_exits_and_transitions(substate)

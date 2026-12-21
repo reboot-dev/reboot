@@ -103,12 +103,14 @@ def _check_call(call: state_machine_pb2.StateMachine.Call) -> list[str]:
     return problems
 
 
-def _check_inject(inject: state_machine_pb2.StateMachine.Inject) -> list[str]:
-    """Returns every problem with `inject`: it has an event."""
+def _check_generate(
+    generate: state_machine_pb2.StateMachine.Generate,
+) -> list[str]:
+    """Returns every problem with `generate`: it has an event."""
     problems: list[str] = []
 
-    if not inject.event:
-        problems.append("the `inject` has no `event`")
+    if not generate.event:
+        problems.append("the `generate` has no `event`")
 
     return problems
 
@@ -288,8 +290,8 @@ def _check_transitions(
     `on` or a `when`, an `on` has an event and its guard, if it has
     one, names a method, a `when` has a description and a condition
     that names a method, each by a name that a method can have, each
-    action of either is a `call` or an
-    `inject`, and the `to` of either, if it has one, is the
+    action of either is a `call` or a
+    `generate`, and the `to` of either, if it has one, is the
     hierarchical state name of a state. `hierarchical_state_name` is
     that of `state`, and `all_hierarchical_state_names` are those of
     every state of the state machine."""
@@ -350,8 +352,8 @@ def _check_transitions(
                                     f"in an `on` transition of {subject}: "
                                     f"{problem}",
                                 )
-                        case "inject":
-                            for problem in _check_inject(action.inject):
+                        case "generate":
+                            for problem in _check_generate(action.generate):
                                 problems.append(
                                     f"in an `on` transition of {subject}: "
                                     f"{problem}",
@@ -359,8 +361,8 @@ def _check_transitions(
                         case _:
                             problems.append(
                                 "an action of an `on` transition of "
-                                f"{subject} is neither a `call` nor an "
-                                "`inject`",
+                                f"{subject} is neither a `call` nor a "
+                                "`generate`",
                             )
             case "when":
                 if not transition.when.description.strip():
@@ -408,8 +410,8 @@ def _check_transitions(
                                     f"in a `when` transition of {subject}: "
                                     f"{problem}",
                                 )
-                        case "inject":
-                            for problem in _check_inject(action.inject):
+                        case "generate":
+                            for problem in _check_generate(action.generate):
                                 problems.append(
                                     f"in a `when` transition of {subject}: "
                                     f"{problem}",
@@ -417,8 +419,8 @@ def _check_transitions(
                         case _:
                             problems.append(
                                 "an action of a `when` transition of "
-                                f"{subject} is neither a `call` nor an "
-                                "`inject`",
+                                f"{subject} is neither a `call` nor a "
+                                "`generate`",
                             )
             case _:
                 problems.append(
@@ -465,8 +467,8 @@ def _check_entries(
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
     """Returns every problem with the entries of `state_machine`, or of
-    `state`, and of every state within it: each entry is a `call`, an
-    `inject`. `hierarchical_state_name` is that of `state`."""
+    `state`, and of every state within it: each entry is a `call` or a
+    `generate`. `hierarchical_state_name` is that of `state`."""
     # `subject` is what a message calls the state machine or the state.
     if state_machine is not None:
         subject = "the state machine"
@@ -485,13 +487,13 @@ def _check_entries(
             case "call":
                 for problem in _check_call(entry.call):
                     problems.append(f"in an `entry` of {subject}: {problem}")
-            case "inject":
-                for problem in _check_inject(entry.inject):
+            case "generate":
+                for problem in _check_generate(entry.generate):
                     problems.append(f"in an `entry` of {subject}: {problem}")
             case _:
                 problems.append(
-                    f"an `entry` of {subject} is neither a `call` nor an "
-                    "`inject`",
+                    f"an `entry` of {subject} is neither a `call` nor a "
+                    "`generate`",
                 )
 
     for substate in substates:
@@ -532,8 +534,8 @@ def _check_exits(
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
     """Returns every problem with the exits of `state_machine`, or of
-    `state`, and of every state within it: each exit is a `call` or an
-    `inject`, and no exit of the state machine itself generates an event.
+    `state`, and of every state within it: each exit is a `call` or a
+    `generate`, and no exit of the state machine itself generates an event.
     `hierarchical_state_name` is that of `state`."""
     # `subject` is what a message calls the state machine or the state.
     if state_machine is not None:
@@ -553,20 +555,20 @@ def _check_exits(
             case "call":
                 for problem in _check_call(exit.call):
                     problems.append(f"in an `exit` of {subject}: {problem}")
-            case "inject":
-                for problem in _check_inject(exit.inject):
+            case "generate":
+                for problem in _check_generate(exit.generate):
                     problems.append(f"in an `exit` of {subject}: {problem}")
             case _:
                 problems.append(
-                    f"an `exit` of {subject} is neither a `call` nor an "
-                    "`inject`",
+                    f"an `exit` of {subject} is neither a `call` nor a "
+                    "`generate`",
                 )
 
     # The state machine is exited when it has entered a final state of
     # its own, and a final state has no transitions: none would fire
     # for an event that is generated then.
     if state_machine is not None and any(
-        exit.HasField("inject") or
+        exit.HasField("generate") or
         (exit.HasField("call") and len(exit.call.inline.generates) > 0)
         for exit in exits
     ):
@@ -595,7 +597,7 @@ def _check_final(
     hierarchical_state_name: str,
 ) -> list[str]:
     """Returns every problem with `state`, and with every state within
-    it, being final: a final state has no `inject`, no `call` that may
+    it, being final: a final state has no `generate`, no `call` that may
     generate, no `exit`, no transitions and no substates.
     `hierarchical_state_name` is that of `state`."""
     problems: list[str] = []
@@ -605,7 +607,7 @@ def _check_final(
         # handled in that state, which has no transitions, so it is
         # dropped.
         if any(
-            entry.WhichOneof("entry") == "inject" or (
+            entry.WhichOneof("entry") == "generate" or (
                 entry.WhichOneof("entry") == "call" and
                 len(entry.call.inline.generates) > 0
             ) for entry in state.entry
@@ -792,29 +794,29 @@ def calls(
     yield from _when_calls(state_machine)
 
 
-def _injects(
+def _generates(
     state_machine: state_machine_pb2.StateMachine,
-) -> Iterator[state_machine_pb2.StateMachine.Inject]:
-    """Yields every `inject` of `state_machine` and of every state within
+) -> Iterator[state_machine_pb2.StateMachine.Generate]:
+    """Yields every `generate` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
     `on` or a `when` transition."""
     for entry in _entries(state_machine):
-        if entry.WhichOneof("entry") == "inject":
-            yield entry.inject
+        if entry.WhichOneof("entry") == "generate":
+            yield entry.generate
 
     for exit in _exits(state_machine):
-        if exit.WhichOneof("exit") == "inject":
-            yield exit.inject
+        if exit.WhichOneof("exit") == "generate":
+            yield exit.generate
 
     for on in on_transitions(state_machine):
         for action in on.actions:
-            if action.WhichOneof("action") == "inject":
-                yield action.inject
+            if action.WhichOneof("action") == "generate":
+                yield action.generate
 
     for when in when_transitions(state_machine):
         for action in when.actions:
-            if action.WhichOneof("action") == "inject":
-                yield action.inject
+            if action.WhichOneof("action") == "generate":
+                yield action.generate
 
 
 def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
@@ -828,13 +830,15 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         on.event for on in on_transitions(state_machine)
     }
 
-    # The event of each `inject`, and each event that a `call` may
-    # inject.
-    generated_events = {inject.event for inject in _injects(state_machine)}
+    # The event of each `generate`, and each event that a `call` may
+    # generate.
+    generated_events = {
+        generate.event for generate in _generates(state_machine)
+    }
     for call in calls(state_machine):
         generated_events.update(call.inline.generates)
 
-    # An `on` or an `inject` that has no event has an empty `event`
+    # An `on` or a `generate` that has no event has an empty `event`
     # field, which was collected above as the empty string. That is not
     # an event, so it is left out.
     events_of_on_transitions.discard("")

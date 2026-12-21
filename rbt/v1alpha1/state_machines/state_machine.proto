@@ -70,7 +70,7 @@ message StateMachine {
   // An action: generates a fixed event. A generated event is handled
   // next, ahead of every event that is waiting, so that a trigger and
   // all that it causes are handled before the next trigger is.
-  message Inject {
+  message Generate {
     // The event.
     string event = 1;
     // The event's fields, in the form of the schema the event is
@@ -82,7 +82,7 @@ message StateMachine {
   message Entry {
     oneof entry {
       Call call = 1;
-      Inject inject = 2;
+      Generate generate = 2;
     }
   }
 
@@ -90,7 +90,7 @@ message StateMachine {
   message Exit {
     oneof exit {
       Call call = 1;
-      Inject inject = 2;
+      Generate generate = 2;
     }
   }
 
@@ -98,7 +98,7 @@ message StateMachine {
   message Action {
     oneof action {
       Call call = 1;
-      Inject inject = 2;
+      Generate generate = 2;
     }
   }
 

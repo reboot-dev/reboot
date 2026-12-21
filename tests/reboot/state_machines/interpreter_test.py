@@ -33,7 +33,7 @@ STATE_MACHINE = text_format.Parse(
         exit {
           call { description: "Exit" inline { method: "exit_unpaid" } }
         }
-        exit { inject { event: "tests.reboot.state_machines.Settled" } }
+        exit { generate { event: "tests.reboot.state_machines.Settled" } }
         transitions {
           on {
             event: "tests.reboot.state_machines.Paid"
@@ -412,7 +412,7 @@ class RunTest(unittest.TestCase):
             states {
               name: "OPEN"
               entry {
-                inject {
+                generate {
                   event: "tests.reboot.state_machines.Paid"
                   value {
                     fields {

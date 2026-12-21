@@ -222,16 +222,16 @@ def _run_call(
     return method(state, event)
 
 
-def _run_inject(
-    inject: state_machine_pb2.StateMachine.Inject,
+def _run_generate(
+    generate: state_machine_pb2.StateMachine.Generate,
 ) -> Message:
-    """Returns the event that `inject` generates. The module that the
-    message of the event is generated in has been imported."""
-    event = symbol_database.Default().GetSymbol(inject.event)()
+    """Returns the event of `generate`. The module that the message of
+    the event is generated in has been imported."""
+    event = symbol_database.Default().GetSymbol(generate.event)()
 
-    if inject.HasField("value"):
+    if generate.HasField("value"):
         json_format.ParseDict(
-            json_format.MessageToDict(inject.value),
+            json_format.MessageToDict(generate.value),
             event,
         )
 
@@ -249,7 +249,7 @@ def _run_action(
     state: Any,
     event: Optional[Message],
 ) -> Optional[Message]:
-    """Runs `action`, which is a `call` or an `inject`: an `entry` or
+    """Runs `action`, which is a `call` or a `generate`: an `entry` or
     an `exit` of a state that is one, or an action of a transition. A
     `call` is given `event` if there is one. Returns the event that
     the action generated, if it generated one."""
@@ -261,9 +261,9 @@ def _run_action(
             event=event,
         )
 
-    assert action.HasField("inject")
+    assert action.HasField("generate")
 
-    return _run_inject(action.inject)
+    return _run_generate(action.generate)
 
 
 def _run_actions(
