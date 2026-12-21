@@ -146,6 +146,7 @@ py_test(
         "//reboot:api_py",
         "//reboot:pydantic_api_py",
         "//reboot:pydantic_state_machine_py",
+        "//reboot/aio:contexts_py",
         requirement("protobuf"),
     ],
 )

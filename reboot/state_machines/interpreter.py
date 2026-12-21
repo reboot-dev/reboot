@@ -5,6 +5,7 @@ status."""
 from google.protobuf import json_format, symbol_database
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.api import Model, proto_to_pydantic, pydantic_to_proto
 from reboot.state_machines.validation import (
     hierarchical_state_name_and_superstate_names,
     make_hierarchical_state_name,
@@ -104,7 +105,8 @@ def maybe_on_transition(
         if not transition.on.HasField("guard"):
             return transition.on
         guard = getattr(servicer, transition.on.guard.inline.method)
-        if guard(state, event):
+        # The guard gets the event as its model, if it has one.
+        if guard(state, _maybe_to_model(event, servicer=servicer)):
             return transition.on
 
     return None
@@ -204,6 +206,36 @@ def states_exited_and_entered_from_transition(
     return (exited, entered)
 
 
+def _event_models(servicer: Any) -> Mapping[type[Message], type[Model]]:
+    """Returns the model of each event that has one, by the message of
+    the event: the `__state_machine_event_models__` of `servicer`,
+    which a servicer of a Pydantic API has."""
+    return getattr(servicer, "__state_machine_event_models__", {})
+
+
+def _maybe_to_model(event: Message, *, servicer: Any) -> Message | Model:
+    """Returns `event` as its model, or `event` itself if it has no
+    model."""
+    model = _event_models(servicer).get(type(event))
+
+    if model is None:
+        return event
+
+    return proto_to_pydantic(event, model)
+
+
+def _maybe_to_message(event: Message | Model, *, servicer: Any) -> Message:
+    """Returns `event`, which is a message or the model of an event,
+    as a message."""
+    for message, model in _event_models(servicer).items():
+        if isinstance(event, model):
+            return pydantic_to_proto(event, model, message)
+
+    assert isinstance(event, Message)
+
+    return event
+
+
 def _run_call(
     call: state_machine_pb2.StateMachine.Call,
     *,
@@ -217,9 +249,19 @@ def _run_call(
     method = getattr(servicer, call.inline.method)
 
     if event is None:
-        return method(state)
+        generated_event = method(state)
+    else:
+        # The method gets the event as its model, if it has one.
+        generated_event = method(
+            state,
+            _maybe_to_model(event, servicer=servicer),
+        )
 
-    return method(state, event)
+    if generated_event is None:
+        return None
+
+    # The method returns an event that has a model as its model.
+    return _maybe_to_message(generated_event, servicer=servicer)
 
 
 def _run_generate(

@@ -19,6 +19,7 @@ py_library(
     deps = [
         ":validation_py",
         "//rbt/v1alpha1/state_machines:state_machine_py_proto",
+        "//reboot:api_py",
         requirement("protobuf"),
     ],
 )

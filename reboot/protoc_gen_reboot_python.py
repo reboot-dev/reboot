@@ -133,6 +133,11 @@ class PythonState(BaseState):
     # event method of the state machine, which is implemented for the
     # servicer.
     state_machine_event_methods: list[str]
+    # For a state of a Pydantic API with a state machine, each event of
+    # the state machine that is a model: the index of the event in the
+    # `events` of the state machine, by the name of its message, which
+    # is the name of its model.
+    state_machine_event_models: dict[str, int]
 
 
 @dataclass
@@ -217,17 +222,36 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
         state_machine_conditions: list[str] = []
         state_machine_calls: dict[str, PythonStateMachineCall] = {}
         state_machine_event_methods: list[str] = []
+        state_machine_event_models: dict[str, int] = {}
 
         state_machine = get_state_machine_options(
             file.proto._descriptor.message_types_by_name[state.proto.name],
         )
 
+        def python_type_of_event(event: str) -> PythonType:
+            """Returns the type of `event`, an event of the state
+            machine."""
+            message = self.pool.FindMessageTypeByName(event)
+
+            if message.name in state_machine_event_models:
+                return f"{state.proto.name}.{message.name}"
+
+            return self._python_type_from_proto_type(message)
+
         if state_machine is not None:
+            for index, event in enumerate(state_machine.events):
+                message = self.pool.FindMessageTypeByName(event)
+                # Every message of the file of a Pydantic API is
+                # generated for a model, and the event is that model.
+                if (
+                    from_pydantic and
+                    message.file.name == file.proto._descriptor.name
+                ):
+                    state_machine_event_models[message.name] = index
+
             for on in on_transitions(state_machine):
                 if on.HasField("guard"):
-                    event_type = self._python_type_from_proto_type(
-                        self.pool.FindMessageTypeByName(on.event),
-                    )
+                    event_type = python_type_of_event(on.event)
                     event_types = state_machine_guards.setdefault(
                         on.guard.inline.method,
                         [],
@@ -250,8 +274,8 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                     ),
                 )
                 for generated_event in call.inline.generates:
-                    generated_event_type = self._python_type_from_proto_type(
-                        self.pool.FindMessageTypeByName(generated_event),
+                    generated_event_type = python_type_of_event(
+                        generated_event,
                     )
                     generated_event_types = (
                         state_machine_call.generated_event_types
@@ -260,9 +284,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         generated_event_types.append(generated_event_type)
 
             for on in on_transitions(state_machine):
-                event_type = self._python_type_from_proto_type(
-                    self.pool.FindMessageTypeByName(on.event),
-                )
+                event_type = python_type_of_event(on.event)
                 for action in on.actions:
                     if action.WhichOneof("action") == "call":
                         state_machine_call = state_machine_calls[
@@ -298,6 +320,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
             state_machine_conditions=state_machine_conditions,
             state_machine_calls=state_machine_calls,
             state_machine_event_methods=state_machine_event_methods,
+            state_machine_event_models=state_machine_event_models,
         )
 
     def add_language_dependent_data(self, file: BaseFile) -> BaseFile:
