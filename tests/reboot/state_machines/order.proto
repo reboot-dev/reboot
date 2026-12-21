@@ -23,6 +23,15 @@ message Order {
     events: "tests.reboot.state_machines.Paid"
     events: "tests.reboot.state_machines.Refunded"
     events: "tests.reboot.state_machines.Settled"
+    event_methods { method: "pay" event: "tests.reboot.state_machines.Paid" }
+    event_methods {
+      method: "refund"
+      event: "tests.reboot.state_machines.Refunded"
+    }
+    event_methods {
+      method: "settle"
+      event: "tests.reboot.state_machines.Settled"
+    }
     initial: "OPEN"
     states {
       name: "OPEN"
@@ -108,41 +117,20 @@ service OrderMethods {
     };
   }
 
-  // Enqueues the request.
+  // The event method for a `Paid`.
   rpc Pay(Paid) returns (google.protobuf.Empty) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
 
-  // Enqueues the request.
+  // The event method for a `Refunded`.
   rpc Refund(Refunded) returns (google.protobuf.Empty) {
-    option (rbt.v1alpha1.method).transaction = {
-      exclusive: {}
-    };
-  }
-
-  // Enqueues a `Settled`, which has no fields.
-  rpc Settle(google.protobuf.Empty) returns (google.protobuf.Empty) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
 
-  // Enqueues a `Paid` of 200 cents and then a `Refunded` of 300.
-  rpc PayThenRefund(google.protobuf.Empty) returns (google.protobuf.Empty) {
-    option (rbt.v1alpha1.method).writer = {
-    };
-  }
-
-  // Enqueues a `Paid` of 500 cents and then fails.
-  rpc PayThenFail(google.protobuf.Empty) returns (google.protobuf.Empty) {
-    option (rbt.v1alpha1.method).writer = {
-    };
-  }
-
-  // Enqueues a `Paid` of 200 cents and returns the status that it then
-  // reads.
-  rpc PayThenStatus(google.protobuf.Empty)
-      returns (rbt.v1alpha1.state_machines.Status) {
+  // The event method for a `Settled`.
+  rpc Settle(Settled) returns (google.protobuf.Empty) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
@@ -153,15 +141,17 @@ service OrderMethods {
     };
   }
 
-  // Enqueues a `Paid` of 500 cents with an inline writer.
-  rpc Charge(google.protobuf.Empty) returns (google.protobuf.Empty) {
-    option (rbt.v1alpha1.method).workflow = {
+  // Sets `cancelled` in a transaction.
+  rpc CancelInTransaction(google.protobuf.Empty)
+      returns (google.protobuf.Empty) {
+    option (rbt.v1alpha1.method).transaction = {
+      exclusive: {}
     };
   }
 
-  // Enqueues a `Paid` of 500 cents with an inline writer that then
-  // fails.
-  rpc ChargeThenFail(google.protobuf.Empty) returns (google.protobuf.Empty) {
+  // Sets `cancelled` with an inline writer.
+  rpc CancelFromWorkflow(google.protobuf.Empty)
+      returns (google.protobuf.Empty) {
     option (rbt.v1alpha1.method).workflow = {
     };
   }

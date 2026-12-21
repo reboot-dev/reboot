@@ -96,7 +96,7 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
             str(raised.exception),
         )
 
-        # Nothing was enqueued.
+        # Nothing changed.
         self.assertEqual(
             state_machine_pb2.Status(active="LOCKED"),
             await self.turnstile.Status(self.context),

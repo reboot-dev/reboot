@@ -1,7 +1,5 @@
-import asyncio
 import inspect
 import unittest
-from google.protobuf.empty_pb2 import Empty
 from reboot.aio.contexts import ReaderContext, WorkflowContext
 from tests.reboot.state_machines import order_pb2
 from tests.reboot.state_machines.order_rbt import Order
@@ -165,33 +163,6 @@ class ServicerTest(unittest.TestCase):
             "'reboot.aio.contexts.TransactionContext']; a servicer has the "
             "state machine of its state within a reader, a writer or a "
             "transaction, which have the state",
-            str(raised.exception),
-        )
-
-    def test_only_state_machine_that_is_not_immutable_has_enqueue(
-        self,
-    ) -> None:
-        self.assertTrue(
-            issubclass(Order.StateMachine, Order.ImmutableStateMachine),
-        )
-        self.assertTrue(hasattr(Order.StateMachine, "enqueue"))
-        self.assertFalse(hasattr(Order.ImmutableStateMachine, "enqueue"))
-
-    def test_event_that_is_enqueued_is_event_of_state_machine(self) -> None:
-        with self.assertRaises(TypeError) as raised:
-            asyncio.run(
-                Order.StateMachine(status=None).enqueue(
-                    Empty(),  # type: ignore[arg-type]
-                ),
-            )
-
-        self.assertEqual(
-            "google.protobuf.empty_pb2.Empty is not an instance or "
-            "subclass of one of the expected type(s): "
-            "['tests.reboot.state_machines.order_pb2.Paid', "
-            "'tests.reboot.state_machines.order_pb2.Refunded', "
-            "'tests.reboot.state_machines.order_pb2.Settled']; an event that "
-            "is enqueued is one of the `events` of the state machine",
             str(raised.exception),
         )
 

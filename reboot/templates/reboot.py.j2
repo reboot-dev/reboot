@@ -111,7 +111,6 @@ import reboot.aio.auth.token_verifiers as IMPORT_reboot_aio_auth_token_verifiers
 import reboot.aio.aborted as IMPORT_reboot_aio_aborted
 import reboot.settings as IMPORT_reboot_settings
 {% if states | selectattr('has_state_machine') | list | length > 0 %}
-import reboot.state_machines.events as IMPORT_reboot_state_machines_events
 import reboot.state_machines.interpreter as IMPORT_reboot_state_machines_interpreter
 {% endif %}
 import reboot.nodejs.python as IMPORT_reboot_nodejs_python
@@ -1110,15 +1109,14 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             {% endif %}
             {% if state.has_state_machine and method.proto.name in state.state_machine_event_methods %}
             # An event method of the state machine, which is what is
-            # generated for it: the event that it is given is enqueued,
-            # and the state machine, which is run below as it is for
-            # every method that can change the state, then handles it.
-            # An event that no transition fires for where the state
-            # machine is would be dropped, so the method fails instead.
-            if not state_machine._fires_or_waits(
-                request,
+            # generated for it: the state machine is run with the event
+            # that the method is given. An event that is not accepted,
+            # which no transition fires for where the state machine
+            # is, would be dropped, so the method fails instead.
+            if not state_machine._run(
                 servicer=self._servicer,
                 state=typed_state,
+                event=request,
             ):
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
                     IMPORT_rbt_v1alpha1.errors_pb2.FailedPrecondition(),
@@ -1129,8 +1127,6 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                         f"'{state_machine._status.active}'"
                     ),
                 )
-
-            await state_machine.enqueue(request)
 
             response = IMPORT_google_protobuf_empty_pb2_Empty()
             {% else %}
@@ -1145,7 +1141,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             )
             {% endif %}
 
-            {% if state.has_state_machine and method.options.proto.kind in ['writer', 'transaction'] %}
+            {% if state.has_state_machine and method.options.proto.kind in ['writer', 'transaction'] and method.proto.name not in state.state_machine_event_methods %}
             state_machine._run(
                 servicer=self._servicer,
                 state=typed_state,
@@ -3503,87 +3499,32 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             # Whether the method has changed `_status`.
             self._status_modified = False
 
-        async def enqueue(
-            self,
-            event: {{ state.state_machine_event_types | join(' | ') }},
-        ) -> None:
-            """Enqueues `event` for the state machine, behind every event
-            that is waiting. The event is stored with the effects of
-            the method, so it is enqueued only if the method completes,
-            and `status()` has it from now on."""
-            IMPORT_reboot_aio_types.assert_type(
-                event,
-                [
-                    {% for event_type in state.state_machine_event_types %}
-                    {{ event_type }},
-                    {% endfor %}
-                ],
-                error_message_supplement=(
-                    "an event that is enqueued is one of the `events` of "
-                    "the state machine"
-                ),
-            )
-
-            self._status.queue.append(
-                IMPORT_reboot_state_machines_events.status_event_from_message(
-                    event,
-                ),
-            )
-
-            self._status_modified = True
-
-        def _fires_or_waits(
-            self,
-            event: {{ state.state_machine_event_types | join(' | ') }},
-            *,
-            servicer: {{ state.proto.name }}BaseServicer,
-            state: {{ state.proto.name }}.State,
-        ) -> bool:
-            """Returns whether `event`, were it enqueued now, would be
-            handled by a transition that fires for it, with the
-            methods of `servicer` and on `state`, or would wait its
-            turn, rather than be dropped."""
-            # A state machine that has events waiting has yet to handle
-            # them, and one that has not started has yet to come to
-            # where it handles an event. Either way the event waits,
-            # and what becomes of it is not known yet.
-            if (
-                not self._status.HasField("active") or
-                len(self._status.queue) > 0
-            ):
-                return True
-
-            return IMPORT_reboot_state_machines_interpreter.maybe_on_transition(
-                {{ state.proto.name }}BaseServicer.__state_machine__,
-                hierarchical_state_name=self._status.active,
-                event=event,
-                servicer=servicer,
-                state=state,
-            ) is not None
-
         def _run(
             self,
             *,
             servicer: {{ state.proto.name }}BaseServicer,
             state: {{ state.proto.name }}.State,
-        ) -> None:
+            event: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
+        ) -> bool:
             """Runs the state machine of the state, with the methods of
             `servicer`, on `state` as the method has left it, until the
-            state machine has nothing left to do: every event that is
-            waiting is handled, and every transition that fires is
-            taken."""
-            status = IMPORT_reboot_state_machines_interpreter.run(
+            state machine has nothing left to do: `event`, if there is
+            one, is handled, and every transition that fires is taken.
+            Returns whether `event` was accepted: whether a transition
+            fired for it."""
+            status, accepted = IMPORT_reboot_state_machines_interpreter.run(
                 {{ state.proto.name }}BaseServicer.__state_machine__,
                 servicer=servicer,
                 state=state,
                 status=self._status,
+                event=event,
             )
 
-            if status is None:
-                return
+            if status is not None:
+                self._status = status
+                self._status_modified = True
 
-            self._status = status
-            self._status_modified = True
+            return accepted
 
     # The state machine for the method that is being called in the
     # current asyncio context.
@@ -3617,9 +3558,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             IMPORT_reboot_aio_contexts.TransactionContext
         ),
     ) -> {{ state.proto.name }}BaseServicer.ImmutableStateMachine:
-        """Returns the state machine of the state that `context` is for:
-        one that an event can be enqueued for if `context` is that of a
-        writer or a transaction, which can change the state."""
+        """Returns the state machine of the state that `context` is
+        for."""
         IMPORT_reboot_aio_types.assert_type(
             context,
             [
@@ -3641,8 +3581,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 "reader, a writer or a transaction"
             )
 
-        # A writer and a transaction have a state machine that an event
-        # can be enqueued for.
+        # A writer and a transaction have a state machine that can
+        # change.
         assert isinstance(
             context,
             IMPORT_reboot_aio_contexts.ReaderContext,

@@ -119,8 +119,6 @@ class PythonState(BaseState):
     proto_ui_request_fields: dict[str, dict[str, str]]
     # Whether the state has a state machine.
     has_state_machine: bool
-    # For a state with a state machine, the type of each of its events.
-    state_machine_event_types: list[PythonType]
     # For a state with a state machine, each method that a guard of the
     # state machine names, with the type of every event that a
     # transition with that guard is on.
@@ -215,7 +213,6 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
     def _py_state(self, file: BaseFile, state: BaseState) -> PythonState:
         from_pydantic = file.options.proto.pydantic is not None
 
-        state_machine_event_types: list[PythonType] = []
         state_machine_guards: dict[str, list[PythonType]] = {}
         state_machine_conditions: list[str] = []
         state_machine_calls: dict[str, PythonStateMachineCall] = {}
@@ -226,12 +223,6 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
         )
 
         if state_machine is not None:
-            state_machine_event_types = [
-                self._python_type_from_proto_type(
-                    self.pool.FindMessageTypeByName(event),
-                ) for event in state_machine.events
-            ]
-
             for on in on_transitions(state_machine):
                 if on.HasField("guard"):
                     event_type = self._python_type_from_proto_type(
@@ -297,7 +288,6 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                     ) for ui in state.proto.uis if ui.request_message
             },
             has_state_machine=state_machine is not None,
-            state_machine_event_types=state_machine_event_types,
             state_machine_guards=state_machine_guards,
             state_machine_conditions=state_machine_conditions,
             state_machine_calls=state_machine_calls,

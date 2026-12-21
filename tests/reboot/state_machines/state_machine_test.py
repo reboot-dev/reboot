@@ -10,14 +10,9 @@ from reboot.aio.contexts import (
     WriterContext,
 )
 from reboot.aio.tests import Reboot
-from reboot.state_machines.events import status_event_from_message
 from tests.reboot.state_machines import order_pb2
 from tests.reboot.state_machines.order_rbt import Order
 from typing import Optional
-
-
-class ChargeFailed(Exception):
-    """What the inline writer of `ChargeThenFail` fails with."""
 
 
 class OrderServicer(Order.Servicer):
@@ -29,6 +24,9 @@ class OrderServicer(Order.Servicer):
     `Paid` of less is taken off what is owed. `CLOSED` has no
     transitions. Each call of the state machine adds its name to the
     `calls` of the order.
+
+    It has `pay` for a `Paid`, `refund` for a `Refunded` and `settle`
+    for a `Settled`, which are the event methods of the state machine.
     """
 
     def authorizer(self):
@@ -42,57 +40,6 @@ class OrderServicer(Order.Servicer):
         self.state.owed_cents = 500
         return Empty()
 
-    async def pay(
-        self,
-        context: WriterContext,
-        request: order_pb2.Paid,
-    ) -> Empty:
-        await self.state_machine(context).enqueue(request)
-        return Empty()
-
-    async def refund(
-        self,
-        context: TransactionContext,
-        request: order_pb2.Refunded,
-    ) -> Empty:
-        await self.state_machine(context).enqueue(request)
-        return Empty()
-
-    async def settle(
-        self,
-        context: WriterContext,
-        request: Empty,
-    ) -> Empty:
-        await self.state_machine(context).enqueue(order_pb2.Settled())
-        return Empty()
-
-    async def pay_then_refund(
-        self,
-        context: WriterContext,
-        request: Empty,
-    ) -> Empty:
-        await self.state_machine(context).enqueue(order_pb2.Paid(cents=200))
-        await self.state_machine(context).enqueue(
-            order_pb2.Refunded(cents=300),
-        )
-        return Empty()
-
-    async def pay_then_fail(
-        self,
-        context: WriterContext,
-        request: Empty,
-    ) -> Empty:
-        await self.state_machine(context).enqueue(order_pb2.Paid(cents=500))
-        raise RuntimeError("Failed after enqueueing")
-
-    async def pay_then_status(
-        self,
-        context: WriterContext,
-        request: Empty,
-    ) -> state_machine_pb2.Status:
-        await self.state_machine(context).enqueue(order_pb2.Paid(cents=200))
-        return self.state_machine(context).status()
-
     async def cancel(
         self,
         context: WriterContext,
@@ -101,41 +48,28 @@ class OrderServicer(Order.Servicer):
         self.state.cancelled = True
         return Empty()
 
-    @classmethod
-    async def charge(
-        cls,
-        context: WorkflowContext,
+    async def cancel_in_transaction(
+        self,
+        context: TransactionContext,
         request: Empty,
     ) -> Empty:
-
-        async def record_charge(
-            state: Order.State,
-            state_machine: Order.StateMachine,
-        ) -> None:
-            await state_machine.enqueue(order_pb2.Paid(cents=500))
-
-        await Order.ref().write(context, record_charge)
+        self.state.cancelled = True
         return Empty()
 
     @classmethod
-    async def charge_then_fail(
+    async def cancel_from_workflow(
         cls,
         context: WorkflowContext,
         request: Empty,
     ) -> Empty:
 
-        async def record_charge_then_fail(
+        async def cancel(
             state: Order.State,
             state_machine: Order.StateMachine,
         ) -> None:
-            await state_machine.enqueue(order_pb2.Paid(cents=500))
-            raise ChargeFailed()
+            state.cancelled = True
 
-        try:
-            await Order.ref().write(context, record_charge_then_fail)
-        except ChargeFailed:
-            pass
-
+        await Order.ref().write(context, cancel)
         return Empty()
 
     @classmethod
@@ -212,9 +146,8 @@ CLOSED = state_machine_pb2.Status(active="CLOSED")
 
 class StateMachineTest(unittest.IsolatedAsyncioTestCase):
     """Tests the state machine of a state in an application, with the
-    order of `OrderServicer`: what a method reads of it, what a method
-    enqueues for it, and that it is run when a method that can change
-    the order returns."""
+    order of `OrderServicer`: what a method reads of it, and that it is
+    run when a method that can change the order returns."""
 
     async def asyncSetUp(self) -> None:
         self.rbt = Reboot()
@@ -237,7 +170,7 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
         ]:
             self.assertEqual(OPEN, status)
 
-    async def test_event_that_writer_enqueues_is_handled(self) -> None:
+    async def test_event_of_event_method_is_handled(self) -> None:
         await self.order.Pay(self.context, cents=500)
 
         # The `Paid` is of what is owed, so the order is closed, and
@@ -266,14 +199,6 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["record_payment"], order.calls)
         self.assertEqual(300, order.owed_cents)
 
-    async def test_event_that_transaction_enqueues_is_handled(self) -> None:
-        await self.order.Refund(self.context, cents=500)
-
-        self.assertEqual(
-            CLOSED,
-            await self.order.StatusFromReader(self.context),
-        )
-
     async def test_event_without_fields_is_handled(self) -> None:
         await self.order.Settle(self.context)
 
@@ -282,12 +207,13 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
             await self.order.StatusFromReader(self.context),
         )
 
-    async def test_event_that_no_transition_fires_for_is_dropped(
+    async def test_event_that_no_transition_fires_for_changes_nothing(
         self,
     ) -> None:
         # A `Refunded` of less than is owed, which `OPEN` has no
         # transition that fires for.
-        await self.order.Refund(self.context, cents=100)
+        with self.assertRaises(Order.RefundAborted):
+            await self.order.Refund(self.context, cents=100)
 
         self.assertEqual(OPEN, await self.order.StatusFromReader(self.context))
         self.assertEqual([], (await self.order.Get(self.context)).calls)
@@ -295,7 +221,8 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
         await self.order.Pay(self.context, cents=500)
 
         # And a `Paid` for an order that is closed.
-        await self.order.Pay(self.context, cents=1)
+        with self.assertRaises(Order.PayAborted):
+            await self.order.Pay(self.context, cents=1)
 
         self.assertEqual(
             CLOSED,
@@ -306,54 +233,9 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
             (await self.order.Get(self.context)).calls,
         )
 
-    async def test_events_are_handled_in_order_they_were_enqueued(
-        self,
-    ) -> None:
-        # A `Paid` of 200 cents and then a `Refunded` of 300.
-        await self.order.PayThenRefund(self.context)
-
-        # The `Paid` left 300 cents owed, which the `Refunded` is of,
-        # so the order is closed. Had the `Refunded` been handled
-        # first, 500 cents would have been owed and it would have been
-        # dropped.
-        self.assertEqual(
-            CLOSED,
-            await self.order.StatusFromReader(self.context),
-        )
-        self.assertEqual(
-            ["record_payment", "stop_reminders", "send_receipt"],
-            (await self.order.Get(self.context)).calls,
-        )
-
-    async def test_method_that_fails_leaves_state_machine_as_it_was(
-        self,
-    ) -> None:
-        with self.assertRaises(Order.PayThenFailAborted):
-            await self.order.PayThenFail(self.context)
-
-        self.assertEqual(OPEN, await self.order.StatusFromReader(self.context))
-
-        order = await self.order.Get(self.context)
-        self.assertEqual([], order.calls)
-        self.assertEqual(500, order.owed_cents)
-
-    async def test_method_reads_event_that_it_has_enqueued(self) -> None:
-        # Within the method the event is waiting, since the state
-        # machine is run when the method returns.
-        self.assertEqual(
-            state_machine_pb2.Status(
-                active="OPEN",
-                queue=[status_event_from_message(order_pb2.Paid(cents=200))],
-            ),
-            await self.order.PayThenStatus(self.context),
-        )
-
-        self.assertEqual(OPEN, await self.order.StatusFromReader(self.context))
-        self.assertEqual(300, (await self.order.Get(self.context)).owed_cents)
-
-    async def test_when_transition_fires_for_change_of_method(self) -> None:
-        # `Cancel` enqueues nothing. It makes the condition of the
-        # `when` transition of `OPEN` hold.
+    async def test_when_transition_fires_for_change_of_writer(self) -> None:
+        # `Cancel` makes the condition of the `when` transition of
+        # `OPEN` hold.
         await self.order.Cancel(self.context)
 
         self.assertEqual(
@@ -367,8 +249,20 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
             (await self.order.Get(self.context)).calls,
         )
 
-    async def test_workflow_enqueues_event_with_inline_writer(self) -> None:
-        await (await self.order.spawn().Charge(self.context))
+    async def test_when_transition_fires_for_change_of_transaction(
+        self,
+    ) -> None:
+        await self.order.CancelInTransaction(self.context)
+
+        self.assertEqual(
+            CLOSED,
+            await self.order.StatusFromReader(self.context),
+        )
+
+    async def test_when_transition_fires_for_change_of_inline_writer(
+        self,
+    ) -> None:
+        await (await self.order.spawn().CancelFromWorkflow(self.context))
 
         self.assertEqual(
             CLOSED,
@@ -376,17 +270,9 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
         )
         # Once, however often the workflow ran.
         self.assertEqual(
-            ["stop_reminders", "send_receipt"],
+            ["stop_reminders", "void", "send_receipt"],
             (await self.order.Get(self.context)).calls,
         )
-
-    async def test_inline_writer_that_fails_leaves_state_machine_as_it_was(
-        self,
-    ) -> None:
-        await (await self.order.spawn().ChargeThenFail(self.context))
-
-        self.assertEqual(OPEN, await self.order.StatusFromReader(self.context))
-        self.assertEqual([], (await self.order.Get(self.context)).calls)
 
     async def test_workflow_reads_status_with_inline_reader(self) -> None:
         self.assertEqual(

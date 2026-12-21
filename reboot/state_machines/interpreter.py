@@ -413,11 +413,18 @@ def _start(
             ),
         )
 
-    return state_machine_pb2.Status(
-        active=entered[-1],
-        history=status.history,
-        queue=injected_events + list(status.queue),
-    )
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    status.active = entered[-1]
+
+    # The injected events go ahead of those that are waiting.
+    queue = injected_events + list(status.queue)
+    del status.queue[:]
+    status.queue.extend(queue)
+
+    return status
 
 
 def _take_transition(
@@ -497,11 +504,22 @@ def _take_transition(
         if len(superstate_names) > 0:
             history[superstate_names[0]] = hierarchical_state_name
 
-    return state_machine_pb2.Status(
-        active=entered[-1] if len(entered) > 0 else status.active,
-        history=history,
-        queue=injected_events + list(status.queue),
-    )
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    if len(entered) > 0:
+        status.active = entered[-1]
+
+    status.history.clear()
+    status.history.update(history)
+
+    # The injected events go ahead of those that are waiting.
+    queue = injected_events + list(status.queue)
+    del status.queue[:]
+    status.queue.extend(queue)
+
+    return status
 
 
 def run(
@@ -510,17 +528,21 @@ def run(
     servicer: Any,
     state: Any,
     status: state_machine_pb2.Status,
-) -> Optional[state_machine_pb2.Status]:
+    event: Optional[Message] = None,
+) -> tuple[Optional[state_machine_pb2.Status], bool]:
     """Runs `state_machine`, which is that of `state` and is where
     `status` says, until it has nothing left to do. Returns the status
     that the state machine then has, or `None` if that is `status`,
-    which is left as it is.
+    which is left as it is, and whether `event` was accepted: whether
+    a transition fired for it.
 
-    A state machine that has not started starts. Then each event in the
-    queue is handled, in order: it is taken from the queue, and the
-    `on` transition that fires for it, if any, is taken; an event that
-    no transition fires for is dropped. Before the first event and
-    after each one, every `when` transition that fires is taken.
+    A state machine that has not started starts. Then `event`, if
+    there is one, is handled: the `on` transition that fires for it,
+    if any, is taken. Then each event in the queue is handled, in
+    order: it is taken from the queue, and the `on` transition that
+    fires for it, if any, is taken; an event that no transition fires
+    for is dropped. Before the first event in the queue and after each
+    one, every `when` transition that fires is taken.
 
     `servicer` has the methods that the state machine names, each of
     which is called with `state`, which it may change. `state_machine`
@@ -528,7 +550,7 @@ def run(
     # A state machine without states has nothing to start, and nothing
     # that could fire.
     if len(state_machine.states) == 0:
-        return None
+        return None, False
 
     # The status that we were given, to tell at the end whether the
     # state machine has come to another: nothing changes a status, so
@@ -556,6 +578,31 @@ def run(
                 "transition whose condition keeps holding, or events that "
                 "keep being injected?",
             )
+
+    # Handle the event we were given first: take the transition that
+    # fires for it, if any. The loop below does whatever follows.
+    accepted = False
+
+    if event is not None:
+        on = maybe_on_transition(
+            state_machine,
+            hierarchical_state_name=status.active,
+            event=event,
+            servicer=servicer,
+            state=state,
+        )
+
+        if on is not None:
+            status = _take_transition(
+                state_machine,
+                on,
+                servicer=servicer,
+                state=state,
+                status=status,
+                event=event,
+            )
+            count_transition_or_fail_if_possible_infinite_loop()
+            accepted = True
 
     while True:
         while (
@@ -590,11 +637,10 @@ def run(
         )
 
         # Take the event from the queue.
-        status = state_machine_pb2.Status(
-            active=status.active,
-            history=status.history,
-            queue=status.queue[1:],
-        )
+        status_copy = state_machine_pb2.Status()
+        status_copy.CopyFrom(status)
+        status = status_copy
+        del status.queue[0]
 
         if on is not None:
             status = _take_transition(
@@ -607,4 +653,4 @@ def run(
             )
             count_transition_or_fail_if_possible_infinite_loop()
 
-    return status if status is not given_status else None
+    return status if status is not given_status else None, accepted

@@ -140,10 +140,9 @@ message StateMachine {
   }
 
   // A method of the state type for an event that comes from outside the
-  // state type, which is generated: it is given the event, enqueues it,
-  // and the state machine then handles it. It fails, having changed
-  // nothing, if no transition fires for the event where the state
-  // machine is.
+  // state type, which is generated: it is given the event, which the
+  // state machine then handles. It fails, having changed nothing, if no
+  // transition fires for the event where the state machine is.
   message EventMethod {
     // The method, named in snake case, which is what an rpc of the
     // state type is as a method: a writer that takes the event and
@@ -180,8 +179,7 @@ message StateMachine {
   // machine, beside those of its states.
   repeated Entry entry = 4;
   repeated Exit exit = 5;
-  // Every event the state machine mentions, which is also every event
-  // that one of the state type's own methods may enqueue.
+  // Every event the state machine mentions.
   repeated string events = 6;
   // The method for each event that comes from outside the state type.
   repeated EventMethod event_methods = 7;
@@ -206,7 +204,7 @@ message Status {
   // it was last in.
   map<string, string> history = 2;
 
-  // The events waiting to be handled, the next one first. An enqueued
-  // event is added at the end, and an injected one at the front.
+  // The events waiting to be handled, the next one first. An injected
+  // event is added at the front.
   repeated Event queue = 3;
 }
