@@ -21,10 +21,8 @@ class Alarmed(Model):
 
 
 # The state machine of a door. It is `CLOSED` until an `Opened`, which
-# is also what `open` is given, and then `OPEN` until a `Closed`, which
-# no method is given: the timer of `OPEN` enqueues one and the schedule
-# `watch` may. A door that is locked while it is `OPEN` is `ALARMED`,
-# which is final.
+# is also what `open` is given, and then `OPEN` until a `Closed`. A door
+# that is locked while it is `OPEN` is `ALARMED`, which is final.
 #
 # An event that is a model is named as the model is imported.
 STATE_MACHINE = text_format.Parse(
@@ -59,30 +57,6 @@ STATE_MACHINE = text_format.Parse(
     states {
       name: "OPEN"
       initial: "QUIET"
-      entry {
-        schedule {
-          description: "Watch for the door to close"
-          inline {
-            method: "watch"
-            enqueues: "tests.reboot.state_machines.door_api.Closed"
-          }
-          cancellable: true
-        }
-      }
-      entry {
-        timer {
-          seconds: 30
-          enqueue {
-            event: "tests.reboot.state_machines.door_api.Closed"
-            value {
-              fields {
-                key: "by"
-                value { string_value: "the timer" }
-              }
-            }
-          }
-        }
-      }
       exit { inject { event: "tests.reboot.state_machines.door_api.Alarmed" } }
       transitions {
         on {

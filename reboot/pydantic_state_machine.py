@@ -56,14 +56,6 @@ def rename_events(
                 rename_call(entry.call)
             elif entry.HasField("inject"):
                 entry.inject.event = renamed(entry.inject.event)
-            elif entry.HasField("schedule"):
-                enqueues = [
-                    renamed(event) for event in entry.schedule.inline.enqueues
-                ]
-                del entry.schedule.inline.enqueues[:]
-                entry.schedule.inline.enqueues.extend(enqueues)
-            elif entry.HasField("timer"):
-                entry.timer.enqueue.event = renamed(entry.timer.enqueue.event)
 
         for exit in state.exit:
             if exit.HasField("call"):

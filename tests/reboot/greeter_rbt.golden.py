@@ -1101,7 +1101,6 @@ class GreeterServicerMiddleware(IMPORT_reboot_aio_internals_middleware.Middlewar
             tasks_cache=tasks_cache,
             ready=ready,
             complete_task=self._state_manager.complete_task,
-            cancel_state_machine_activities=self.cancel_state_machine_activities,
         )
 
         # Store the type of each method's request so that stored requests can be

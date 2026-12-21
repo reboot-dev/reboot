@@ -23,11 +23,6 @@ together. #}
 {% set AUTO_CONSTRUCT_UNSPECIFIED = 0 %}
 {% set AUTO_CONSTRUCT_PER_USER_ID = 1 %}
 {% set AUTO_CONSTRUCT_PROTO_METHOD = "Create" %}
-{# Name of the workflow method that the framework has on a state type
-with a state machine to run an activity of the state machine. An rpc cannot
-have this name, since the name of an rpc starts with a letter. Must be
-the same as `RUN_STATE_MACHINE_ACTIVITY_METHOD` in `reboot/settings.py`. #}
-{% set RUN_STATE_MACHINE_ACTIVITY_METHOD = "__RunStateMachineActivity__" %}
 {% set AUTO_CONSTRUCT_METHOD = "create" %}
 {% set SET_CLAIMS_PROTO_METHOD = "SetClaims" %}
 {% set SET_CLAIMS_METHOD = "set_claims" %}
@@ -118,7 +113,6 @@ import reboot.settings as IMPORT_reboot_settings
 {% if states | selectattr('has_state_machine') | list | length > 0 %}
 import reboot.state_machines.events as IMPORT_reboot_state_machines_events
 import reboot.state_machines.interpreter as IMPORT_reboot_state_machines_interpreter
-import reboot.wait_for_tasks as IMPORT_reboot_wait_for_tasks
 {% endif %}
 import reboot.nodejs.python as IMPORT_reboot_nodejs_python
 from reboot.time import DateTimeWithTimeZone as IMPORT_reboot_time_DateTimeWithTimeZone
@@ -467,14 +461,13 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             tasks_cache=tasks_cache,
             ready=ready,
             complete_task=self._state_manager.complete_task,
-            cancel_state_machine_activities=self.cancel_state_machine_activities,
         )
 
         # Store the type of each method's request so that stored requests can be
         # deserialized into the correct type.
         self.request_type_by_method_name: dict[str, type[IMPORT_google_protobuf_message.Message]] = {
             {% for service in state.services %}
-            {% for method in service.methods + (state.internal_methods if loop.first else []) %}
+            {% for method in service.methods %}
             '{{ method.proto.name }}': {{ method.input_type }},
             {% endfor %}
             {% endfor %}
@@ -540,27 +533,6 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
         )
         {% endfor %}
 
-{% if state.has_state_machine %}
-    def cancel_state_machine_activities(
-        self,
-        status: rbt.v1alpha1.state_machines.state_machine_pb2.Status,
-    ) -> None:
-        """Implementation of `Middleware.cancel_state_machine_activities()`."""
-        for activity in status.activities:
-            if not activity.cancelling:
-                continue
-
-            # An activity that is being cancelled and is not running
-            # in this process has no event here: its task finishes it
-            # without running it when the task is next run.
-            cancelled = {{ state.proto.name }}BaseServicer._state_machine_activity_cancellations.get(
-                activity.task_uuid,
-            )
-
-            if cancelled is not None:
-                cancelled.set()
-
-{% endif %}
     async def inspect(self, state_ref: IMPORT_reboot_aio_types.StateRef) -> IMPORT_typing.AsyncIterator[IMPORT_google_protobuf_message.Message]:
         """Implementation of `Middleware.inspect()`."""
         context = self.create_context(
@@ -909,7 +881,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
 
         {# NOTE: need to use 'namespace' so we can update it within the loop. #}
         {%- for service in state.services -%}
-        {%- for method in service.methods + (state.internal_methods if loop.first else []) -%}
+        {%- for method in service.methods -%}
         {%- if not (method.proto.server_streaming or method.proto.client_streaming) %}
         {%- if loop.first %}
         if '{{ method.proto.name }}' == task.method_name:
@@ -1069,7 +1041,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
 
     # {{ state.proto.name }} specific methods:
     {% for service in state.services %}
-    {% for method in service.methods + (state.internal_methods if loop.first else []) %}
+    {% for method in service.methods %}
     async def __{{ method.proto.name }}(
         self,
         context: IMPORT_reboot_aio_contexts.{{ method.options.proto.kind | to_camel }}Context,
@@ -1177,7 +1149,6 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             state_machine._run(
                 servicer=self._servicer,
                 state=typed_state,
-                state_ref=context._state_ref,
             )
 
             {% endif %}
@@ -1212,11 +1183,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             return {{ state.proto.name }}.{{ method.proto.name }}Effects(
                 state=state,
                 response=response,
-                {% if state.has_state_machine %}
-                tasks=context._tasks + state_machine._tasks,
-                {% else %}
                 tasks=context._tasks,
-                {% endif %}
                 _colocated_upserts=context._colocated_upserts,
                 {% if state.has_state_machine %}
                 state_machine_status=state_machine._status if state_machine._status_modified else None,
@@ -1249,10 +1216,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # NOTE: we don't log if we're a task as it will be logged
             # in `public/reboot/aio/internals/tasks_dispatcher.py` instead.
             aborted_type: IMPORT_typing.Optional[type] = None
-            {# An internal method is of no rpc, so it has no errors that it is declared to abort with. #}
-            {% if method not in state.internal_methods %}
             aborted_type = {{ state.proto.name }}.{{ method.proto.name }}Aborted
-            {% endif %}
             if isinstance(aborted, IMPORT_reboot.aio.aborted.SystemAborted):
                 # Not logging when within `node` as we already log there.
                 if IMPORT_reboot_nodejs_python.should_print_stacktrace():
@@ -1386,8 +1350,6 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             pass
             {% endif %}
 
-    {# What follows serves a method as an rpc, which an internal method is not. #}
-    {% if method not in state.internal_methods %}
     {% if method.options.proto.kind != 'workflow' %}
     {% if not method.proto.server_streaming %}
     @IMPORT_reboot_aio_tracing.function_span(
@@ -1583,7 +1545,6 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                         response=response,
                         {% if state.has_state_machine %}
                         state_machine_status=state_machine._status if state_machine._status_modified else None,
-                        tasks=state_machine._tasks or None,
                         {% endif %}
                     )
                 )
@@ -1904,7 +1865,6 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 yield response
             {% endif %}
 
-    {% endif %}
     {% endfor %}
     {% endfor %}
     def _maybe_authorize(
@@ -3543,11 +3503,6 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             # Whether the method has changed `_status`.
             self._status_modified = False
 
-            # The task for each activity that the state machine has
-            # started, which the effects of the method have so that
-            # the activity starts when the method completes.
-            self._tasks: list[IMPORT_reboot_aio_tasks.TaskEffect] = []
-
         async def enqueue(
             self,
             event: {{ state.state_machine_event_types | join(' | ') }},
@@ -3588,10 +3543,10 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             handled by a transition that fires for it, with the
             methods of `servicer` and on `state`, or would wait its
             turn, rather than be dropped."""
-            # A state machine that has events waiting is waiting for a
-            # schedule to finish, and one that has not started has yet
-            # to come to where it handles an event. Either way the
-            # event waits, and what becomes of it is not known yet.
+            # A state machine that has events waiting has yet to handle
+            # them, and one that has not started has yet to come to
+            # where it handles an event. Either way the event waits,
+            # and what becomes of it is not known yet.
             if (
                 not self._status.HasField("active") or
                 len(self._status.queue) > 0
@@ -3611,15 +3566,12 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             *,
             servicer: {{ state.proto.name }}BaseServicer,
             state: {{ state.proto.name }}.State,
-            state_ref: IMPORT_reboot_aio_types.StateRef,
         ) -> None:
-            """Runs the state machine of the state that has `state_ref`,
-            with the methods of `servicer`, on `state` as the method
-            has left it, until the state machine has nothing left to do:
-            every event that is waiting is handled, every transition
-            that fires is taken, and every activity that is to be
-            scheduled is, by a task that the effects of the method
-            then have."""
+            """Runs the state machine of the state, with the methods of
+            `servicer`, on `state` as the method has left it, until the
+            state machine has nothing left to do: every event that is
+            waiting is handled, and every transition that fires is
+            taken."""
             status = IMPORT_reboot_state_machines_interpreter.run(
                 {{ state.proto.name }}BaseServicer.__state_machine__,
                 servicer=servicer,
@@ -3630,189 +3582,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             if status is None:
                 return
 
-            # Schedule each activity that has no task yet: make the
-            # task that runs it, which the effects of the method then
-            # have, so that the activity runs once the method has
-            # completed. An activity that has a task is one that is
-            # running.
-            for activity in status.activities:
-                if activity.HasField("task_uuid"):
-                    continue
-
-                if activity.HasField("schedule"):
-                    task = IMPORT_reboot_aio_tasks.TaskEffect(
-                        state_type=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
-                        state_ref=state_ref,
-                        method_name='{{ RUN_STATE_MACHINE_ACTIVITY_METHOD }}',
-                        request=rbt.v1alpha1.state_machines.state_machine_pb2.RunActivityRequest(
-                            schedule=activity.schedule,
-                        ),
-                    )
-                else:
-                    assert activity.HasField("timer")
-
-                    # A timer is run after its delay, which is the sum
-                    # of whichever of these it has.
-                    task = IMPORT_reboot_aio_tasks.TaskEffect(
-                        state_type=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
-                        state_ref=state_ref,
-                        method_name='{{ RUN_STATE_MACHINE_ACTIVITY_METHOD }}',
-                        request=rbt.v1alpha1.state_machines.state_machine_pb2.RunActivityRequest(
-                            timer=activity.timer,
-                        ),
-                        schedule=IMPORT_reboot_time_DateTimeWithTimeZone.now() + IMPORT_datetime_timedelta(
-                            seconds=activity.timer.seconds,
-                            minutes=activity.timer.minutes,
-                            hours=activity.timer.hours,
-                            days=activity.timer.days,
-                        ),
-                    )
-
-                activity.task_uuid = task.task_id.task_uuid
-
-                self._tasks.append(task)
-
             self._status = status
             self._status_modified = True
-
-        async def _finish_activity(
-            self,
-            task_uuid: bytes,
-            *,
-            event: IMPORT_typing.Any,
-        ) -> None:
-            """Takes the activity that the task that has `task_uuid`
-            runs from those that are running, and enqueues `event`, if
-            there is one, unless the activity was being cancelled."""
-            cancelling: IMPORT_typing.Optional[bool] = None
-
-            activities: list[rbt.v1alpha1.state_machines.state_machine_pb2.Status.Activity] = []
-
-            for activity in self._status.activities:
-                if activity.task_uuid == task_uuid:
-                    cancelling = activity.cancelling
-                else:
-                    activities.append(activity)
-
-            # Only this takes the activity from those that are running,
-            # and the write that calls it is made once for the task.
-            assert cancelling is not None
-
-            del self._status.activities[:]
-            self._status.activities.extend(activities)
-
-            self._status_modified = True
-
-            if event is not None and not cancelling:
-                await self.enqueue(event)
-
-    # The event that is set to cancel each activity that is running in
-    # this process, by the UUID of the task that runs the activity.
-    _state_machine_activity_cancellations: dict[bytes, IMPORT_asyncio.Event] = {}
-
-    async def _{{ RUN_STATE_MACHINE_ACTIVITY_METHOD }}(
-        self,
-        context: IMPORT_reboot_aio_contexts.WorkflowContext,
-        request: rbt.v1alpha1.state_machines.state_machine_pb2.RunActivityRequest,
-    ) -> rbt.v1alpha1.state_machines.state_machine_pb2.RunActivityResponse:
-        """Runs an activity of the state machine. A `schedule` is run by
-        calling its method, as a workflow of the servicer is called,
-        and what it enqueues is the event that the method returns, if
-        it returns one. A schedule that is cancelled enqueues nothing.
-        A `timer`, whose delay is over by now, enqueues its event.
-        An activity that is being cancelled is not run and enqueues
-        nothing. Then, in one write, the activity is taken from those
-        that are running and the event is enqueued."""
-        task = context.task
-
-        assert task is not None
-
-        task_uuid = task.task_id.task_uuid
-
-        # An activity is run only while it is running and is not being
-        # cancelled. One that is being cancelled is finished without
-        # being run, which is how one that was not running when it
-        # was cancelled finishes, and one that has finished already,
-        # which this task was run again after, is left as it is. This
-        # is read every time the task is run, for what is stored by
-        # then.
-        _, state_machine = await {{ state.proto.name }}.ref().always().read(context)
-
-        should_run = any(
-            activity.task_uuid == task_uuid and not activity.cancelling
-            for activity in state_machine.status().activities
-        )
-
-        # The event to enqueue, if any. What it is depends on the
-        # activity, and `enqueue()` checks that it is one of the
-        # events of the state machine.
-        event: IMPORT_typing.Any = None
-
-        if should_run:
-            if request.HasField("schedule"):
-                # The method of the schedule is run in an asyncio task
-                # of its own, so that it can be cancelled, by the event
-                # being set, without this task being cancelled.
-                cancelled = IMPORT_asyncio.Event()
-
-                {{ state.proto.name }}BaseServicer._state_machine_activity_cancellations[
-                    task_uuid
-                ] = cancelled
-
-                schedule_task = IMPORT_asyncio.create_task(
-                    getattr(type(self), request.schedule.inline.method)(
-                        context,
-                    ),
-                )
-                cancelled_task = IMPORT_asyncio.create_task(cancelled.wait())
-
-                try:
-                    await IMPORT_asyncio.wait(
-                        [schedule_task, cancelled_task],
-                        return_when=IMPORT_asyncio.FIRST_COMPLETED,
-                    )
-
-                    # A schedule that is cancelled enqueues nothing.
-                    if schedule_task.done():
-                        event = schedule_task.result()
-                finally:
-                    del {{ state.proto.name }}BaseServicer._state_machine_activity_cancellations[
-                        task_uuid
-                    ]
-
-                    # Cancel whichever of the two is still running,
-                    # which the schedule is if it is being cancelled,
-                    # and wait until both have finished, also when
-                    # this task is itself cancelled meanwhile.
-                    await IMPORT_reboot_wait_for_tasks.wait_for_tasks(
-                        [schedule_task, cancelled_task],
-                        cancel=True,
-                    )
-            else:
-                assert request.HasField("timer")
-
-                status_event = rbt.v1alpha1.state_machines.state_machine_pb2.Status.Event(
-                    event=request.timer.enqueue.event,
-                )
-
-                if request.timer.enqueue.HasField("value"):
-                    status_event.value.CopyFrom(request.timer.enqueue.value)
-
-                event = IMPORT_reboot_state_machines_events.message_from_status_event(
-                    status_event,
-                )
-
-        async def finish_activity(
-            state: {{ state.proto.name }}.State,
-            state_machine: {{ state.proto.name }}BaseServicer.StateMachine,
-        ) -> None:
-            # An activity that is being cancelled enqueues nothing,
-            # which it may be only since it was read above.
-            await state_machine._finish_activity(task_uuid, event=event)
-
-        await {{ state.proto.name }}.ref().write(context, finish_activity)
-
-        return rbt.v1alpha1.state_machines.state_machine_pb2.RunActivityResponse()
 
     # The state machine for the method that is being called in the
     # current asyncio context.
@@ -4306,7 +4077,6 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                                 state_machine._run(
                                     servicer=servicer,
                                     state=typed_state,
-                                    state_ref=writer_context._state_ref,
                                 )
                                 {% else %}
                                 result = await writer(state=typed_state)
@@ -4361,7 +4131,6 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                                     ),
                                     {% if state.has_state_machine %}
                                     state_machine_status=state_machine._status if state_machine._status_modified else None,
-                                    tasks=state_machine._tasks or None,
                                     {% endif %}
                                 )
 
@@ -4523,25 +4292,6 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         {% endif %}
     {% if call.inject_types %}
     ) -> IMPORT_typing.Optional[{{ call.inject_types | join(' | ') }}]:
-    {% else %}
-    ) -> None:
-    {% endif %}
-        raise NotImplementedError
-
-    {% endfor %}
-    {% for method, enqueue_types in state.state_machine_schedules.items() %}
-    # A schedule of the state machine, which is given what a workflow
-    # is.
-    {% if enqueue_types %}
-    # An event that it returns is enqueued.
-    {% endif %}
-    @classmethod
-    @IMPORT_abc_abstractmethod
-    async def {{ method }}(
-        cls,
-        context: IMPORT_reboot_aio_contexts.WorkflowContext,
-    {% if enqueue_types %}
-    ) -> IMPORT_typing.Optional[{{ enqueue_types | join(' | ') }}]:
     {% else %}
     ) -> None:
     {% endif %}

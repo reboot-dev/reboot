@@ -3,9 +3,8 @@ import inspect
 import unittest
 from google.protobuf.empty_pb2 import Empty
 from reboot.aio.contexts import ReaderContext, WorkflowContext
-from tests.reboot.state_machines import order_pb2, shipment_pb2
+from tests.reboot.state_machines import order_pb2
 from tests.reboot.state_machines.order_rbt import Order
-from tests.reboot.state_machines.shipment_rbt import Shipment
 from typing import Optional
 
 
@@ -41,20 +40,6 @@ class OrderServicer(Order.Servicer):
         pass
 
 
-class ShipmentServicer(Shipment.Servicer):
-
-    @classmethod
-    async def pack(
-        cls,
-        context: WorkflowContext,
-    ) -> Optional[shipment_pb2.Packed | shipment_pb2.Cancelled]:
-        return shipment_pb2.Packed()
-
-    @classmethod
-    async def label(cls, context: WorkflowContext) -> None:
-        pass
-
-
 class ServicerTest(unittest.TestCase):
     """Tests the methods that a servicer has for the state machine of
     its state. The state machine is that of `Order` in `order.proto`:
@@ -62,11 +47,7 @@ class ServicerTest(unittest.TestCase):
     `Refunded`, and `is_cancelled` is a condition. Of its calls,
     `record_payment` is an action of a transition on `Paid` and injects
     `Settled`, `void` is an action of a `when` transition,
-    `send_receipt` is an `entry` and `stop_reminders` is an `exit`.
-
-    The state machine of `Shipment` in `shipment.proto` has the
-    schedules: `pack` enqueues `Packed` or `Cancelled` and `label`
-    enqueues nothing."""
+    `send_receipt` is an `entry` and `stop_reminders` is an `exit`."""
 
     def test_servicer_implements_methods_of_state_machine(self) -> None:
         servicer = OrderServicer()
@@ -149,38 +130,6 @@ class ServicerTest(unittest.TestCase):
 
             self.assertEqual(["self", "state"], list(signature.parameters))
             self.assertEqual("None", signature.return_annotation)
-
-    def test_schedule_is_class_method_that_takes_workflow_context(
-        self,
-    ) -> None:
-        for schedule in ["pack", "label"]:
-            self.assertIsInstance(
-                inspect.getattr_static(Shipment.Servicer, schedule),
-                classmethod,
-            )
-            self.assertTrue(
-                inspect.iscoroutinefunction(
-                    getattr(Shipment.Servicer, schedule),
-                ),
-            )
-
-        # The signature of a class method leaves out the class.
-        signature = inspect.signature(Shipment.Servicer.pack)
-
-        self.assertEqual(["context"], list(signature.parameters))
-        self.assertEqual(
-            "IMPORT_reboot_aio_contexts.WorkflowContext",
-            signature.parameters["context"].annotation,
-        )
-        self.assertEqual(
-            "IMPORT_typing.Optional[tests.reboot.state_machines.shipment_pb2."
-            "Packed | tests.reboot.state_machines.shipment_pb2.Cancelled]",
-            signature.return_annotation,
-        )
-        self.assertEqual(
-            "None",
-            inspect.signature(Shipment.Servicer.label).return_annotation,
-        )
 
     def test_servicer_has_state_machine_only_within_method(self) -> None:
         # The context of a reader, which a servicer is only given by
@@ -267,24 +216,6 @@ class ServicerTest(unittest.TestCase):
                 servicer_type()
 
             self.assertIn(method, str(raised.exception))
-
-    def test_servicer_without_a_schedule_is_not_instantiated(self) -> None:
-        for schedule in ["pack", "label"]:
-            # `ShipmentServicer` but for `schedule`, which is as
-            # `Shipment` declares it: abstract.
-            servicer_type = type(
-                "ShipmentServicerWithout",
-                (ShipmentServicer,),
-                {
-                    schedule:
-                        inspect.getattr_static(Shipment.Servicer, schedule),
-                },
-            )
-
-            with self.assertRaises(TypeError) as raised:
-                servicer_type()
-
-            self.assertIn(schedule, str(raised.exception))
 
 
 if __name__ == "__main__":

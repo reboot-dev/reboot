@@ -483,26 +483,14 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             events: "shop.v1.Opened"
-            events: "shop.v1.TimedOut"
             initial: "PENDING"
             transitions { on { event: "shop.v1.Opened" } }
-            transitions { on { event: "shop.v1.TimedOut" } }
             entry {
               call { description: "Open" inline { method: "open" } }
             }
             states {
               name: "PENDING"
               entry { inject { event: "shop.v1.Opened" } }
-              entry {
-                timer { minutes: 30 enqueue { event: "shop.v1.TimedOut" } }
-              }
-              entry {
-                schedule {
-                  description: "Remind the customer to pay"
-                  inline { method: "remind" }
-                  cancellable: false
-                }
-              }
             }
             """,
         )
@@ -519,8 +507,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `entry` of the state machine is neither a `call`, an "
-                "`inject`, a `schedule` nor a `timer`"
+                "an `entry` of the state machine is neither a `call` nor an "
+                "`inject`"
             ],
         )
 
@@ -537,8 +525,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `entry` of state `PENDING` is neither a `call`, an "
-                "`inject`, a `schedule` nor a `timer`"
+                "an `entry` of state `PENDING` is neither a `call` nor an "
+                "`inject`"
             ],
         )
 
@@ -866,295 +854,6 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_a_schedule_has_a_description(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "SHIPPING"
-            states {
-              name: "SHIPPING"
-              entry {
-                schedule { inline { method: "ship" } cancellable: false }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `SHIPPING`: the `schedule` has no "
-                "`description`"
-            ],
-        )
-
-    def test_a_schedule_has_a_method(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "SHIPPING"
-            states {
-              name: "SHIPPING"
-              entry {
-                schedule {
-                  description: "Ship the order"
-                  inline {}
-                  cancellable: false
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `SHIPPING`: the `schedule` has no "
-                "`method`"
-            ],
-        )
-
-    def test_a_schedule_says_whether_it_is_cancellable(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "SHIPPING"
-            states {
-              name: "SHIPPING"
-              entry {
-                schedule {
-                  description: "Ship the order"
-                  inline { method: "ship" }
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `SHIPPING`: the `schedule` does not "
-                "say whether it is `cancellable`"
-            ],
-        )
-
-    def test_a_schedule_that_says_nothing_of_how_has_no_method(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "SHIPPING"
-            entry {
-              schedule { description: "Ship the order" cancellable: false }
-            }
-            states { name: "SHIPPING" }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of the state machine: the `schedule` has no "
-                "`method`"
-            ],
-        )
-
-    def test_a_timer_has_an_event_to_enqueue(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            states {
-              name: "PENDING"
-              entry { timer { minutes: 30 } }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `PENDING`: the `timer` has no event "
-                "to `enqueue`"
-            ],
-        )
-
-    def test_an_enqueue_without_an_event_is_no_event(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            entry { timer { minutes: 30 enqueue {} } }
-            states { name: "PENDING" }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of the state machine: the `timer` has no event "
-                "to `enqueue`"
-            ],
-        )
-
-    def test_a_timer_has_a_delay(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry { timer { enqueue { event: "shop.v1.TimedOut" } } }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `PENDING`: the `timer` has no delay: "
-                "one of its `seconds`, `minutes`, `hours` and `days` must be "
-                "more than zero"
-            ],
-        )
-
-    def test_a_field_of_a_timer_is_not_negative(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry {
-                timer {
-                  minutes: -30
-                  enqueue { event: "shop.v1.TimedOut" }
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `PENDING`: the `timer` has "
-                "`minutes: -30`, but a delay cannot be negative",
-            ],
-        )
-
-    def test_each_negative_field_of_a_timer_is_a_problem(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry {
-                timer {
-                  hours: -1
-                  minutes: -0.5
-                  enqueue { event: "shop.v1.TimedOut" }
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `PENDING`: the `timer` has "
-                "`minutes: -0.5`, but a delay cannot be negative",
-                "in an `entry` of state `PENDING`: the `timer` has "
-                "`hours: -1`, but a delay cannot be negative",
-            ],
-        )
-
-    def test_a_negative_field_is_a_problem_whatever_the_sum(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry {
-                timer {
-                  hours: 1
-                  minutes: -30
-                  enqueue { event: "shop.v1.TimedOut" }
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `PENDING`: the `timer` has "
-                "`minutes: -30`, but a delay cannot be negative",
-            ],
-        )
-
-    def test_a_timer_with_a_negative_field_has_no_other_delay_problem(
-        self,
-    ) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry {
-                timer {
-                  seconds: -5
-                  enqueue { event: "shop.v1.TimedOut" }
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `PENDING`: the `timer` has "
-                "`seconds: -5`, but a delay cannot be negative",
-            ],
-        )
-
-    def test_the_delay_of_a_timer_is_a_sum(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry {
-                timer {
-                  hours: 1
-                  minutes: 30
-                  enqueue { event: "shop.v1.TimedOut" }
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(check_state_machine(state_machine), [])
-
-    def test_a_delay_of_zero_is_no_delay(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry {
-                timer { seconds: 0 enqueue { event: "shop.v1.TimedOut" } }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `PENDING`: the `timer` has no delay: "
-                "one of its `seconds`, `minutes`, `hours` and `days` must be "
-                "more than zero"
-            ],
-        )
-
     def test_a_final_state_that_only_acts_has_no_problems(self) -> None:
         state_machine = make_state_machine(
             """
@@ -1343,29 +1042,6 @@ class ValidationTest(unittest.TestCase):
             ["state `CANCELLED` is final and cannot have transitions"],
         )
 
-    def test_a_final_state_has_no_schedule_or_timer(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "CANCELLED"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "CANCELLED"
-              final: true
-              entry {
-                timer { days: 1 enqueue { event: "shop.v1.TimedOut" } }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "state `CANCELLED` is final and cannot have a `schedule` or "
-                "a `timer`"
-            ],
-        )
-
     def test_a_final_state_has_no_states(self) -> None:
         state_machine = make_state_machine(
             """
@@ -1426,27 +1102,6 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_an_event_of_a_timer_is_one_of_the_events(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            transitions { on { event: "shop.v1.TimedOut" } }
-            states {
-              name: "PENDING"
-              entry {
-                timer { minutes: 30 enqueue { event: "shop.v1.TimedOut" } }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "the state machine mentions the event `shop.v1.TimedOut`, "
-                "which is not one of its `events`"
-            ],
-        )
-
     def test_an_event_a_call_may_inject_is_one_of_the_events(self) -> None:
         state_machine = make_state_machine(
             """
@@ -1477,33 +1132,6 @@ class ValidationTest(unittest.TestCase):
             [
                 "the state machine mentions the event `shop.v1.PaidInFull`, "
                 "which is not one of its `events`"
-            ],
-        )
-
-    def test_an_event_a_schedule_may_enqueue_is_one_of_the_events(
-        self,
-    ) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "SHIPPING"
-            transitions { on { event: "shop.v1.Shipped" } }
-            states {
-              name: "SHIPPING"
-              entry {
-                schedule {
-                  description: "Ship the order"
-                  inline { method: "ship" enqueues: "shop.v1.Shipped" }
-                  cancellable: false
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "the state machine mentions the event `shop.v1.Shipped`, which "
-                "is not one of its `events`"
             ],
         )
 
@@ -1727,29 +1355,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine injects or enqueues the event "
-                "`shop.v1.Left`, but has no `on` transition for it"
-            ],
-        )
-
-    def test_an_event_a_timer_enqueues_has_an_on(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.TimedOut"
-            initial: "PENDING"
-            states {
-              name: "PENDING"
-              entry {
-                timer { minutes: 30 enqueue { event: "shop.v1.TimedOut" } }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "the state machine injects or enqueues the event "
-                "`shop.v1.TimedOut`, but has no `on` transition for it"
+                "the state machine injects the event `shop.v1.Left`, but has "
+                "no `on` transition for it"
             ],
         )
 
@@ -1781,38 +1388,13 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine injects or enqueues the event "
-                "`shop.v1.PaidInFull`, but has no `on` transition for it"
-            ],
-        )
-
-    def test_an_event_a_schedule_may_enqueue_has_an_on(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.Shipped"
-            initial: "SHIPPING"
-            states {
-              name: "SHIPPING"
-              entry {
-                schedule {
-                  description: "Ship the order"
-                  inline { method: "ship" enqueues: "shop.v1.Shipped" }
-                  cancellable: false
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "the state machine injects or enqueues the event "
-                "`shop.v1.Shipped`, but has no `on` transition for it"
+                "the state machine injects the event `shop.v1.PaidInFull`, "
+                "but has no `on` transition for it"
             ],
         )
 
     def test_an_on_of_any_state_is_an_on_for_an_event(self) -> None:
-        # `PENDING` enqueues `shop.v1.TimedOut` and `EXPIRING`, a state
+        # `PENDING` injects `shop.v1.TimedOut` and `EXPIRING`, a state
         # within another state, has the `on` transition for it.
         state_machine = make_state_machine(
             """
@@ -1821,9 +1403,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry {
-                timer { minutes: 30 enqueue { event: "shop.v1.TimedOut" } }
-              }
+              exit { inject { event: "shop.v1.TimedOut" } }
               transitions { on { event: "shop.v1.Closed" to: "CLOSING" } }
             }
             states {
@@ -1856,8 +1436,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine injects or enqueues the event "
-                "`shop.v1.Left`, but has no `on` transition for it"
+                "the state machine injects the event `shop.v1.Left`, but has "
+                "no `on` transition for it"
             ],
         )
 
@@ -2093,41 +1673,8 @@ class ValidationTest(unittest.TestCase):
             check_state_machine(state_machine),
             [
                 "the method `pay` is an event method and also a "
-                "`condition`, a `guard`, a `call` or a `schedule`"
+                "`condition`, a `guard` or a `call`"
             ],
-        )
-
-    def test_a_method_is_not_both_a_condition_and_a_schedule(self) -> None:
-        # The `condition` is of the state machine and the `schedule` is
-        # of a state within a state.
-        state_machine = make_state_machine(
-            """
-            initial: "OPEN"
-            transitions {
-              when {
-                description: "Shipped"
-                condition { inline { method: "ship" } }
-              }
-            }
-            states {
-              name: "OPEN"
-              initial: "SHIPPING"
-              states {
-                name: "SHIPPING"
-                entry {
-                  schedule {
-                    description: "Ship the order"
-                    inline { method: "ship" }
-                    cancellable: false
-                  }
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            ["the method `ship` is both a `condition` and a `schedule`"],
         )
 
     def test_a_method_named_in_three_ways_is_a_problem_for_each_two(
@@ -2481,31 +2028,6 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_the_method_of_a_schedule_is_in_snake_case(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "SHIPPING"
-            states {
-              name: "SHIPPING"
-              entry {
-                schedule {
-                  description: "Ship the order"
-                  inline { method: "ship__order" }
-                  cancellable: false
-                }
-              }
-            }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "in an `entry` of state `SHIPPING`: the `schedule` has the "
-                "method `ship__order`, which is not in snake case, as "
-                "`is_paid_in_full` is",
-            ],
-        )
-
     def test_a_method_is_not_a_python_keyword(self) -> None:
         state_machine = make_state_machine(
             """
@@ -2537,13 +2059,6 @@ class ValidationTest(unittest.TestCase):
             }
             states {
               name: "PENDING"
-              entry {
-                schedule {
-                  description: "Remind the customer to pay"
-                  inline { method: "remind_after_2_days" }
-                  cancellable: false
-                }
-              }
               transitions {
                 on {
                   event: "shop.v1.Paid"

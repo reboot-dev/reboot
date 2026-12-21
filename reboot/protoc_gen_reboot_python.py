@@ -28,18 +28,15 @@ from reboot.protoc_gen_reboot_generic import (
     BaseService,
     BaseState,
     PluginSpecificData,
-    ProtoMethod,
     ProtoMethodOptions,
     ProtoType,
     RebootProtocPlugin,
     UserProtoError,
 )
-from reboot.settings import RUN_STATE_MACHINE_ACTIVITY_METHOD
 from reboot.state_machines.validation import (
     calls,
     event_methods,
     on_transitions,
-    schedules,
     when_transitions,
 )
 from typing import Optional, Sequence
@@ -122,11 +119,6 @@ class PythonState(BaseState):
     proto_ui_request_fields: dict[str, dict[str, str]]
     # Whether the state has a state machine.
     has_state_machine: bool
-    # Each method of the state that is of no rpc and so cannot be
-    # called, but that is dispatched and run as a method of its kind
-    # is. For a state with a state machine, that is the workflow that
-    # runs an activity of the state machine.
-    internal_methods: list[PythonMethod]
     # For a state with a state machine, the type of each of its events.
     state_machine_event_types: list[PythonType]
     # For a state with a state machine, each method that a guard of the
@@ -139,10 +131,6 @@ class PythonState(BaseState):
     # For a state with a state machine, each method that a call of the
     # state machine names.
     state_machine_calls: dict[str, PythonStateMachineCall]
-    # For a state with a state machine, each method that a schedule of
-    # the state machine names, with the type of every event that the
-    # schedule may enqueue.
-    state_machine_schedules: dict[str, list[PythonType]]
     # For a state with a state machine, the name of each rpc that is an
     # event method of the state machine, which is implemented for the
     # servicer.
@@ -231,59 +219,13 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
         state_machine_guards: dict[str, list[PythonType]] = {}
         state_machine_conditions: list[str] = []
         state_machine_calls: dict[str, PythonStateMachineCall] = {}
-        state_machine_schedules: dict[str, list[PythonType]] = {}
         state_machine_event_methods: list[str] = []
 
         state_machine = get_state_machine_options(
             file.proto._descriptor.message_types_by_name[state.proto.name],
         )
 
-        internal_methods: list[PythonMethod] = []
-
         if state_machine is not None:
-            internal_methods.append(
-                PythonMethod(
-                    proto=ProtoMethod(
-                        name=RUN_STATE_MACHINE_ACTIVITY_METHOD,
-                        full_name=(
-                            f"{state.proto.full_name}."
-                            f"{RUN_STATE_MACHINE_ACTIVITY_METHOD}"
-                        ),
-                        client_streaming=False,
-                        server_streaming=False,
-                        # The method is of no rpc.
-                        _descriptor=None,  # type: ignore[arg-type]
-                    ),
-                    options=PythonMethodOptions(
-                        proto=ProtoMethodOptions(
-                            kind="workflow",
-                            constructor=False,
-                            exclusive=False,
-                            state_streaming=False,
-                            has_errors=False,
-                            description=None,
-                            mcp=None,
-                        ),
-                        errors={},
-                        pydantic_error_types=[],
-                        pydantic_error_field_details={},
-                    ),
-                    input_type=(
-                        "rbt.v1alpha1.state_machines.state_machine_pb2."
-                        "RunActivityRequest"
-                    ),
-                    input_type_name="RunActivityRequest",
-                    output_type=(
-                        "rbt.v1alpha1.state_machines.state_machine_pb2."
-                        "RunActivityResponse"
-                    ),
-                    output_type_name="RunActivityResponse",
-                    input_type_fields={},
-                    has_non_none_request=True,
-                    has_non_none_response=False,
-                ),
-            )
-
             state_machine_event_types = [
                 self._python_type_from_proto_type(
                     self.pool.FindMessageTypeByName(event),
@@ -331,18 +273,6 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         if event_type not in state_machine_call.event_types:
                             state_machine_call.event_types.append(event_type)
 
-            for schedule in schedules(state_machine):
-                enqueue_types = state_machine_schedules.setdefault(
-                    schedule.inline.method,
-                    [],
-                )
-                for enqueue in schedule.inline.enqueues:
-                    enqueue_type = self._python_type_from_proto_type(
-                        self.pool.FindMessageTypeByName(enqueue),
-                    )
-                    if enqueue_type not in enqueue_types:
-                        enqueue_types.append(enqueue_type)
-
             # An rpc is a method by its name in snake case, which is
             # how a state machine names a method.
             state_machine_event_methods = [
@@ -367,12 +297,10 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                     ) for ui in state.proto.uis if ui.request_message
             },
             has_state_machine=state_machine is not None,
-            internal_methods=internal_methods,
             state_machine_event_types=state_machine_event_types,
             state_machine_guards=state_machine_guards,
             state_machine_conditions=state_machine_conditions,
             state_machine_calls=state_machine_calls,
-            state_machine_schedules=state_machine_schedules,
             state_machine_event_methods=state_machine_event_methods,
         )
 

@@ -9,7 +9,6 @@ from google.protobuf.message import Message
 from google.protobuf.timestamp_pb2 import Timestamp
 from google.rpc import status_pb2
 from rbt.v1alpha1 import errors_pb2, tasks_pb2
-from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio import tracing
 from reboot.aio.aborted import SystemAborted
 from reboot.aio.backoff import Backoff
@@ -18,7 +17,6 @@ from reboot.aio.internals.tasks_cache import TasksCache
 from reboot.aio.tasks import TaskEffect
 from reboot.aio.types import ApplicationId
 from reboot.run_environments import is_in_test
-from reboot.settings import RUN_STATE_MACHINE_ACTIVITY_METHOD
 from reboot.time import DateTimeWithTimeZone
 from typing import Awaitable, Callable, Optional, Protocol, Tuple
 from uuid import UUID
@@ -66,11 +64,6 @@ class DispatchCallable(Protocol):
 CompleteTaskCallable = Callable[[TaskEffect, TaskResponseOrStatus],
                                 Awaitable[None]]
 
-CancelStateMachineActivitiesCallable = Callable[
-    [state_machine_pb2.Status],
-    None,
-]
-
 IsCancelled = bool
 
 
@@ -91,14 +84,12 @@ class TasksDispatcher:
         tasks_cache: TasksCache,
         ready: asyncio.Event,
         complete_task: CompleteTaskCallable,
-        cancel_state_machine_activities: CancelStateMachineActivitiesCallable,
     ):
         self._application_id = application_id
         self._dispatch = dispatch
         self._tasks_cache = tasks_cache
         self._ready = ready
         self._complete_task = complete_task
-        self._cancel_state_machine_activities = cancel_state_machine_activities
 
         # Signal that stop has been requested.
         self._stop_requested = asyncio.Event()
@@ -108,10 +99,6 @@ class TasksDispatcher:
         # try and garbage collect them even if they haven't finished.
         self._dispatched_tasks: dict[bytes, Tuple[asyncio.Task,
                                                   IsCancelled]] = {}
-
-        # The UUID of each dispatched task that runs an activity of a
-        # state machine.
-        self._state_machine_activity_task_uuids: set[bytes] = set()
 
         self._keep_waiting_for_cancelled_tasks_task = None
 
@@ -360,11 +347,6 @@ class TasksDispatcher:
             self._dispatched_tasks[task.task_id.task_uuid
                                   ] = (asyncio_task, False)
 
-            if task.method_name == RUN_STATE_MACHINE_ACTIVITY_METHOD:
-                self._state_machine_activity_task_uuids.add(
-                    task.task_id.task_uuid,
-                )
-
             async def cleanup_async(task: TaskEffect):
                 assert self._complete_task is not None
                 if self.is_task_cancelled(task.task_id.task_uuid):
@@ -398,9 +380,6 @@ class TasksDispatcher:
                         ),
                     )
                 del self._dispatched_tasks[task.task_id.task_uuid]
-                self._state_machine_activity_task_uuids.discard(
-                    task.task_id.task_uuid,
-                )
 
             def cleanup(task: TaskEffect, _):
                 loop = asyncio.get_running_loop()
@@ -412,32 +391,11 @@ class TasksDispatcher:
             # #2832).
             asyncio_task.add_done_callback(partial(cleanup, task))
 
-    def cancel_state_machine_activities(
-        self,
-        status: state_machine_pb2.Status,
-    ) -> None:
-        """Cancels each activity that is being cancelled, as `status`,
-        which is where the state machine of a state is, says. An
-        activity is run by a task, and what cancels it is the callable
-        that this dispatcher was made with, which is of the state type
-        that the tasks are of."""
-        self._cancel_state_machine_activities(status)
-
     async def cancel_task(
         self,
         task_uuid: bytes,
     ) -> tasks_pb2.CancelTaskResponse:
         """Cancel the task with the specified UUID."""
-        # An activity of a state machine is cancelled by the state
-        # machine, when a transition would exit the state that the
-        # activity is of. A task that runs one is left running: were it
-        # cancelled, the state machine would still have the activity as
-        # one that is running, with nothing left to finish it.
-        if task_uuid in self._state_machine_activity_task_uuids:
-            return tasks_pb2.CancelTaskResponse(
-                status=tasks_pb2.CancelTaskResponse.Status.IGNORED,
-            )
-
         task, is_cancelled = self._dispatched_tasks.get(
             task_uuid, (None, False)
         )

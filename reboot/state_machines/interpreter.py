@@ -271,7 +271,8 @@ def _run_action(
 
 
 def _run_actions(
-    actions: Iterable[state_machine_pb2.StateMachine.Exit |
+    actions: Iterable[state_machine_pb2.StateMachine.Entry |
+                      state_machine_pb2.StateMachine.Exit |
                       state_machine_pb2.StateMachine.Action],
     *,
     servicer: Any,
@@ -295,86 +296,32 @@ def _run_actions(
     return injected_events
 
 
-def _run_entries(
-    entries: Iterable[state_machine_pb2.StateMachine.Entry],
-    *,
-    hierarchical_state_name: Optional[str],
-    servicer: Any,
-    state: Any,
-) -> tuple[
-    list[state_machine_pb2.Status.Event],
-    list[state_machine_pb2.Status.Activity],
-]:
-    """Runs each of `entries`, in order, which are those of the state
-    that has `hierarchical_state_name`, or of the state machine itself
-    if that is `None`. An action is run, and a `schedule` or a `timer`
-    is an activity to schedule. Returns each event that was injected,
-    and each activity that is to be scheduled."""
-    injected_events: list[state_machine_pb2.Status.Event] = []
-    activities_to_schedule: list[state_machine_pb2.Status.Activity] = []
-
-    for entry in entries:
-        if entry.HasField("schedule"):
-            activities_to_schedule.append(
-                state_machine_pb2.Status.Activity(
-                    state=hierarchical_state_name,
-                    schedule=entry.schedule,
-                ),
-            )
-            continue
-
-        if entry.HasField("timer"):
-            activities_to_schedule.append(
-                state_machine_pb2.Status.Activity(
-                    state=hierarchical_state_name,
-                    timer=entry.timer,
-                ),
-            )
-            continue
-
-        injected_event = _run_action(
-            entry,
-            servicer=servicer,
-            state=state,
-            event=None,
-        )
-        if injected_event is not None:
-            injected_events.append(injected_event)
-
-    return (injected_events, activities_to_schedule)
-
-
 def _enter_state(
     state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
     *,
     servicer: Any,
     state: Any,
-) -> tuple[
-    list[state_machine_pb2.Status.Event],
-    list[state_machine_pb2.Status.Activity],
-]:
+) -> list[state_machine_pb2.Status.Event]:
     """Enters the state of `state_machine` that has
     `hierarchical_state_name`: runs each `entry` of it, in order. If it
     is a final state of the state machine itself, the state machine is
-    then exited. Returns each event that was injected, and each activity
-    that is to be scheduled."""
-    injected_events, activities_to_schedule = _run_entries(
+    then exited. Returns each event that was injected."""
+    injected_events = _run_actions(
         states_by_hierarchical_state_name(state_machine)
         [hierarchical_state_name].entry,
-        hierarchical_state_name=hierarchical_state_name,
         servicer=servicer,
         state=state,
+        event=None,
     )
 
     if _is_final_state_of_state_machine(
         state_machine,
         hierarchical_state_name,
     ):
-        # A final state injects no event and has no activities, so
-        # there is nothing left for the state machine to do.
+        # A final state injects no event, so there is nothing left for
+        # the state machine to do.
         assert len(injected_events) == 0
-        assert len(activities_to_schedule) == 0
 
         # Exit the state machine: run each `exit` of it, in order. None
         # of them injects an event.
@@ -387,7 +334,7 @@ def _enter_state(
 
         assert len(injected_events) == 0
 
-    return (injected_events, activities_to_schedule)
+    return injected_events
 
 
 def _exit_state(
@@ -439,15 +386,14 @@ def _start(
 
     Returns the status that the state machine then has: that of
     `status`, with the innermost of the states that were entered as
-    the state that is active, each event that was injected ahead of
-    every event that is waiting, and each activity that is to be
-    scheduled.
+    the state that is active, and each event that was injected ahead of
+    every event that is waiting.
     """
-    injected_events, activities_to_schedule = _run_entries(
+    injected_events = _run_actions(
         state_machine.entry,
-        hierarchical_state_name=None,
         servicer=servicer,
         state=state,
+        event=None,
     )
 
     entered = [state_machine.initial] + _entered_substates(
@@ -458,23 +404,19 @@ def _start(
     )
 
     for hierarchical_state_name in entered:
-        (
-            injected_events_of_state,
-            activities_to_schedule_of_state,
-        ) = _enter_state(
-            state_machine,
-            hierarchical_state_name,
-            servicer=servicer,
-            state=state,
+        injected_events.extend(
+            _enter_state(
+                state_machine,
+                hierarchical_state_name,
+                servicer=servicer,
+                state=state,
+            ),
         )
-        injected_events.extend(injected_events_of_state)
-        activities_to_schedule.extend(activities_to_schedule_of_state)
 
     return state_machine_pb2.Status(
         active=entered[-1],
         history=status.history,
         queue=injected_events + list(status.queue),
-        activities=list(status.activities) + activities_to_schedule,
     )
 
 
@@ -500,14 +442,8 @@ def _take_transition(
     `status` itself if the transition left it as it is: that of
     `status`, with the innermost of the states that were entered as the
     state that is active, with each state that was exited as what the
-    state it is within was last in, with each event that was injected
-    ahead of every event that is waiting, and with each activity that is
-    to be scheduled.
-
-    Nothing that the transition exits, which is the state machine
-    itself if the transition enters a final state of the state machine,
-    has a schedule that is running, and each timer of what it exits is
-    being cancelled."""
+    state it is within was last in, and with each event that was
+    injected ahead of every event that is waiting."""
     exited, entered = states_exited_and_entered_from_transition(
         state_machine,
         hierarchical_state_name=status.active,
@@ -536,20 +472,15 @@ def _take_transition(
         ),
     )
 
-    activities_to_schedule: list[state_machine_pb2.Status.Activity] = []
-
     for hierarchical_state_name in entered:
-        (
-            injected_events_of_state,
-            activities_to_schedule_of_state,
-        ) = _enter_state(
-            state_machine,
-            hierarchical_state_name,
-            servicer=servicer,
-            state=state,
+        injected_events.extend(
+            _enter_state(
+                state_machine,
+                hierarchical_state_name,
+                servicer=servicer,
+                state=state,
+            ),
         )
-        injected_events.extend(injected_events_of_state)
-        activities_to_schedule.extend(activities_to_schedule_of_state)
 
     # A transition that exits and enters nothing, and whose actions
     # inject nothing, leaves the status as it is.
@@ -570,81 +501,6 @@ def _take_transition(
         active=entered[-1] if len(entered) > 0 else status.active,
         history=history,
         queue=injected_events + list(status.queue),
-        activities=list(status.activities) + activities_to_schedule,
-    )
-
-
-def _try_cancel_running_activities(
-    state_machine: state_machine_pb2.StateMachine,
-    transition: (
-        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
-    ),
-    *,
-    status: state_machine_pb2.Status,
-) -> tuple[state_machine_pb2.Status, bool]:
-    """Cancels what can be cancelled of the activities that are
-    running, as `status` says, in what taking `transition` exits: each
-    timer, and each schedule that is `cancellable`. A transition exits
-    states, and it exits the state machine itself, whose own activities
-    are of no state, if it enters a final state of the state machine.
-
-    Returns the status with each of those as one that is being
-    cancelled, which is `status` itself if there is none to mark, and
-    whether the transition must wait, which it must until every
-    schedule that is running in what it exits has finished, whether or
-    not the schedule is `cancellable`. It waits for no timer."""
-    exited, entered = states_exited_and_entered_from_transition(
-        state_machine,
-        hierarchical_state_name=status.active,
-        transition=transition,
-        history=status.history,
-    )
-
-    enters_final_state_of_state_machine = (
-        len(entered) > 0 and
-        _is_final_state_of_state_machine(state_machine, entered[-1])
-    )
-
-    def is_exited(activity: state_machine_pb2.Status.Activity) -> bool:
-        if not activity.HasField("state"):
-            return enters_final_state_of_state_machine
-        return activity.state in exited
-
-    def is_to_be_cancelled(
-        activity: state_machine_pb2.Status.Activity,
-    ) -> bool:
-        return (
-            is_exited(activity) and not activity.cancelling and
-            (activity.HasField("timer") or activity.schedule.cancellable)
-        )
-
-    must_wait = any(
-        is_exited(activity) and activity.HasField("schedule")
-        for activity in status.activities
-    )
-
-    if not any(is_to_be_cancelled(activity) for activity in status.activities):
-        return (status, must_wait)
-
-    activities: list[state_machine_pb2.Status.Activity] = []
-
-    for activity in status.activities:
-        if is_to_be_cancelled(activity):
-            cancelling_activity = state_machine_pb2.Status.Activity()
-            cancelling_activity.CopyFrom(activity)
-            cancelling_activity.cancelling = True
-            activities.append(cancelling_activity)
-        else:
-            activities.append(activity)
-
-    return (
-        state_machine_pb2.Status(
-            active=status.active,
-            history=status.history,
-            queue=status.queue,
-            activities=activities,
-        ),
-        must_wait,
     )
 
 
@@ -665,16 +521,6 @@ def run(
     `on` transition that fires for it, if any, is taken; an event that
     no transition fires for is dropped. Before the first event and
     after each one, every `when` transition that fires is taken.
-
-    A transition that would exit a state that has a schedule that is
-    running is not taken, and the state machine then has nothing left to
-    do until the schedule has finished: an event that such a transition
-    fires for stays at the head of the queue. Each such schedule that is
-    `cancellable` is from then on being cancelled, as is each timer of a
-    state that a transition that fires would exit, which no transition
-    waits for. A transition that enters a final state of the state
-    machine itself exits the state machine as well, so the same holds
-    for the activities of the state machine itself.
 
     `servicer` has the methods that the state machine names, each of
     which is called with `state`, which it may change. `state_machine`
@@ -720,19 +566,6 @@ def run(
                 state=state,
             )
         ) is not None:
-            # Each activity of a state that the transition would
-            # exit is cancelled, if it can be. A transition that
-            # would exit a state that has a schedule that is running
-            # is not taken, and the state machine then has nothing left
-            # to do until the schedule has finished.
-            status, must_wait = _try_cancel_running_activities(
-                state_machine,
-                when,
-                status=status,
-            )
-            if must_wait:
-                return status if status is not given_status else None
-
             status = _take_transition(
                 state_machine,
                 when,
@@ -756,27 +589,11 @@ def run(
             state=state,
         )
 
-        # Each activity of a state that the transition would exit is
-        # cancelled, if it can be. A transition that would exit a
-        # state that has a schedule that is running is not taken, and
-        # the state machine then has nothing left to do until the
-        # schedule has finished. The event that the transition fires
-        # for stays at the head of the queue.
-        if on is not None:
-            status, must_wait = _try_cancel_running_activities(
-                state_machine,
-                on,
-                status=status,
-            )
-            if must_wait:
-                break
-
         # Take the event from the queue.
         status = state_machine_pb2.Status(
             active=status.active,
             history=status.history,
             queue=status.queue[1:],
-            activities=status.activities,
         )
 
         if on is not None:

@@ -11,9 +11,9 @@ import "google/protobuf/struct.proto";
 //   * An event is a message, named by its full name
 //     ("shop.v1.ServiceDue"). Every event the state machine mentions
 //     is listed in `events`.
-//   * A condition, guard, action or activity is a method that the
-//     state type's implementation provides, named in snake case
-//     ("lamp_green"), which is what the method is called there.
+//   * A condition, guard or action is a method that the state type's
+//     implementation provides, named in snake case ("lamp_green"),
+//     which is what the method is called there.
 //
 // The state machine is itself a composite state: `initial` names the
 // state it is entered at, and its `transitions` are inherited by
@@ -78,61 +78,11 @@ message StateMachine {
     optional google.protobuf.Struct value = 2;
   }
 
-  // What a `Timer` does at its deadline: enqueues a fixed event. An
-  // enqueued event waits its turn, behind every event already
-  // waiting.
-  message Enqueue {
-    // The event.
-    string event = 1;
-    // The event's fields, in the form of the schema the event is
-    // declared in. Left out for an event without any.
-    optional google.protobuf.Struct value = 2;
-  }
-
-  // An activity: runs while the state is active. The state machine
-  // waits for it to finish before exiting the state, and first
-  // cancels it if it is `cancellable`.
-  message Schedule {
-    // A function, given what a `workflow` is given, that the state
-    // type's implementation provides.
-    message Inline {
-      string method = 1;
-      // Every event the function may enqueue when it finishes, which
-      // it does by returning it. Left out, it enqueues nothing.
-      repeated string enqueues = 2;
-    }
-
-    // What the schedule does. Required.
-    string description = 1;
-    oneof schedule {
-      Inline inline = 2;
-    }
-
-    // Whether the state machine cancels the schedule, if it is running,
-    // when a transition would exit the state. A schedule that is
-    // cancelled enqueues nothing. Required.
-    optional bool cancellable = 3;
-  }
-
-  // An activity: enqueues its event after the delay, the sum of
-  // whichever of the fields below are given, unless the state is left
-  // first.
-  message Timer {
-    optional double seconds = 1;
-    optional double minutes = 2;
-    optional double hours = 3;
-    optional double days = 4;
-    Enqueue enqueue = 5;
-  }
-
-  // What a state does when it is entered: an action, or an activity
-  // that runs while the state is active.
+  // What a state does when it is entered: an action.
   message Entry {
     oneof entry {
       Call call = 1;
       Inject inject = 2;
-      Schedule schedule = 3;
-      Timer timer = 4;
     }
   }
 
@@ -193,8 +143,7 @@ message StateMachine {
   // state type, which is generated: it is given the event, enqueues it,
   // and the state machine then handles it. It fails, having changed
   // nothing, if no transition fires for the event where the state
-  // machine is, unless the state machine is waiting for a schedule to
-  // finish, in which case the event waits its turn.
+  // machine is.
   message EventMethod {
     // The method, named in snake case, which is what an rpc of the
     // state type is as a method: a writer that takes the event and
@@ -214,8 +163,7 @@ message StateMachine {
     repeated Entry entry = 4;
     repeated Exit exit = 5;
     repeated Transition transitions = 6;
-    // A final state has no activities and no transitions, and
-    // inherits none.
+    // A final state has no transitions, and inherits none.
     bool final = 7;
     optional string description = 8;
   }
@@ -258,52 +206,7 @@ message Status {
   // it was last in.
   map<string, string> history = 2;
 
-  // An activity that is running: a `Schedule` or a `Timer` that a state
-  // that is active, or the state machine itself, has as an `Entry`.
-  message Activity {
-    // The hierarchical state name of the state that has the activity.
-    // Left out for an activity of the state machine itself.
-    optional string state = 1;
-
-    // What the activity is: the `Entry` that it is of.
-    oneof activity {
-      StateMachine.Schedule schedule = 2;
-      StateMachine.Timer timer = 3;
-    }
-
-    // The UUID of the task that runs the activity. Left out until the
-    // task has been made.
-    optional bytes task_uuid = 4;
-
-    // Whether the activity is being cancelled, which a `Timer`, and a
-    // `Schedule` that is `cancellable`, is from when a transition that
-    // would exit its state has fired.
-    bool cancelling = 5;
-  }
-
   // The events waiting to be handled, the next one first. An enqueued
   // event is added at the end, and an injected one at the front.
   repeated Event queue = 3;
-
-  // The activities that are running. A state that has a `Schedule`
-  // that is running is not exited: a transition that would exit it
-  // waits until the schedule has finished, which a schedule that is
-  // `cancellable` is made to do by being cancelled. No transition
-  // waits for a `Timer`: one of a state that a transition would exit
-  // is cancelled, and enqueues nothing when its delay is over. The
-  // same holds for an activity of the state machine itself and a
-  // transition that enters a final state of the state machine itself.
-  repeated Activity activities = 4;
 }
-
-// What the task that runs an activity of a state machine is given.
-message RunActivityRequest {
-  // What the activity is.
-  oneof activity {
-    StateMachine.Schedule schedule = 1;
-    StateMachine.Timer timer = 2;
-  }
-}
-
-// What the task that runs an activity of a state machine returns.
-message RunActivityResponse {}

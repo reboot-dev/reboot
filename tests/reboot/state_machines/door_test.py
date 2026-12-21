@@ -155,14 +155,9 @@ class DoorTest(unittest.TestCase):
             ],
             list(Door.Servicer.__state_machine__.events),
         )
-        self.assertEqual(
-            "tests.reboot.state_machines.Closed",
-            Door.Servicer.__state_machine__.states[1].entry[1].timer.enqueue.
-            event,
-        )
 
     def test_generated_servicer_has_methods_of_state_machine(self) -> None:
-        for method in ["is_allowed", "is_locked", "count", "report", "watch"]:
+        for method in ["is_allowed", "is_locked", "count", "report"]:
             self.assertIn(method, Door.Servicer.__abstractmethods__)
 
 

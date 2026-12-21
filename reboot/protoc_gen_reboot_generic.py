@@ -44,7 +44,6 @@ from reboot.state_machines.validation import (
     check_state_machine,
     event_methods,
     on_transitions,
-    schedules,
     when_transitions,
 )
 from reboot.version import REBOOT_VERSION
@@ -569,9 +568,6 @@ class RebootProtocPlugin(ProtocPlugin):
             for when in when_transitions(state_machine)
         }
         method_names |= {call.inline.method for call in calls(state_machine)}
-        method_names |= {
-            schedule.inline.method for schedule in schedules(state_machine)
-        }
 
         # The event of each event method that no rpc has been found
         # for yet, by the method.

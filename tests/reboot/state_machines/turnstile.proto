@@ -47,13 +47,6 @@ message Turnstile {
     }
     states {
       name: "UNLOCKED"
-      entry {
-        schedule {
-          description: "Turn the arm for the rider"
-          inline { method: "rotate" }
-          cancellable: false
-        }
-      }
       transitions {
         on { event: "tests.reboot.state_machines.Pushed" to: "LOCKED" }
       }

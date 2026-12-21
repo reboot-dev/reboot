@@ -113,70 +113,6 @@ def _check_inject(inject: state_machine_pb2.StateMachine.Inject) -> list[str]:
     return problems
 
 
-def _check_schedule(
-    schedule: state_machine_pb2.StateMachine.Schedule,
-) -> list[str]:
-    """Returns every problem with `schedule`: it has a description, it
-    names a method, by a name that a method can have, and it says
-    whether it is `cancellable`."""
-    problems: list[str] = []
-
-    if not schedule.description.strip():
-        problems.append("the `schedule` has no `description`")
-
-    if not schedule.inline.method:
-        problems.append("the `schedule` has no `method`")
-    else:
-        problem = _method_name_problem(schedule.inline.method)
-        if problem is not None:
-            problems.append(
-                "the `schedule` has the method "
-                f"`{schedule.inline.method}`, which {problem}",
-            )
-
-    if not schedule.HasField("cancellable"):
-        problems.append(
-            "the `schedule` does not say whether it is `cancellable`",
-        )
-
-    return problems
-
-
-def _check_timer(timer: state_machine_pb2.StateMachine.Timer) -> list[str]:
-    """Returns every problem with `timer`: it has an event to enqueue,
-    none of its `seconds`, `minutes`, `hours` and `days` is negative,
-    and one of them is more than zero."""
-    problems: list[str] = []
-
-    if not timer.enqueue.event:
-        problems.append("the `timer` has no event to `enqueue`")
-
-    delays = {
-        "seconds": timer.seconds,
-        "minutes": timer.minutes,
-        "hours": timer.hours,
-        "days": timer.days,
-    }
-
-    for field, delay in delays.items():
-        if delay < 0:
-            # `:g` writes the delay the way a state machine does: -30.0
-            # as "-30" and -0.5 as "-0.5".
-            problems.append(
-                f"the `timer` has `{field}: {delay:g}`, but a delay cannot "
-                "be negative",
-            )
-
-    # A field that a timer leaves out is zero.
-    if all(delay == 0 for delay in delays.values()):
-        problems.append(
-            "the `timer` has no delay: one of its `seconds`, `minutes`, "
-            "`hours` and `days` must be more than zero",
-        )
-
-    return problems
-
-
 @overload
 def _check_initial(
     *,
@@ -530,8 +466,7 @@ def _check_entries(
 ) -> list[str]:
     """Returns every problem with the entries of `state_machine`, or of
     `state`, and of every state within it: each entry is a `call`, an
-    `inject`, a `schedule` or a `timer`. `hierarchical_state_name` is
-    that of `state`."""
+    `inject`. `hierarchical_state_name` is that of `state`."""
     # `subject` is what a message calls the state machine or the state.
     if state_machine is not None:
         subject = "the state machine"
@@ -553,16 +488,10 @@ def _check_entries(
             case "inject":
                 for problem in _check_inject(entry.inject):
                     problems.append(f"in an `entry` of {subject}: {problem}")
-            case "schedule":
-                for problem in _check_schedule(entry.schedule):
-                    problems.append(f"in an `entry` of {subject}: {problem}")
-            case "timer":
-                for problem in _check_timer(entry.timer):
-                    problems.append(f"in an `entry` of {subject}: {problem}")
             case _:
                 problems.append(
-                    f"an `entry` of {subject} is neither a `call`, an "
-                    "`inject`, a `schedule` nor a `timer`",
+                    f"an `entry` of {subject} is neither a `call` nor an "
+                    "`inject`",
                 )
 
     for substate in substates:
@@ -666,20 +595,12 @@ def _check_final(
     hierarchical_state_name: str,
 ) -> list[str]:
     """Returns every problem with `state`, and with every state within
-    it, being final: a final state has no `schedule`, no `timer`, no
-    `inject`, no `call` that may inject, no `exit`, no transitions and
-    no substates. `hierarchical_state_name` is that of `state`."""
+    it, being final: a final state has no `inject`, no `call` that may
+    inject, no `exit`, no transitions and no substates.
+    `hierarchical_state_name` is that of `state`."""
     problems: list[str] = []
 
     if state.final:
-        if any(
-            entry.WhichOneof("entry") in ("schedule", "timer")
-            for entry in state.entry
-        ):
-            problems.append(
-                f"state `{hierarchical_state_name}` is final and cannot have a "
-                "`schedule` or a `timer`",
-            )
         # An event that is injected on entering a final state is
         # handled in that state, which has no transitions, so it is
         # dropped.
@@ -871,16 +792,6 @@ def calls(
     yield from _when_calls(state_machine)
 
 
-def schedules(
-    state_machine: state_machine_pb2.StateMachine,
-) -> Iterator[state_machine_pb2.StateMachine.Schedule]:
-    """Yields every `schedule` of `state_machine` and of every state
-    within it."""
-    for entry in _entries(state_machine):
-        if entry.WhichOneof("entry") == "schedule":
-            yield entry.schedule
-
-
 def _injects(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Inject]:
@@ -906,22 +817,11 @@ def _injects(
                 yield action.inject
 
 
-def _timers(
-    state_machine: state_machine_pb2.StateMachine,
-) -> Iterator[state_machine_pb2.StateMachine.Timer]:
-    """Yields every `timer` of `state_machine` and of every state within
-    it."""
-    for entry in _entries(state_machine):
-        if entry.WhichOneof("entry") == "timer":
-            yield entry.timer
-
-
 def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the events of `state_machine`: each
     event that it mentions, as the event of an `on` transition or as
-    one that it injects or enqueues, is one of its `events`, and each
-    event that it injects or enqueues is the event of an `on`
-    transition."""
+    one that it injects, is one of its `events`, and each event that it
+    injects is the event of an `on` transition."""
     problems: list[str] = []
 
     events_of_on_transitions = {
@@ -934,21 +834,13 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     for call in calls(state_machine):
         injected_events.update(call.inline.injects)
 
-    # The event of each `timer`, and each event that a `schedule` may
-    # enqueue.
-    enqueued_events = {timer.enqueue.event for timer in _timers(state_machine)}
-    for schedule in schedules(state_machine):
-        enqueued_events.update(schedule.inline.enqueues)
-
-    injected_and_enqueued_events = injected_events | enqueued_events
-
-    # An `on`, an `inject` or a `timer` that has no event has an empty
-    # `event` field, which was collected above as the empty string.
-    # That is not an event, so it is left out.
+    # An `on` or an `inject` that has no event has an empty `event`
+    # field, which was collected above as the empty string. That is not
+    # an event, so it is left out.
     events_of_on_transitions.discard("")
-    injected_and_enqueued_events.discard("")
+    injected_events.discard("")
 
-    mentioned_events = events_of_on_transitions | injected_and_enqueued_events
+    mentioned_events = events_of_on_transitions | injected_events
 
     for event in sorted(mentioned_events - set(state_machine.events)):
         problems.append(
@@ -956,12 +848,10 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             "one of its `events`",
         )
 
-    for event in sorted(
-        injected_and_enqueued_events - events_of_on_transitions,
-    ):
+    for event in sorted(injected_events - events_of_on_transitions):
         problems.append(
-            f"the state machine injects or enqueues the event `{event}`, but "
-            "has no `on` transition for it",
+            f"the state machine injects the event `{event}`, but has no `on` "
+            "transition for it",
         )
 
     return problems
@@ -969,9 +859,9 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
 
 def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the methods of `state_machine`: no
-    method is named by two of a `condition`, a `guard`, a `call` and a
-    `schedule`, and no method is named both by a `call` that is given
-    an event and by one that is given none."""
+    method is named by two of a `condition`, a `guard` and a `call`,
+    and no method is named both by a `call` that is given an event and
+    by one that is given none."""
     problems: list[str] = []
 
     condition_methods = {
@@ -982,26 +872,22 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         on.guard.inline.method for on in on_transitions(state_machine)
     }
     call_methods = {call.inline.method for call in calls(state_machine)}
-    schedule_methods = {
-        schedule.inline.method for schedule in schedules(state_machine)
-    }
 
     # The methods that the state machine names, by what names them.
     methods = {
         "condition": condition_methods,
         "guard": guard_methods,
         "call": call_methods,
-        "schedule": schedule_methods,
     }
 
-    # A `condition`, a `guard`, a `call` or a `schedule` that has no
-    # method, and an `on` that has no `guard`, has an empty `method`
-    # field, which was collected above as the empty string. That is
-    # not a method, so it is left out.
+    # A `condition`, a `guard` or a `call` that has no method, and an
+    # `on` that has no `guard`, has an empty `method` field, which was
+    # collected above as the empty string. That is not a method, so it
+    # is left out.
     for methods_named_the_same_way in methods.values():
         methods_named_the_same_way.discard("")
 
-    # Each two of "condition", "guard", "call" and "schedule", once.
+    # Each two of "condition", "guard" and "call", once.
     for one, other in itertools.combinations(methods, 2):
         for method in sorted(methods[one] & methods[other]):
             problems.append(
@@ -1039,18 +925,16 @@ def _check_event_methods(
 ) -> list[str]:
     """Returns every problem with the event methods of `state_machine`:
     each names a method, by a name that a method can have, which no
-    other one names and which is no `condition`, `guard`, `call` or
-    `schedule`; and each has an event, which is one of the `events`,
-    which no other one has, and which is the event of an `on`
-    transition."""
+    other one names and which is no `condition`, `guard` or `call`;
+    and each has an event, which is one of the `events`, which no other
+    one has, and which is the event of an `on` transition."""
     problems: list[str] = []
 
     other_methods = {
         when.condition.inline.method
         for when in when_transitions(state_machine)
-    } | {on.guard.inline.method for on in on_transitions(state_machine)} | {
-        call.inline.method for call in calls(state_machine)
-    } | {schedule.inline.method for schedule in schedules(state_machine)}
+    } | {on.guard.inline.method for on in on_transitions(state_machine)
+        } | {call.inline.method for call in calls(state_machine)}
 
     events_of_on_transitions = {
         on.event for on in on_transitions(state_machine)
@@ -1077,8 +961,7 @@ def _check_event_methods(
             if event_method.method in other_methods:
                 problems.append(
                     f"the method `{event_method.method}` is an event method "
-                    "and also a `condition`, a `guard`, a `call` or a "
-                    "`schedule`",
+                    "and also a `condition`, a `guard` or a `call`",
                 )
             methods.add(event_method.method)
 
