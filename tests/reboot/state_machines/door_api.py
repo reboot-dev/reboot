@@ -67,7 +67,12 @@ STATE_MACHINE = text_format.Parse(
         }
       }
       transitions {
-        on { event: "tests.reboot.state_machines.door_api.Alarmed" }
+        on {
+          event: "tests.reboot.state_machines.door_api.Alarmed"
+          actions {
+            call { description: "Sound" inline { method: "sound" } }
+          }
+        }
       }
       transitions {
         when {

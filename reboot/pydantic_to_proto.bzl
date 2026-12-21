@@ -115,7 +115,11 @@ def py_reboot_library_from_pydantic(
         name = name,
         proto = ":" + name + "_proto_file",
         proto_library = ":" + name + "_proto",
-        py_deps = py_deps,
+        # The generated code of a state machine finds the model of
+        # each event.
+        py_deps = py_deps + [
+            "@com_github_reboot_dev_reboot//reboot:pydantic_state_machine_py",
+        ],
         visibility = visibility,
     )
 

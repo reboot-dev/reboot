@@ -182,6 +182,9 @@ UNSET = Unset()
 import pydantic as IMPORT_pydantic
 from {{ options.proto.pydantic }} import api as IMPORT_api
 import reboot.api as IMPORT_reboot_api
+{% if states | selectattr('has_state_machine') | list %}
+import reboot.pydantic_state_machine as IMPORT_reboot_pydantic_state_machine
+{% endif %}
 {% endif %}
 
 {% for client in clients %}
@@ -3461,6 +3464,16 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         ]
     )
 
+    {% if state.state_machine_event_models %}
+    # The model of each event of the state machine that has one, by
+    # the message of the event.
+    __state_machine_event_models__: dict[type[IMPORT_google_protobuf_message.Message], type[IMPORT_reboot_api.Model]] = {
+        {% for name, index in state.state_machine_event_models.items() %}
+        {{ state.pb2_name }}.{{ name }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_reboot_pydantic_state_machine.model_of_event(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ state.proto.name }}.state_machine).events[{{ index }}])),
+        {% endfor %}
+    }
+
+    {% endif %}
     class ImmutableStateMachine:
         """The state machine of a `{{ state.proto.name }}`, for one call of
         a method."""
@@ -5052,6 +5065,11 @@ class {{ client.proto.state_name }}:
 
     StateMachine: IMPORT_typing.TypeAlias = {{ client.proto.state_name }}BaseServicer.StateMachine
 
+    {% for name, index in client.state.state_machine_event_models.items() %}
+    # The model of an event of the state machine.
+    {{ name }}: IMPORT_typing.TypeAlias = IMPORT_typing.cast(type, IMPORT_reboot_pydantic_state_machine.model_of_event(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ client.proto.state_name }}.state_machine).events[{{ index }}]))
+
+    {% endfor %}
     {% endif %}
     {% endif %}
 
