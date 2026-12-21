@@ -884,7 +884,7 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(
             check_state_machine(state_machine),
-            ["state `CANCELLED` is final and cannot inject an event"],
+            ["state `CANCELLED` is final and cannot generate an event"],
         )
 
     def test_a_final_state_has_no_call_that_may_inject(self) -> None:
@@ -899,7 +899,7 @@ class ValidationTest(unittest.TestCase):
               entry {
                 call {
                   description: "Refund"
-                  inline { method: "refund" injects: "shop.v1.Refunded" }
+                  inline { method: "refund" generates: "shop.v1.Refunded" }
                 }
               }
             }
@@ -907,10 +907,12 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(
             check_state_machine(state_machine),
-            ["state `CANCELLED` is final and cannot inject an event"],
+            ["state `CANCELLED` is final and cannot generate an event"],
         )
 
-    def test_a_final_state_that_injects_twice_is_a_problem_once(self) -> None:
+    def test_a_final_state_that_generates_twice_is_a_problem_once(
+        self,
+    ) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Refunded"
@@ -923,7 +925,7 @@ class ValidationTest(unittest.TestCase):
               entry {
                 call {
                   description: "Refund"
-                  inline { method: "refund" injects: "shop.v1.Refunded" }
+                  inline { method: "refund" generates: "shop.v1.Refunded" }
                 }
               }
             }
@@ -931,7 +933,7 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(
             check_state_machine(state_machine),
-            ["state `CANCELLED` is final and cannot inject an event"],
+            ["state `CANCELLED` is final and cannot generate an event"],
         )
 
     def test_the_state_machine_has_no_exit_that_injects(self) -> None:
@@ -947,9 +949,9 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine cannot inject an event in an `exit`: it is "
-                "in a final state by then, so no transition fires for the "
-                "event"
+                "the state machine cannot generate an event in an `exit`: it "
+                "is in a final state by then, so no transition fires for "
+                "the event"
             ],
         )
 
@@ -964,7 +966,7 @@ class ValidationTest(unittest.TestCase):
             exit {
               call {
                 description: "Refund"
-                inline { method: "refund" injects: "shop.v1.Refunded" }
+                inline { method: "refund" generates: "shop.v1.Refunded" }
               }
             }
             states { name: "CANCELLED" }
@@ -973,9 +975,9 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine cannot inject an event in an `exit`: it is "
-                "in a final state by then, so no transition fires for the "
-                "event"
+                "the state machine cannot generate an event in an `exit`: it "
+                "is in a final state by then, so no transition fires for "
+                "the event"
             ],
         )
 
@@ -1118,7 +1120,7 @@ class ValidationTest(unittest.TestCase):
                       description: "Record the payment"
                       inline {
                         method: "record_payment"
-                        injects: "shop.v1.PaidInFull"
+                        generates: "shop.v1.PaidInFull"
                       }
                     }
                   }
@@ -1341,7 +1343,7 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(check_state_machine(state_machine), [])
 
-    def test_an_injected_event_has_an_on(self) -> None:
+    def test_a_generated_event_has_an_on(self) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Left"
@@ -1355,8 +1357,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine injects the event `shop.v1.Left`, but has "
-                "no `on` transition for it"
+                "the state machine generates the event `shop.v1.Left`, but "
+                "has no `on` transition for it"
             ],
         )
 
@@ -1376,7 +1378,7 @@ class ValidationTest(unittest.TestCase):
                       description: "Record the payment"
                       inline {
                         method: "record_payment"
-                        injects: "shop.v1.PaidInFull"
+                        generates: "shop.v1.PaidInFull"
                       }
                     }
                   }
@@ -1388,13 +1390,13 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine injects the event `shop.v1.PaidInFull`, "
+                "the state machine generates the event `shop.v1.PaidInFull`, "
                 "but has no `on` transition for it"
             ],
         )
 
     def test_an_on_of_any_state_is_an_on_for_an_event(self) -> None:
-        # `PENDING` injects `shop.v1.TimedOut` and `EXPIRING`, a state
+        # `PENDING` generates `shop.v1.TimedOut` and `EXPIRING`, a state
         # within another state, has the `on` transition for it.
         state_machine = make_state_machine(
             """
@@ -1436,8 +1438,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine injects the event `shop.v1.Left`, but has "
-                "no `on` transition for it"
+                "the state machine generates the event `shop.v1.Left`, but "
+                "has no `on` transition for it"
             ],
         )
 

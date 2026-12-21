@@ -103,8 +103,8 @@ class PythonStateMachineCall:
     # The type of every event that an `on` transition with the call as
     # an action is on. Empty for a call that is given no event.
     event_types: list[PythonType]
-    # The type of every event that the call may inject.
-    inject_types: list[PythonType]
+    # The type of every event that the call may generate.
+    generated_event_types: list[PythonType]
 
 
 @dataclass
@@ -244,14 +244,20 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
             for call in calls(state_machine):
                 state_machine_call = state_machine_calls.setdefault(
                     call.inline.method,
-                    PythonStateMachineCall(event_types=[], inject_types=[]),
+                    PythonStateMachineCall(
+                        event_types=[],
+                        generated_event_types=[],
+                    ),
                 )
-                for inject in call.inline.injects:
-                    inject_type = self._python_type_from_proto_type(
-                        self.pool.FindMessageTypeByName(inject),
+                for generated_event in call.inline.generates:
+                    generated_event_type = self._python_type_from_proto_type(
+                        self.pool.FindMessageTypeByName(generated_event),
                     )
-                    if inject_type not in state_machine_call.inject_types:
-                        state_machine_call.inject_types.append(inject_type)
+                    generated_event_types = (
+                        state_machine_call.generated_event_types
+                    )
+                    if generated_event_type not in generated_event_types:
+                        generated_event_types.append(generated_event_type)
 
             for on in on_transitions(state_machine):
                 event_type = self._python_type_from_proto_type(

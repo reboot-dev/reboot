@@ -59,7 +59,7 @@ message Order {
               description: "Record the payment"
               inline {
                 method: "record_payment"
-                injects: "tests.reboot.state_machines.Settled"
+                generates: "tests.reboot.state_machines.Settled"
               }
             }
           }

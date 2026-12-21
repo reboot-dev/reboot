@@ -4220,8 +4220,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     {% if call.event_types %}
     # It is given the event of the transition that it is an action of.
     {% endif %}
-    {% if call.inject_types %}
-    # An event that it returns is injected.
+    {% if call.generated_event_types %}
+    # It generates an event by returning it.
     {% endif %}
     @IMPORT_abc_abstractmethod
     def {{ method }}(
@@ -4230,8 +4230,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         {% if call.event_types %}
         event: {{ call.event_types | join(' | ') }},
         {% endif %}
-    {% if call.inject_types %}
-    ) -> IMPORT_typing.Optional[{{ call.inject_types | join(' | ') }}]:
+    {% if call.generated_event_types %}
+    ) -> IMPORT_typing.Optional[{{ call.generated_event_types | join(' | ') }}]:
     {% else %}
     ) -> None:
     {% endif %}

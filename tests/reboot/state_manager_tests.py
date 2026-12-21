@@ -352,7 +352,6 @@ class StateManagerTestCase(unittest.IsolatedAsyncioTestCase):
         state_machine_status = state_machine_pb2.Status(
             active="OPEN/SHIPPING",
             history={"OPEN": "OPEN/SHIPPING"},
-            queue=[state_machine_pb2.Status.Event(event="shop.v1.Cancelled")],
         )
 
         await client.store(

@@ -41,9 +41,9 @@ def rename_events(
     is."""
 
     def rename_call(call: state_machine_pb2.StateMachine.Call) -> None:
-        injects = [renamed(event) for event in call.inline.injects]
-        del call.inline.injects[:]
-        call.inline.injects.extend(injects)
+        generates = [renamed(event) for event in call.inline.generates]
+        del call.inline.generates[:]
+        call.inline.generates.extend(generates)
 
     def rename_entries_exits_and_transitions(
         state: (

@@ -61,19 +61,7 @@ py_test(
     deps = [
         ":order_py_reboot",
         "//rbt/v1alpha1/state_machines:state_machine_py_proto",
-        "//reboot/state_machines:events_py",
         "//reboot/state_machines:interpreter_py",
-        requirement("protobuf"),
-    ],
-)
-
-py_test(
-    name = "events_test",
-    srcs = ["events_test.py"],
-    deps = [
-        ":order_py_reboot",
-        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
-        "//reboot/state_machines:events_py",
         requirement("protobuf"),
     ],
 )

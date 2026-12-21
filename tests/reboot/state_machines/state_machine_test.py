@@ -173,8 +173,7 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
     async def test_event_of_event_method_is_handled(self) -> None:
         await self.order.Pay(self.context, cents=500)
 
-        # The `Paid` is of what is owed, so the order is closed, and
-        # the event is no longer in the queue.
+        # The `Paid` is of what is owed, so the order is closed.
         self.assertEqual(
             CLOSED,
             await self.order.StatusFromReader(self.context),

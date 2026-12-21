@@ -813,7 +813,6 @@ TEST_F(TwoShardDatabaseTest, StoreRestartLoadStateMachineStatus) {
       actor.mutable_state_machine_status();
   state_machine_status->set_active("OPEN/SHIPPING");
   (*state_machine_status->mutable_history())["OPEN"] = "OPEN/SHIPPING";
-  state_machine_status->add_queue()->set_event("shop.v1.Cancelled");
 
   store({actor}, {});
 

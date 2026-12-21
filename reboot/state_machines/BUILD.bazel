@@ -12,23 +12,11 @@ py_library(
 )
 
 py_library(
-    name = "events_py",
-    srcs = ["events.py"],
-    srcs_version = "PY3",
-    visibility = ["//visibility:public"],
-    deps = [
-        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
-        requirement("protobuf"),
-    ],
-)
-
-py_library(
     name = "interpreter_py",
     srcs = ["interpreter.py"],
     srcs_version = "PY3",
     visibility = ["//visibility:public"],
     deps = [
-        ":events_py",
         ":validation_py",
         "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         requirement("protobuf"),

@@ -55,9 +55,9 @@ message StateMachine {
     // it is also given the event of that `On`.
     message Inline {
       string method = 1;
-      // Every event the function may inject, which it does by
-      // returning it. Left out, it injects nothing.
-      repeated string injects = 2;
+      // Every event the function may generate, which it does by
+      // returning it. Left out, it generates nothing.
+      repeated string generates = 2;
     }
 
     // What the action does. Required.
@@ -67,7 +67,7 @@ message StateMachine {
     }
   }
 
-  // An action: injects a fixed event. An injected event is handled
+  // An action: generates a fixed event. A generated event is handled
   // next, ahead of every event that is waiting, so that a trigger and
   // all that it causes are handled before the next trigger is.
   message Inject {
@@ -187,15 +187,6 @@ message StateMachine {
 
 // Where a state machine is: what is kept of it between events.
 message Status {
-  // An event that is waiting to be handled.
-  message Event {
-    // The event, by the full name of its message.
-    string event = 1;
-    // The event's fields, in the form of the schema the event is
-    // declared in. Left out for an event without any.
-    optional google.protobuf.Struct value = 2;
-  }
-
   // The hierarchical state name of the innermost active state. Left
   // out for a state machine that has not started.
   optional string active = 1;
@@ -203,8 +194,4 @@ message Status {
   // By the hierarchical state name of a state, that of the substate
   // it was last in.
   map<string, string> history = 2;
-
-  // The events waiting to be handled, the next one first. An injected
-  // event is added at the front.
-  repeated Event queue = 3;
 }

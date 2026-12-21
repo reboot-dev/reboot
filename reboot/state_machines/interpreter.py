@@ -2,12 +2,9 @@
 transition that fires, takes it, by calling the methods of the
 servicer that the state machine names and changing the state and the
 status."""
+from google.protobuf import json_format, symbol_database
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
-from reboot.state_machines.events import (
-    message_from_status_event,
-    status_event_from_message,
-)
 from reboot.state_machines.validation import (
     hierarchical_state_name_and_superstate_names,
     make_hierarchical_state_name,
@@ -17,7 +14,7 @@ from typing import Any, Iterable, Mapping, Optional
 
 # How many transitions a state machine may take in one `run`. A state
 # machine that takes more has a transition that keeps firing, or events
-# that keep being injected, and would never come to rest.
+# that keep being generated, and would never come to rest.
 TRANSITION_LIMIT = 1000
 
 
@@ -213,33 +210,32 @@ def _run_call(
     servicer: Any,
     state: Any,
     event: Optional[Message],
-) -> Optional[state_machine_pb2.Status.Event]:
+) -> Optional[Message]:
     """Calls the method of `servicer` that `call` names with `state`,
     and with `event` if the call is given one. Returns the event that
-    the method injects by returning it, if it returns one."""
+    the method generates by returning it, if it returns one."""
     method = getattr(servicer, call.inline.method)
 
     if event is None:
-        injected_event = method(state)
-    else:
-        injected_event = method(state, event)
+        return method(state)
 
-    if injected_event is None:
-        return None
-
-    return status_event_from_message(injected_event)
+    return method(state, event)
 
 
 def _run_inject(
     inject: state_machine_pb2.StateMachine.Inject,
-) -> state_machine_pb2.Status.Event:
-    """Returns the event that `inject` injects."""
-    injected_event = state_machine_pb2.Status.Event(event=inject.event)
+) -> Message:
+    """Returns the event that `inject` generates. The module that the
+    message of the event is generated in has been imported."""
+    event = symbol_database.Default().GetSymbol(inject.event)()
 
     if inject.HasField("value"):
-        injected_event.value.CopyFrom(inject.value)
+        json_format.ParseDict(
+            json_format.MessageToDict(inject.value),
+            event,
+        )
 
-    return injected_event
+    return event
 
 
 def _run_action(
@@ -252,11 +248,11 @@ def _run_action(
     servicer: Any,
     state: Any,
     event: Optional[Message],
-) -> Optional[state_machine_pb2.Status.Event]:
+) -> Optional[Message]:
     """Runs `action`, which is a `call` or an `inject`: an `entry` or
     an `exit` of a state that is one, or an action of a transition. A
     `call` is given `event` if there is one. Returns the event that
-    was injected, if one was."""
+    the action generated, if it generated one."""
     if action.HasField("call"):
         return _run_call(
             action.call,
@@ -278,22 +274,22 @@ def _run_actions(
     servicer: Any,
     state: Any,
     event: Optional[Message],
-) -> list[state_machine_pb2.Status.Event]:
-    """Runs each of `actions`, in order. Returns each event that was
-    injected."""
-    injected_events: list[state_machine_pb2.Status.Event] = []
+) -> list[Message]:
+    """Runs each of `actions`, in order. Returns each event that an
+    action generated."""
+    generated_events: list[Message] = []
 
     for action in actions:
-        injected_event = _run_action(
+        generated_event = _run_action(
             action,
             servicer=servicer,
             state=state,
             event=event,
         )
-        if injected_event is not None:
-            injected_events.append(injected_event)
+        if generated_event is not None:
+            generated_events.append(generated_event)
 
-    return injected_events
+    return generated_events
 
 
 def _enter_state(
@@ -302,12 +298,12 @@ def _enter_state(
     *,
     servicer: Any,
     state: Any,
-) -> list[state_machine_pb2.Status.Event]:
+) -> list[Message]:
     """Enters the state of `state_machine` that has
     `hierarchical_state_name`: runs each `entry` of it, in order. If it
     is a final state of the state machine itself, the state machine is
-    then exited. Returns each event that was injected."""
-    injected_events = _run_actions(
+    then exited. Returns each event that an action generated."""
+    generated_events = _run_actions(
         states_by_hierarchical_state_name(state_machine)
         [hierarchical_state_name].entry,
         servicer=servicer,
@@ -319,22 +315,22 @@ def _enter_state(
         state_machine,
         hierarchical_state_name,
     ):
-        # A final state injects no event, so there is nothing left for
-        # the state machine to do.
-        assert len(injected_events) == 0
+        # No action of a final state returns an event, so there is
+        # nothing left for the state machine to do.
+        assert len(generated_events) == 0
 
         # Exit the state machine: run each `exit` of it, in order. None
-        # of them injects an event.
-        injected_events = _run_actions(
+        # of them returns an event.
+        generated_events = _run_actions(
             state_machine.exit,
             servicer=servicer,
             state=state,
             event=None,
         )
 
-        assert len(injected_events) == 0
+        assert len(generated_events) == 0
 
-    return injected_events
+    return generated_events
 
 
 def _exit_state(
@@ -343,10 +339,10 @@ def _exit_state(
     *,
     servicer: Any,
     state: Any,
-) -> list[state_machine_pb2.Status.Event]:
+) -> list[Message]:
     """Exits the state of `state_machine` that has
     `hierarchical_state_name`: runs each `exit` of it, in order.
-    Returns each event that was injected."""
+    Returns each event that an action generated."""
     return _run_actions(
         states_by_hierarchical_state_name(state_machine)
         [hierarchical_state_name].exit,
@@ -378,18 +374,17 @@ def _start(
     servicer: Any,
     state: Any,
     status: state_machine_pb2.Status,
-) -> state_machine_pb2.Status:
+) -> tuple[state_machine_pb2.Status, list[Message]]:
     """Starts `state_machine`, which has states and, as `status` says, has
     not started: enters the state machine, and then its `initial` and on
     into the states within that, outermost first. A state machine that
     has entered a final state of its own by then is exited.
 
-    Returns the status that the state machine then has: that of
-    `status`, with the innermost of the states that were entered as
-    the state that is active, and each event that was injected ahead of
-    every event that is waiting.
+    Returns the status that the state machine then has, which is that
+    of `status` with the innermost of the states that were entered as
+    the state that is active, and each event that an action generated.
     """
-    injected_events = _run_actions(
+    generated_events = _run_actions(
         state_machine.entry,
         servicer=servicer,
         state=state,
@@ -404,7 +399,7 @@ def _start(
     )
 
     for hierarchical_state_name in entered:
-        injected_events.extend(
+        generated_events.extend(
             _enter_state(
                 state_machine,
                 hierarchical_state_name,
@@ -419,12 +414,7 @@ def _start(
 
     status.active = entered[-1]
 
-    # The injected events go ahead of those that are waiting.
-    queue = injected_events + list(status.queue)
-    del status.queue[:]
-    status.queue.extend(queue)
-
-    return status
+    return status, generated_events
 
 
 def _take_transition(
@@ -437,7 +427,7 @@ def _take_transition(
     state: Any,
     status: state_machine_pb2.Status,
     event: Optional[Message],
-) -> state_machine_pb2.Status:
+) -> tuple[state_machine_pb2.Status, list[Message]]:
     """Takes `transition`, which has fired, for `event` if it is an
     `on` transition: exits each state that it exits, innermost
     first, runs each of its actions, and enters each state that it
@@ -448,9 +438,9 @@ def _take_transition(
     Returns the status that the state machine then has, which is
     `status` itself if the transition left it as it is: that of
     `status`, with the innermost of the states that were entered as the
-    state that is active, with each state that was exited as what the
-    state it is within was last in, and with each event that was
-    injected ahead of every event that is waiting."""
+    state that is active and with each state that was exited as what
+    the state it is within was last in. Also returns each event that
+    an action generated."""
     exited, entered = states_exited_and_entered_from_transition(
         state_machine,
         hierarchical_state_name=status.active,
@@ -458,10 +448,10 @@ def _take_transition(
         history=status.history,
     )
 
-    injected_events: list[state_machine_pb2.Status.Event] = []
+    generated_events: list[Message] = []
 
     for hierarchical_state_name in exited:
-        injected_events.extend(
+        generated_events.extend(
             _exit_state(
                 state_machine,
                 hierarchical_state_name,
@@ -470,7 +460,7 @@ def _take_transition(
             ),
         )
 
-    injected_events.extend(
+    generated_events.extend(
         _run_actions(
             transition.actions,
             servicer=servicer,
@@ -480,7 +470,7 @@ def _take_transition(
     )
 
     for hierarchical_state_name in entered:
-        injected_events.extend(
+        generated_events.extend(
             _enter_state(
                 state_machine,
                 hierarchical_state_name,
@@ -489,10 +479,10 @@ def _take_transition(
             ),
         )
 
-    # A transition that exits and enters nothing, and whose actions
-    # inject nothing, leaves the status as it is.
-    if (len(exited) == 0 and len(entered) == 0 and len(injected_events) == 0):
-        return status
+    # A transition that exits and enters nothing leaves the status as
+    # it is.
+    if len(exited) == 0 and len(entered) == 0:
+        return status, generated_events
 
     history = dict(status.history)
     for hierarchical_state_name in exited:
@@ -514,12 +504,7 @@ def _take_transition(
     status.history.clear()
     status.history.update(history)
 
-    # The injected events go ahead of those that are waiting.
-    queue = injected_events + list(status.queue)
-    del status.queue[:]
-    status.queue.extend(queue)
-
-    return status
+    return status, generated_events
 
 
 def run(
@@ -538,11 +523,11 @@ def run(
 
     A state machine that has not started starts. Then `event`, if
     there is one, is handled: the `on` transition that fires for it,
-    if any, is taken. Then each event in the queue is handled, in
-    order: it is taken from the queue, and the `on` transition that
-    fires for it, if any, is taken; an event that no transition fires
-    for is dropped. Before the first event in the queue and after each
-    one, every `when` transition that fires is taken.
+    if any, is taken. Then each event that an action generated is
+    handled, in order, those of the latest transition first: the `on`
+    transition that fires for it, if any, is taken; an event that no
+    transition fires for is dropped. Before the first of those events
+    and after each one, every `when` transition that fires is taken.
 
     `servicer` has the methods that the state machine names, each of
     which is called with `state`, which it may change. `state_machine`
@@ -558,13 +543,18 @@ def run(
     # this one.
     given_status = status
 
+    # The events that actions generated and that have yet to be
+    # handled, the next one first.
+    queued_events: list[Message] = []
+
     if not status.HasField("active"):
-        status = _start(
+        status, generated_events = _start(
             state_machine,
             servicer=servicer,
             state=state,
             status=status,
         )
+        queued_events = generated_events + queued_events
 
     transitions_taken = 0
 
@@ -576,7 +566,7 @@ def run(
                 f"A state machine has taken more than {TRANSITION_LIMIT} "
                 "transitions without coming to rest; does it have a `when` "
                 "transition whose condition keeps holding, or events that "
-                "keep being injected?",
+                "keep being generated?",
             )
 
     # Handle the event we were given first: take the transition that
@@ -593,7 +583,7 @@ def run(
         )
 
         if on is not None:
-            status = _take_transition(
+            status, generated_events = _take_transition(
                 state_machine,
                 on,
                 servicer=servicer,
@@ -601,6 +591,7 @@ def run(
                 status=status,
                 event=event,
             )
+            queued_events = generated_events + queued_events
             count_transition_or_fail_if_possible_infinite_loop()
             accepted = True
 
@@ -613,7 +604,7 @@ def run(
                 state=state,
             )
         ) is not None:
-            status = _take_transition(
+            status, generated_events = _take_transition(
                 state_machine,
                 when,
                 servicer=servicer,
@@ -621,36 +612,33 @@ def run(
                 status=status,
                 event=None,
             )
+            queued_events = generated_events + queued_events
             count_transition_or_fail_if_possible_infinite_loop()
 
-        if len(status.queue) == 0:
+        if len(queued_events) == 0:
             break
 
-        event = message_from_status_event(status.queue[0])
+        # Take the next queued event.
+        next_event = queued_events.pop(0)
 
         on = maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
-            event=event,
+            event=next_event,
             servicer=servicer,
             state=state,
         )
 
-        # Take the event from the queue.
-        status_copy = state_machine_pb2.Status()
-        status_copy.CopyFrom(status)
-        status = status_copy
-        del status.queue[0]
-
         if on is not None:
-            status = _take_transition(
+            status, generated_events = _take_transition(
                 state_machine,
                 on,
                 servicer=servicer,
                 state=state,
                 status=status,
-                event=event,
+                event=next_event,
             )
+            queued_events = generated_events + queued_events
             count_transition_or_fail_if_possible_infinite_loop()
 
     return status if status is not given_status else None, accepted

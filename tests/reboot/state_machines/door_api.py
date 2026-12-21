@@ -47,7 +47,7 @@ STATE_MACHINE = text_format.Parse(
               description: "Count"
               inline {
                 method: "count"
-                injects: "tests.reboot.state_machines.door_api.Alarmed"
+                generates: "tests.reboot.state_machines.door_api.Alarmed"
               }
             }
           }

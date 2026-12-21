@@ -43,7 +43,7 @@ class ServicerTest(unittest.TestCase):
     its state. The state machine is that of `Order` in `order.proto`:
     the guard `is_settled` is on a transition on `Paid` and on one on
     `Refunded`, and `is_cancelled` is a condition. Of its calls,
-    `record_payment` is an action of a transition on `Paid` and injects
+    `record_payment` is an action of a transition on `Paid` and generates
     `Settled`, `void` is an action of a `when` transition,
     `send_receipt` is an `entry` and `stop_reminders` is an `exit`."""
 

@@ -533,7 +533,7 @@ def _check_exits(
 ) -> list[str]:
     """Returns every problem with the exits of `state_machine`, or of
     `state`, and of every state within it: each exit is a `call` or an
-    `inject`, and no exit of the state machine itself injects an event.
+    `inject`, and no exit of the state machine itself generates an event.
     `hierarchical_state_name` is that of `state`."""
     # `subject` is what a message calls the state machine or the state.
     if state_machine is not None:
@@ -564,15 +564,15 @@ def _check_exits(
 
     # The state machine is exited when it has entered a final state of
     # its own, and a final state has no transitions: none would fire
-    # for an event that is injected then.
+    # for an event that is generated then.
     if state_machine is not None and any(
         exit.HasField("inject") or
-        (exit.HasField("call") and len(exit.call.inline.injects) > 0)
+        (exit.HasField("call") and len(exit.call.inline.generates) > 0)
         for exit in exits
     ):
         problems.append(
-            "the state machine cannot inject an event in an `exit`: it is in "
-            "a final state by then, so no transition fires for the event",
+            "the state machine cannot generate an event in an `exit`: it is "
+            "in a final state by then, so no transition fires for the event",
         )
 
     for substate in substates:
@@ -596,23 +596,23 @@ def _check_final(
 ) -> list[str]:
     """Returns every problem with `state`, and with every state within
     it, being final: a final state has no `inject`, no `call` that may
-    inject, no `exit`, no transitions and no substates.
+    generate, no `exit`, no transitions and no substates.
     `hierarchical_state_name` is that of `state`."""
     problems: list[str] = []
 
     if state.final:
-        # An event that is injected on entering a final state is
+        # An event that is generated on entering a final state is
         # handled in that state, which has no transitions, so it is
         # dropped.
         if any(
             entry.WhichOneof("entry") == "inject" or (
                 entry.WhichOneof("entry") == "call" and
-                len(entry.call.inline.injects) > 0
+                len(entry.call.inline.generates) > 0
             ) for entry in state.entry
         ):
             problems.append(
                 f"state `{hierarchical_state_name}` is final and cannot "
-                "inject an event",
+                "generate an event",
             )
         # A final state is never left, so an `exit` of one never runs.
         if len(state.exit) > 0:
@@ -820,8 +820,8 @@ def _injects(
 def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the events of `state_machine`: each
     event that it mentions, as the event of an `on` transition or as
-    one that it injects, is one of its `events`, and each event that it
-    injects is the event of an `on` transition."""
+    one that it generates, is one of its `events`, and each event that it
+    generates is the event of an `on` transition."""
     problems: list[str] = []
 
     events_of_on_transitions = {
@@ -830,17 +830,17 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
 
     # The event of each `inject`, and each event that a `call` may
     # inject.
-    injected_events = {inject.event for inject in _injects(state_machine)}
+    generated_events = {inject.event for inject in _injects(state_machine)}
     for call in calls(state_machine):
-        injected_events.update(call.inline.injects)
+        generated_events.update(call.inline.generates)
 
     # An `on` or an `inject` that has no event has an empty `event`
     # field, which was collected above as the empty string. That is not
     # an event, so it is left out.
     events_of_on_transitions.discard("")
-    injected_events.discard("")
+    generated_events.discard("")
 
-    mentioned_events = events_of_on_transitions | injected_events
+    mentioned_events = events_of_on_transitions | generated_events
 
     for event in sorted(mentioned_events - set(state_machine.events)):
         problems.append(
@@ -848,10 +848,10 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             "one of its `events`",
         )
 
-    for event in sorted(injected_events - events_of_on_transitions):
+    for event in sorted(generated_events - events_of_on_transitions):
         problems.append(
-            f"the state machine injects the event `{event}`, but has no `on` "
-            "transition for it",
+            f"the state machine generates the event `{event}`, but has no "
+            "`on` transition for it",
         )
 
     return problems

@@ -2,7 +2,6 @@ import unittest
 from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.state_machines import interpreter
-from reboot.state_machines.events import status_event_from_message
 from tests.reboot.state_machines import order_pb2
 from typing import Optional
 
@@ -11,8 +10,8 @@ from typing import Optional
 #
 # It starts in `OPEN/UNPAID`. There, a `Paid` of at least what is owed
 # records the payment and closes the order, and so does the order
-# being cancelled. Leaving `UNPAID` injects a `Settled`, and recording
-# a payment of more than is owed injects a `Refunded` of the rest.
+# being cancelled. Leaving `UNPAID` generates a `Settled`, and recording
+# a payment of more than is owed generates a `Refunded` of the rest.
 # `CLOSED` handles each event with a call and stays where it is.
 STATE_MACHINE = text_format.Parse(
     """
@@ -47,7 +46,7 @@ STATE_MACHINE = text_format.Parse(
                 description: "Record"
                 inline {
                   method: "record"
-                  injects: "tests.reboot.state_machines.Refunded"
+                  generates: "tests.reboot.state_machines.Refunded"
                 }
               }
             }
@@ -209,17 +208,17 @@ class RunTest(unittest.TestCase):
             """,
             state_machine_pb2.StateMachine(),
         )
-        status = state_machine_pb2.Status(
-            queue=[status_event_from_message(order_pb2.Paid(cents=500))],
-        )
+        status = state_machine_pb2.Status()
 
-        status_after, _ = interpreter.run(
+        status_after, accepted = interpreter.run(
             state_machine,
             servicer=Servicer(),
             state=order_pb2.Order(),
             status=status,
+            event=order_pb2.Paid(cents=500),
         )
 
+        self.assertFalse(accepted)
         self.assertIsNone(status_after)
 
     def test_state_machine_with_nothing_to_do_is_left_as_it_is(self) -> None:
@@ -242,22 +241,21 @@ class RunTest(unittest.TestCase):
         servicer = Servicer()
         state = order_pb2.Order(owed_cents=500)
         paid = order_pb2.Paid(cents=500)
-        status = state_machine_pb2.Status(
-            active="OPEN/UNPAID",
-            queue=[status_event_from_message(paid)],
-        )
+        status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after, _ = interpreter.run(
+        status_after, accepted = interpreter.run(
             STATE_MACHINE,
             servicer=servicer,
             state=state,
             status=status,
+            event=paid,
         )
 
+        self.assertTrue(accepted)
         # Each `exit` of each state that is exited, innermost first, the
         # action of the transition, which is given the event, and each
         # `entry` of each state that is entered. Then the `Settled`
-        # that the `exit` of `UNPAID` injects is handled in `CLOSED`.
+        # that the `exit` of `UNPAID` generates is handled in `CLOSED`.
         self.assertEqual(
             [
                 ("exit_unpaid",),
@@ -268,12 +266,9 @@ class RunTest(unittest.TestCase):
             ],
             servicer.called,
         )
-        # The condition is given the state, and the guard the state
-        # and the event. `CLOSED` has no `when` transition to look at.
-        self.assertEqual(
-            [("is_cancelled",), ("is_enough", paid)],
-            servicer.asked,
-        )
+        # The guard is given the state and the event. `CLOSED` has no
+        # `when` transition to look at.
+        self.assertEqual([("is_enough", paid)], servicer.asked)
         self.assertEqual(0, state.owed_cents)
         # `OPEN` was last in `OPEN/UNPAID`.
         self.assertEqual(
@@ -284,65 +279,62 @@ class RunTest(unittest.TestCase):
             status_after,
         )
 
-    def test_event_whose_guard_does_not_hold_is_dropped(self) -> None:
+    def test_event_whose_guard_does_not_hold_is_not_accepted(self) -> None:
         servicer = Servicer()
         state = order_pb2.Order(owed_cents=500)
-        status = state_machine_pb2.Status(
-            active="OPEN/UNPAID",
-            queue=[status_event_from_message(order_pb2.Paid(cents=100))],
-        )
-
-        status_after, _ = interpreter.run(
-            STATE_MACHINE,
-            servicer=servicer,
-            state=state,
-            status=status,
-        )
-
-        # The event was taken from the queue.
-        self.assertEqual(
-            state_machine_pb2.Status(active="OPEN/UNPAID"),
-            status_after,
-        )
-        self.assertEqual([], servicer.called)
-        self.assertEqual(500, state.owed_cents)
-
-    def test_event_that_state_has_no_transition_for_is_dropped(self) -> None:
-        servicer = Servicer()
-        status = state_machine_pb2.Status(
-            active="OPEN/UNPAID",
-            queue=[status_event_from_message(order_pb2.Refunded(cents=1))],
-        )
-
-        status_after, _ = interpreter.run(
-            STATE_MACHINE,
-            servicer=servicer,
-            state=order_pb2.Order(owed_cents=500),
-            status=status,
-        )
-
-        self.assertEqual(
-            state_machine_pb2.Status(active="OPEN/UNPAID"),
-            status_after,
-        )
-        self.assertEqual([], servicer.called)
-
-    def test_event_that_is_given_is_accepted(self) -> None:
-        servicer = Servicer()
-        state = order_pb2.Order(owed_cents=500)
-        paid = order_pb2.Paid(cents=500)
+        status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after, accepted = interpreter.run(
             STATE_MACHINE,
             servicer=servicer,
             state=state,
-            status=state_machine_pb2.Status(active="OPEN/UNPAID"),
+            status=status,
+            event=order_pb2.Paid(cents=100),
+        )
+
+        self.assertFalse(accepted)
+        self.assertIsNone(status_after)
+        self.assertEqual([], servicer.called)
+        self.assertEqual(500, state.owed_cents)
+
+    def test_event_that_state_has_no_transition_for_is_not_accepted(
+        self,
+    ) -> None:
+        servicer = Servicer()
+        status = state_machine_pb2.Status(active="OPEN/UNPAID")
+
+        status_after, accepted = interpreter.run(
+            STATE_MACHINE,
+            servicer=servicer,
+            state=order_pb2.Order(owed_cents=500),
+            status=status,
+            event=order_pb2.Refunded(cents=1),
+        )
+
+        self.assertFalse(accepted)
+        self.assertIsNone(status_after)
+        self.assertEqual([], servicer.called)
+
+    def test_generated_events_are_handled_in_order_they_were_generated(
+        self,
+    ) -> None:
+        servicer = Servicer()
+        paid = order_pb2.Paid(cents=500)
+        status = state_machine_pb2.Status(active="OPEN/UNPAID")
+
+        interpreter.run(
+            STATE_MACHINE,
+            servicer=servicer,
+            # Less is owed than the `Paid` is of, so `record` returns a
+            # `Refunded` of the rest.
+            state=order_pb2.Order(owed_cents=300),
+            status=status,
             event=paid,
         )
 
-        self.assertTrue(accepted)
-        # As for a `Paid` in the queue: the transition, and then the
-        # `Settled` that the `exit` of `UNPAID` injects.
+        # After the `Paid`: the `Settled` that the `exit` of `UNPAID`
+        # generates and the `Refunded` that `record` returns, in the
+        # order they were generated.
         self.assertEqual(
             [
                 ("exit_unpaid",),
@@ -350,101 +342,25 @@ class RunTest(unittest.TestCase):
                 ("record", paid),
                 ("enter_closed",),
                 ("settle", order_pb2.Settled()),
-            ],
-            servicer.called,
-        )
-        self.assertEqual(
-            state_machine_pb2.Status(
-                active="CLOSED",
-                history={"OPEN": "OPEN/UNPAID"},
-            ),
-            status_after,
-        )
-
-    def test_event_that_no_transition_fires_for_is_not_accepted(
-        self,
-    ) -> None:
-        servicer = Servicer()
-        state = order_pb2.Order(owed_cents=500)
-
-        # Less than is owed, so the guard does not hold.
-        status_after, accepted = interpreter.run(
-            STATE_MACHINE,
-            servicer=servicer,
-            state=state,
-            status=state_machine_pb2.Status(active="OPEN/UNPAID"),
-            event=order_pb2.Paid(cents=100),
-        )
-
-        self.assertFalse(accepted)
-        self.assertEqual([], servicer.called)
-        self.assertIsNone(status_after)
-
-    def test_event_that_is_not_given_is_not_accepted(self) -> None:
-        # The `Paid` is in the queue, as an injected event is.
-        _, accepted = interpreter.run(
-            STATE_MACHINE,
-            servicer=Servicer(),
-            state=order_pb2.Order(owed_cents=500),
-            status=state_machine_pb2.Status(
-                active="OPEN/UNPAID",
-                queue=[status_event_from_message(order_pb2.Paid(cents=500))],
-            ),
-        )
-
-        self.assertFalse(accepted)
-
-    def test_injected_events_are_handled_before_waiting_events(self) -> None:
-        servicer = Servicer()
-        first_paid = order_pb2.Paid(cents=500)
-        second_paid = order_pb2.Paid(cents=1)
-        status = state_machine_pb2.Status(
-            active="OPEN/UNPAID",
-            queue=[
-                status_event_from_message(first_paid),
-                status_event_from_message(second_paid),
-            ],
-        )
-
-        status_after, _ = interpreter.run(
-            STATE_MACHINE,
-            servicer=servicer,
-            # Less is owed than the first `Paid` is of, so `record`
-            # returns a `Refunded` of the rest.
-            state=order_pb2.Order(owed_cents=300),
-            status=status,
-        )
-
-        # After the first `Paid`: the `Settled` that the `exit` of
-        # `UNPAID` injects and the `Refunded` that `record` returns,
-        # in the order they were injected, and only then the `Paid`
-        # that was waiting.
-        self.assertEqual(
-            [
-                ("exit_unpaid",),
-                ("exit_open",),
-                ("record", first_paid),
-                ("enter_closed",),
-                ("settle", order_pb2.Settled()),
                 ("refund", order_pb2.Refunded(cents=200)),
-                ("pay_late", second_paid),
             ],
             servicer.called,
         )
-        assert status_after is not None
-        self.assertEqual(0, len(status_after.queue))
 
     def test_when_transition_fires_without_event(self) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after, _ = interpreter.run(
+        status_after, accepted = interpreter.run(
             STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
         )
 
+        # No event was given, so none was accepted: the `Settled` was
+        # generated.
+        self.assertFalse(accepted)
         # The action of a `when` transition is given no event.
         self.assertEqual(
             [
@@ -488,7 +404,7 @@ class RunTest(unittest.TestCase):
         assert status_after is not None
         self.assertEqual("CLOSED", status_after.active)
 
-    def test_fixed_event_that_is_injected_has_its_value(self) -> None:
+    def test_fixed_event_that_is_generated_has_its_value(self) -> None:
         state_machine = text_format.Parse(
             """
             events: "tests.reboot.state_machines.Paid"
@@ -534,7 +450,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(state_machine_pb2.Status(active="OPEN"), status_after)
 
     def test_transition_that_only_changes_state_leaves_status(self) -> None:
-        # The `when` transition goes nowhere and its action injects
+        # The `when` transition goes nowhere and its action generates
         # nothing, so taking it changes only the order.
         state_machine = text_format.Parse(
             """
@@ -605,7 +521,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(
             "A state machine has taken more than 1000 transitions without "
             "coming to rest; does it have a `when` transition whose "
-            "condition keeps holding, or events that keep being injected?",
+            "condition keeps holding, or events that keep being generated?",
             str(raised.exception),
         )
 
@@ -658,10 +574,8 @@ class RunFinalStateTest(unittest.TestCase):
             STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=state_machine_pb2.Status(
-                active="OPEN",
-                queue=[status_event_from_message(order_pb2.Paid(cents=500))],
-            ),
+            status=state_machine_pb2.Status(active="OPEN"),
+            event=order_pb2.Paid(cents=500),
         )
 
         self.assertEqual(
@@ -679,17 +593,12 @@ class RunFinalStateTest(unittest.TestCase):
             STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=state_machine_pb2.Status(
-                active="CLOSED",
-                queue=[status_event_from_message(order_pb2.Paid(cents=500))],
-            ),
+            status=state_machine_pb2.Status(active="CLOSED"),
+            event=order_pb2.Paid(cents=500),
         )
 
-        # The `Paid` is dropped: a final state has no transitions.
-        self.assertEqual(
-            state_machine_pb2.Status(active="CLOSED"),
-            status_after,
-        )
+        # The `Paid` is not accepted: a final state has no transitions.
+        self.assertIsNone(status_after)
         self.assertEqual([], servicer.called)
 
     def test_final_state_within_state_does_not_exit_state_machine(
@@ -701,10 +610,8 @@ class RunFinalStateTest(unittest.TestCase):
             STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
-            status=state_machine_pb2.Status(
-                active="OPEN",
-                queue=[status_event_from_message(order_pb2.Refunded(cents=1))],
-            ),
+            status=state_machine_pb2.Status(active="OPEN"),
+            event=order_pb2.Refunded(cents=1),
         )
 
         self.assertEqual(
