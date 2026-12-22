@@ -1112,26 +1112,27 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             {% endif %}
             {% if state.has_state_machine and method.proto.name in state.state_machine_event_methods %}
             # An event method of the state machine, which is what is
-            # generated for it: the state machine is run with the event
-            # that the method is given. An event that is not accepted,
-            # which no transition fires for where the state machine
-            # is, would be dropped, so the method fails instead.
+            # generated for it: the state machine is run with the
+            # method and its request. A call that is not accepted,
+            # which no transition that the method triggers fires for
+            # where the state machine is, fails.
             if not state_machine._run(
                 servicer=self._servicer,
                 state=typed_state,
-                event=request,
+                method="{{ method.proto.name | to_snake }}",
+                event_or_request=request,
             ):
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
                     IMPORT_rbt_v1alpha1.errors_pb2.FailedPrecondition(),
                     message=(
                         "No transition of the state machine of "
-                        "'{{ state.proto.full_name }}' fires for the event "
-                        f"'{request.DESCRIPTOR.full_name}' in the state "
+                        "'{{ state.proto.full_name }}' fires for a call of "
+                        "'{{ method.proto.name | to_snake }}' in the state "
                         f"'{state_machine._status.active}'"
                     ),
                 )
 
-            response = IMPORT_google_protobuf_empty_pb2_Empty()
+            response = {{ method.output_type }}()
             {% else %}
             response = (
                 await self._servicer._{{ method.proto.name }}(
@@ -3464,12 +3465,15 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         ]
     )
 
-    {% if state.state_machine_event_models %}
-    # The model of each event of the state machine that has one, by
-    # the message of the event.
-    __state_machine_event_models__: dict[type[IMPORT_google_protobuf_message.Message], type[IMPORT_reboot_api.Model]] = {
+    {% if state.state_machine_event_models or state.state_machine_event_method_request_models %}
+    # The model of each event of the state machine, and of the request
+    # of each event method of it, that has one, by its message.
+    __state_machine_models__: dict[type[IMPORT_google_protobuf_message.Message], type[IMPORT_reboot_api.Model]] = {
         {% for name, index in state.state_machine_event_models.items() %}
         {{ state.pb2_name }}.{{ name }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_reboot_pydantic_state_machine.model_of_event(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ state.proto.name }}.state_machine).events[{{ index }}])),
+        {% endfor %}
+        {% for method, input_type in state.state_machine_event_method_request_models.items() %}
+        {{ input_type }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_typing.cast(IMPORT_reboot_api.MethodModel, IMPORT_api.{{ state.proto.name }}.methods['{{ method }}']).request),
         {% endfor %}
     }
 
@@ -3517,19 +3521,23 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             *,
             servicer: {{ state.proto.name }}BaseServicer,
             state: {{ state.proto.name }}.State,
-            event: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
+            method: IMPORT_typing.Optional[str] = None,
+            event_or_request: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
         ) -> bool:
             """Runs the state machine of the state, with the methods of
             `servicer`, on `state` as the method has left it, until the
-            state machine has nothing left to do: `event`, if there is
-            one, is handled, and every transition that fires is taken.
-            Returns whether `event` was accepted: whether a transition
-            fired for it."""
+            state machine has nothing left to do: `event_or_request`, if
+            there is one, is handled, and every transition that fires is
+            taken. Returns whether `event_or_request` was accepted:
+            whether a transition fired for it. `event_or_request` is an
+            event, or, if `method` is given, the request of a call of
+            that method."""
             status, accepted = IMPORT_reboot_state_machines_interpreter.run(
                 servicer=servicer,
                 state=state,
                 status=self._status,
-                event=event,
+                method=method,
+                event_or_request=event_or_request,
             )
 
             if status is not None:
@@ -4204,14 +4212,16 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
     {% endfor %}
     {% endfor %}
-    {% for method, event_types in state.state_machine_guards.items() %}
+    {% for method, event_or_request_types in state.state_machine_guards.items() %}
     # Whether a transition of the state machine that has this guard may
-    # fire, given the state and the event that the transition is on.
+    # fire, given the state and what triggers the transition: its event,
+    # or the request of its method.
     @IMPORT_abc_abstractmethod
     def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
-        event: {{ event_types | join(' | ') }},
+        # Passed by position: name it as you please.
+        event_or_request: {{ event_or_request_types | join(' | ') }},
     ) -> bool:
         raise NotImplementedError
 
@@ -4229,8 +4239,9 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     {% endfor %}
     {% for method, call in state.state_machine_calls.items() %}
     # A call of the state machine, which may change the state.
-    {% if call.event_types %}
-    # It is given the event of the transition that it is an action of.
+    {% if call.event_or_request_types %}
+    # It is given what triggers the transition that it is an action of:
+    # its event, or the request of its method.
     {% endif %}
     {% if call.generated_event_types %}
     # It generates an event by returning it.
@@ -4239,8 +4250,9 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
-        {% if call.event_types %}
-        event: {{ call.event_types | join(' | ') }},
+        {% if call.event_or_request_types %}
+        # Passed by position: name it as you please.
+        event_or_request: {{ call.event_or_request_types | join(' | ') }},
         {% endif %}
     {% if call.generated_event_types %}
     ) -> IMPORT_typing.Optional[{{ call.generated_event_types | join(' | ') }}]:

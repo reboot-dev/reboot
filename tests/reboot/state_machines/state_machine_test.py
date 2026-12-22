@@ -19,15 +19,14 @@ class OrderServicer(Order.Servicer):
     """An order that owes 500 cents when it is created.
 
     Its state machine, which is in `order.proto`, starts in `OPEN`.
-    There, a `Paid` or a `Refunded` of at least what is owed closes the
-    order, as does a `Settled`, and as does the order being cancelled; a
-    `Paid` of less is taken off what is owed. `CLOSED` has no
+    There, a `pay` or a `refund` of at least what is owed closes the
+    order, as does a `settle`, and as does the order being cancelled; a
+    `pay` of less is taken off what is owed. `CLOSED` has no
     transitions. Each call of the state machine adds its name to the
     `calls` of the order.
 
-    It has `pay` for a `Paid`, `refund` for a `Refunded` and `settle`
-    for a `Settled`, which are the event methods of the state machine.
-    """
+    It has `pay`, `refund` and `settle`, which are the event methods
+    of the state machine, and implements none of them."""
 
     def authorizer(self):
         return allow()
@@ -112,9 +111,9 @@ class OrderServicer(Order.Servicer):
     def is_settled(
         self,
         state: Order.State,
-        event: order_pb2.Paid | order_pb2.Refunded,
+        request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
-        return event.cents >= state.owed_cents
+        return request.cents >= state.owed_cents
 
     def is_cancelled(self, state: Order.State) -> bool:
         return state.cancelled
@@ -122,10 +121,10 @@ class OrderServicer(Order.Servicer):
     def record_payment(
         self,
         state: Order.State,
-        event: order_pb2.Paid,
+        request: order_pb2.PayRequest,
     ) -> Optional[order_pb2.Settled]:
         state.calls.append("record_payment")
-        state.owed_cents -= event.cents
+        state.owed_cents -= request.cents
         return None
 
     def void(self, state: Order.State) -> None:
@@ -170,10 +169,10 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
         ]:
             self.assertEqual(OPEN, status)
 
-    async def test_event_of_event_method_is_handled(self) -> None:
+    async def test_event_method_fires_transition_it_triggers(self) -> None:
         await self.order.Pay(self.context, cents=500)
 
-        # The `Paid` is of what is owed, so the order is closed.
+        # The payment is of what is owed, so the order is closed.
         self.assertEqual(
             CLOSED,
             await self.order.StatusFromReader(self.context),
@@ -189,7 +188,7 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         await self.order.Pay(self.context, cents=200)
 
-        # The `Paid` is of less than is owed, so the transition that
+        # The payment is of less than is owed, so the transition that
         # closes the order does not fire and the one that records the
         # payment does.
         self.assertEqual(OPEN, await self.order.StatusFromReader(self.context))
@@ -198,7 +197,9 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["record_payment"], order.calls)
         self.assertEqual(300, order.owed_cents)
 
-    async def test_event_without_fields_is_handled(self) -> None:
+    async def test_event_method_without_fields_fires_transition(
+        self,
+    ) -> None:
         await self.order.Settle(self.context)
 
         self.assertEqual(
@@ -206,10 +207,10 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
             await self.order.StatusFromReader(self.context),
         )
 
-    async def test_event_that_no_transition_fires_for_changes_nothing(
+    async def test_call_that_no_transition_fires_for_changes_nothing(
         self,
     ) -> None:
-        # A `Refunded` of less than is owed, which `OPEN` has no
+        # A refund of less than is owed, which `OPEN` has no
         # transition that fires for.
         with self.assertRaises(Order.RefundAborted):
             await self.order.Refund(self.context, cents=100)
@@ -219,7 +220,7 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
 
         await self.order.Pay(self.context, cents=500)
 
-        # And a `Paid` for an order that is closed.
+        # And a payment for an order that is closed.
         with self.assertRaises(Order.PayAborted):
             await self.order.Pay(self.context, cents=1)
 

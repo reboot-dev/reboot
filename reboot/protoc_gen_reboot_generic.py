@@ -554,10 +554,9 @@ class RebootProtocPlugin(ProtocPlugin):
         state_machine: state_machine_pb2.StateMachine,
     ) -> None:
         """Checks that no method that `state_machine`, which is that of
-        `state`, names is also what an rpc of `state` is as a method,
-        but for an event method, which is what an rpc is as a method:
-        the rpc of a writer, and no constructor, that takes the event
-        and returns `google.protobuf.Empty`."""
+        `state`, names is also what an RPC of `state` is as a method,
+        but for an event method, which is what an RPC is as a method:
+        the RPC of a writer that is no constructor."""
         method_names = {
             on.guard.inline.method
             for on in on_transitions(state_machine)
@@ -569,8 +568,7 @@ class RebootProtocPlugin(ProtocPlugin):
         }
         method_names |= {call.inline.method for call in calls(state_machine)}
 
-        # The event of each event method that no rpc has been found
-        # for yet, by the method.
+        # Each event method that no RPC has been found for yet.
         event_methods_without_rpc = event_methods(state_machine)
 
         for service_full_name in self._proto_state(state).implements:
@@ -582,46 +580,41 @@ class RebootProtocPlugin(ProtocPlugin):
                 continue
 
             for rpc in service.methods:
-                # An rpc is a method by its name in snake case, which
+                # An RPC is a method by its name in snake case, which
                 # is how a state machine names a method.
                 rpc_method_name = to_snake(rpc.name)
 
                 if rpc_method_name in event_methods_without_rpc:
-                    event = event_methods_without_rpc.pop(rpc_method_name)
+                    event_methods_without_rpc.remove(rpc_method_name)
                     method_options = get_method_options(rpc)
                     if (
                         method_options.WhichOneof('kind') != 'writer' or
                         method_options.writer.HasField('constructor') or
-                        rpc.client_streaming or rpc.server_streaming or
-                        rpc.input_type.full_name != event or
-                        rpc.output_type.full_name != 'google.protobuf.Empty'
+                        rpc.client_streaming or rpc.server_streaming
                     ):
                         raise UserProtoError(
-                            f"The state machine of '{state.full_name}' has the "
-                            f"event method '{rpc_method_name}' for the "
-                            f"event '{event}', so the rpc '{rpc.name}' of "
-                            f"'{service_full_name}' must be a writer that is "
-                            f"no constructor, takes '{event}' and returns "
-                            "'google.protobuf.Empty'.",
+                            f"The state machine of '{state.full_name}' has "
+                            f"the event method '{rpc_method_name}', so the "
+                            f"RPC '{rpc.name}' of '{service_full_name}' must "
+                            "be a writer that is no constructor.",
                         )
 
                 if rpc_method_name in method_names:
                     raise UserProtoError(
                         f"The state machine of '{state.full_name}' names the "
                         f"method '{rpc_method_name}', which is also what "
-                        f"the rpc '{rpc.name}' of '{service_full_name}' is "
-                        "as a method; a method of a state machine and an rpc "
+                        f"the RPC '{rpc.name}' of '{service_full_name}' is "
+                        "as a method; a method of a state machine and an RPC "
                         "cannot have the same name.",
                     )
 
-        for method, event in event_methods_without_rpc.items():
+        for method in sorted(event_methods_without_rpc):
             raise UserProtoError(
                 f"The state machine of '{state.full_name}' has the event "
-                f"method '{method}' for the event '{event}', but "
-                f"'{state.full_name}' has no rpc that is '{method}' as a "
-                "method; an event method is generated for an rpc, which is "
-                f"a writer that takes '{event}' and returns "
-                "'google.protobuf.Empty'.",
+                f"method '{method}', but '{state.full_name}' does not "
+                "declare an RPC for it; the implementation of an event "
+                "method is provided, but it must still be declared as an RPC "
+                "that is a writer and not a constructor.",
             )
 
     def _check_states(

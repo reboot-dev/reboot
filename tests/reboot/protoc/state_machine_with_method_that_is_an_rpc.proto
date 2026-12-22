@@ -11,7 +11,7 @@ message Echo {
   option (rbt.v1alpha1.state_machine) = {
     // TESTS: a method that a state machine names must not also be what
     // an
-    //        rpc of the state is as a method.
+    //        RPC of the state is as a method.
     events: "tests.reboot.protoc.Text"
     initial: "QUIET"
     states {
@@ -22,7 +22,10 @@ message Echo {
             description: "The greeter has replied"
             inline { method: "reply" }
           }
-          event { name: "tests.reboot.protoc.Text" to: "LOUD" }
+          event {
+            name: "tests.reboot.protoc.Text"
+            accept { to: "LOUD" }
+          }
         }
       }
     }

@@ -8,7 +8,7 @@ class DoorState(Model):
     locked: bool = Field(tag=2, default=False)
 
 
-class Opened(Model):
+class OpenRequest(Model):
     by: str = Field(tag=1)
 
 
@@ -20,14 +20,13 @@ class Alarmed(Model):
     pass
 
 
-# The state machine of a door. It is `CLOSED` until an `Opened`, which
-# is also what `open` is given, and then `OPEN` until a `Closed`. A door
-# that is locked while it is `OPEN` is `ALARMED`, which is final.
+# The state machine of a door. It is `CLOSED` until a call of `open`,
+# and then `OPEN` until a `Closed`. A door that is locked while it is
+# `OPEN` is `ALARMED`, which is final.
 #
 # An event that is a model is named as the model is imported.
 STATE_MACHINE = text_format.Parse(
     """
-    events: "tests.reboot.state_machines.door_api.Opened"
     events: "tests.reboot.state_machines.door_api.Closed"
     events: "tests.reboot.state_machines.door_api.Alarmed"
     initial: "CLOSED"
@@ -40,15 +39,17 @@ STATE_MACHINE = text_format.Parse(
             description: "The caller is allowed to open the door"
             inline { method: "is_allowed" }
           }
-          event {
-            name: "tests.reboot.state_machines.door_api.Opened"
-            to: "OPEN"
-            actions {
-              call {
-                description: "Count"
-                inline {
-                  method: "count"
-                  generates: "tests.reboot.state_machines.door_api.Alarmed"
+          method {
+            name: "open"
+            accept {
+              to: "OPEN"
+              actions {
+                call {
+                  description: "Count"
+                  inline {
+                    method: "count"
+                    generates: "tests.reboot.state_machines.door_api.Alarmed"
+                  }
                 }
               }
             }
@@ -66,7 +67,7 @@ STATE_MACHINE = text_format.Parse(
         on {
           event {
             name: "tests.reboot.state_machines.door_api.Closed"
-            to: "CLOSED"
+            accept { to: "CLOSED" }
           }
         }
       }
@@ -74,8 +75,10 @@ STATE_MACHINE = text_format.Parse(
         on {
           event {
             name: "tests.reboot.state_machines.door_api.Alarmed"
-            actions {
-              call { description: "Sound" inline { method: "sound" } }
+            accept {
+              actions {
+                call { description: "Sound" inline { method: "sound" } }
+              }
             }
           }
         }
@@ -106,7 +109,7 @@ api = API(
                 mcp=None,
             ),
             open=Writer(
-                request=Opened,
+                request=OpenRequest,
                 response=None,
                 mcp=None,
             ),

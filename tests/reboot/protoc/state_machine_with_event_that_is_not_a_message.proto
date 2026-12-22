@@ -16,7 +16,12 @@ message Echo {
     states {
       name: "QUIET"
       transitions {
-        on { event { name: "tests.reboot.protoc.Shouted" to: "LOUD" } }
+        on {
+          event {
+            name: "tests.reboot.protoc.Shouted"
+            accept { to: "LOUD" }
+          }
+        }
       }
     }
     states { name: "LOUD" }

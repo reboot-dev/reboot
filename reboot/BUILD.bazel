@@ -157,6 +157,7 @@ py_library(
     deps = [
         ":options_py",
         ":protoc_gen_reboot_generic_py",
+        "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         "//reboot/aio:tracing_py",
         "//reboot/state_machines:validation_py",
         "@googleapis//google/api:annotations_py_proto",
@@ -372,6 +373,7 @@ py_library(
     visibility = ["//visibility:public"],
     deps = [
         ":api_py",
+        "//reboot/state_machines:validation_py",
         "@com_github_reboot_dev_reboot//rbt/v1alpha1/state_machines:state_machine_py_proto",
     ],
 )

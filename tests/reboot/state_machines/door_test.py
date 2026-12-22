@@ -11,7 +11,7 @@ from tests.reboot.state_machines.door_api import (
     Alarmed,
     Closed,
     DoorState,
-    Opened,
+    OpenRequest,
 )
 from tests.reboot.state_machines.door_api_rbt import Door
 from typing import Optional
@@ -20,7 +20,10 @@ from typing import Optional
 class DoorServicer(Door.Servicer):
     """A door that anyone but "nobody" is allowed to open. It keeps
     the name of each guard and call of the state machine that is given
-    an event, with the event."""
+    an event or a request, with what it is given.
+
+    It has `open`, which is an event method of the state machine, and
+    does not implement it."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -29,18 +32,19 @@ class DoorServicer(Door.Servicer):
     async def create(self, context: WriterContext) -> None:
         pass
 
-    async def open(self, context: WriterContext, request: Opened) -> None:
-        pass
-
-    def is_allowed(self, state: DoorState, event: Opened) -> bool:
-        self.called.append(("is_allowed", event))
-        return event.by != "nobody"
+    def is_allowed(self, state: DoorState, request: OpenRequest) -> bool:
+        self.called.append(("is_allowed", request))
+        return request.by != "nobody"
 
     def is_locked(self, state: DoorState) -> bool:
         return state.locked
 
-    def count(self, state: DoorState, event: Opened) -> Optional[Alarmed]:
-        self.called.append(("count", event))
+    def count(
+        self,
+        state: DoorState,
+        request: OpenRequest,
+    ) -> Optional[Alarmed]:
+        self.called.append(("count", request))
         state.times_opened += 1
         return Alarmed()
 
@@ -57,8 +61,8 @@ class DoorTest(unittest.TestCase):
 
     def test_event_that_is_named_as_model_is_imported_is_model(self) -> None:
         self.assertIs(
-            Opened,
-            model_of_event("tests.reboot.state_machines.door_api.Opened"),
+            Closed,
+            model_of_event("tests.reboot.state_machines.door_api.Closed"),
         )
 
     def test_event_that_is_named_as_message_is_no_model(self) -> None:
@@ -69,7 +73,7 @@ class DoorTest(unittest.TestCase):
             "tests.reboot.state_machines.door_api.STATE_MACHINE",
             # What it does not have.
             "tests.reboot.state_machines.door_api.Knocked",
-            "Opened",
+            "Closed",
         ]:
             self.assertIsNone(model_of_event(event))
 
@@ -97,11 +101,11 @@ class DoorTest(unittest.TestCase):
     def test_event_that_is_named_as_model_is_reexported_is_renamed(
         self,
     ) -> None:
-        # `door_test.py` imports `Opened`, so it is also what
-        # `tests.reboot.state_machines.door_test.Opened` is.
+        # `door_test.py` imports `Closed`, so it is also what
+        # `tests.reboot.state_machines.door_test.Closed` is.
         state_machine = text_format.Parse(
             """
-            events: "tests.reboot.state_machines.door_test.Opened"
+            events: "tests.reboot.state_machines.door_test.Closed"
             events: "google.protobuf.Empty"
             initial: "CLOSED"
             states {
@@ -109,11 +113,14 @@ class DoorTest(unittest.TestCase):
               transitions {
                 on {
                   event {
-                    name: "tests.reboot.state_machines.door_test.Opened"
+                    name: "tests.reboot.state_machines.door_test.Closed"
+                    accept {}
                   }
                 }
               }
-              transitions { on { event { name: "google.protobuf.Empty" } } }
+              transitions {
+                on { event { name: "google.protobuf.Empty" accept {} } }
+              }
             }
             """,
             state_machine_pb2.StateMachine(),
@@ -144,27 +151,22 @@ class DoorTest(unittest.TestCase):
             rename_events(
                 state_machine,
                 lambda event: {
-                    "tests.reboot.state_machines.door_test.Opened":
-                        "tests.reboot.state_machines.door_api.Opened",
+                    "tests.reboot.state_machines.door_test.Closed":
+                        "tests.reboot.state_machines.door_api.Closed",
                 }.get(event, event),
             ),
             state_type.state_machine,
         )
         self.assertEqual(
             [
-                "tests.reboot.state_machines.door_api.Opened",
+                "tests.reboot.state_machines.door_api.Closed",
                 "google.protobuf.Empty",
             ],
             list(state_type.state_machine.events),
         )
 
     def test_message_is_generated_for_model_of_each_event(self) -> None:
-        # `Opened` is also the request of `open`, and `Closed` and
-        # `Alarmed` are of no method.
-        self.assertEqual(
-            ["by"],
-            [field.name for field in door_api_pb2.Opened.DESCRIPTOR.fields],
-        )
+        # `Closed` and `Alarmed` are of no method.
         self.assertEqual(
             ["by"],
             [field.name for field in door_api_pb2.Closed.DESCRIPTOR.fields],
@@ -181,8 +183,6 @@ class DoorTest(unittest.TestCase):
             rename_events(
                 door_api.STATE_MACHINE,
                 lambda event: {
-                    "tests.reboot.state_machines.door_api.Opened":
-                        "tests.reboot.state_machines.Opened",
                     "tests.reboot.state_machines.door_api.Closed":
                         "tests.reboot.state_machines.Closed",
                     "tests.reboot.state_machines.door_api.Alarmed":
@@ -193,7 +193,6 @@ class DoorTest(unittest.TestCase):
         )
         self.assertEqual(
             [
-                "tests.reboot.state_machines.Opened",
                 "tests.reboot.state_machines.Closed",
                 "tests.reboot.state_machines.Alarmed",
             ],
@@ -205,40 +204,42 @@ class DoorTest(unittest.TestCase):
             self.assertIn(method, Door.Servicer.__abstractmethods__)
 
     def test_generated_servicer_has_model_of_each_event(self) -> None:
-        self.assertIs(Opened, Door.Opened)
         self.assertIs(Closed, Door.Closed)
         self.assertIs(Alarmed, Door.Alarmed)
 
-    def test_generated_servicer_has_model_of_each_event_by_message(
-        self,
-    ) -> None:
+    def test_generated_servicer_has_each_model_by_message(self) -> None:
+        # The model of each event, and of the request of `open`, which
+        # is an event method.
         self.assertEqual(
             {
-                door_api_pb2.Opened: Opened,
                 door_api_pb2.Closed: Closed,
                 door_api_pb2.Alarmed: Alarmed,
+                door_api_pb2.DoorOpenRequest: OpenRequest,
             },
-            Door.Servicer.__state_machine_event_models__,
+            Door.Servicer.__state_machine_models__,
         )
 
-    def test_guard_takes_event_as_model(self) -> None:
+    def test_guard_takes_request_as_model(self) -> None:
         parameters = inspect.signature(Door.Servicer.is_allowed).parameters
 
-        self.assertEqual("Door.Opened", parameters["event"].annotation)
+        self.assertEqual(
+            "Door.OpenRequest",
+            parameters["event_or_request"].annotation,
+        )
 
-    def test_call_takes_and_returns_event_as_model(self) -> None:
+    def test_call_takes_request_and_returns_event_as_models(self) -> None:
         signature = inspect.signature(Door.Servicer.count)
 
         self.assertEqual(
-            "Door.Opened",
-            signature.parameters["event"].annotation,
+            "Door.OpenRequest",
+            signature.parameters["event_or_request"].annotation,
         )
         self.assertEqual(
             "IMPORT_typing.Optional[Door.Alarmed]",
             signature.return_annotation,
         )
 
-    def test_guard_and_call_are_given_event_as_model(self) -> None:
+    def test_guard_and_call_are_given_request_as_model(self) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
@@ -249,17 +250,18 @@ class DoorTest(unittest.TestCase):
         accepted = state_machine._run(
             servicer=servicer,
             state=state,
-            event=door_api_pb2.Opened(by="ada"),
+            method="open",
+            event_or_request=door_api_pb2.DoorOpenRequest(by="ada"),
         )
 
         self.assertTrue(accepted)
-        # Each is given the `Opened` as its model. The `Alarmed` that
+        # Each is given the request as its model. The `Alarmed` that
         # `count` returned as a model is handled, and `sound` is given
         # it as a model.
         self.assertEqual(
             [
-                ("is_allowed", Opened(by="ada")),
-                ("count", Opened(by="ada")),
+                ("is_allowed", OpenRequest(by="ada")),
+                ("count", OpenRequest(by="ada")),
                 ("sound", Alarmed()),
             ],
             servicer.called,
@@ -267,7 +269,7 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(1, state.times_opened)
         self.assertEqual("OPEN/QUIET", state_machine.status().active)
 
-    def test_event_whose_guard_does_not_hold_is_not_accepted(self) -> None:
+    def test_call_whose_guard_does_not_hold_is_not_accepted(self) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
@@ -276,12 +278,13 @@ class DoorTest(unittest.TestCase):
         accepted = state_machine._run(
             servicer=servicer,
             state=state,
-            event=door_api_pb2.Opened(by="nobody"),
+            method="open",
+            event_or_request=door_api_pb2.DoorOpenRequest(by="nobody"),
         )
 
         self.assertFalse(accepted)
         self.assertEqual(
-            [("is_allowed", Opened(by="nobody"))],
+            [("is_allowed", OpenRequest(by="nobody"))],
             servicer.called,
         )
         self.assertEqual("CLOSED", state_machine.status().active)

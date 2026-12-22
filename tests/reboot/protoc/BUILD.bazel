@@ -135,14 +135,13 @@ failure_test(
 )
 
 failure_test(
-    name = "state_machine_with_event_method_that_returns",
+    name = "state_machine_with_event_method_that_is_no_writer",
     expected_error = """
-        Error processing 'tests/reboot/protoc/state_machine_with_event_method_that_returns.proto':
+        Error processing 'tests/reboot/protoc/state_machine_with_event_method_that_is_no_writer.proto':
         The state machine of 'tests.reboot.protoc.Echo' has the event
-        method 'reply' for the event 'tests.reboot.protoc.Text', so the
-        rpc 'Reply' of 'tests.reboot.protoc.EchoMethods' must be a
-        writer that is no constructor, takes 'tests.reboot.protoc.Text'
-        and returns 'google.protobuf.Empty'.
+        method 'reply', so the RPC 'Reply' of
+        'tests.reboot.protoc.EchoMethods' must be a writer that is no
+        constructor.
     """,
 )
 
@@ -151,11 +150,10 @@ failure_test(
     expected_error = """
         Error processing 'tests/reboot/protoc/state_machine_with_event_method_without_rpc.proto':
         The state machine of 'tests.reboot.protoc.Echo' has the event
-        method 'shout' for the event 'tests.reboot.protoc.Text', but
-        'tests.reboot.protoc.Echo' has no rpc that is 'shout' as a
-        method; an event method is generated for an rpc, which is a
-        writer that takes 'tests.reboot.protoc.Text' and returns
-        'google.protobuf.Empty'.
+        method 'shout', but 'tests.reboot.protoc.Echo' does not declare
+        an RPC for it; the implementation of an event method is
+        provided, but it must still be declared as an RPC that is a
+        writer and not a constructor.
     """,
 )
 
@@ -176,9 +174,9 @@ failure_test(
     expected_error = """
         Error processing 'tests/reboot/protoc/state_machine_with_method_that_is_an_rpc.proto':
         The state machine of 'tests.reboot.protoc.Echo' names the method
-        'reply', which is also what the rpc 'Reply' of
+        'reply', which is also what the RPC 'Reply' of
         'tests.reboot.protoc.EchoMethods' is as a method; a method of a
-        state machine and an rpc cannot have the same name.
+        state machine and an RPC cannot have the same name.
     """,
 )
 

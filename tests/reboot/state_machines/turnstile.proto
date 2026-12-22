@@ -6,25 +6,25 @@ import "google/protobuf/empty.proto";
 import "rbt/v1alpha1/options.proto";
 import "rbt/v1alpha1/state_machines/state_machine.proto";
 
-message Coin {
+message InsertRequest {
   int32 cents = 1;
 }
 
-message Pushed {}
+message InsertResponse {}
 
-// A turnstile, whose state machine has an event method for each of its
-// events: `Insert` for a `Coin` and `Push` for a `Pushed`.
+message PushRequest {}
+
+message PushResponse {}
+
+// A turnstile, whose state machine has transitions that the methods
+// `insert` and `push` trigger.
 //
-// It is `LOCKED` until a `Coin` of at least 25 cents, which it counts,
-// and then `UNLOCKED`, where it is rotating, until a `Pushed`.
+// It is `LOCKED` until an `insert` of at least 25 cents, which it
+// counts, and then `UNLOCKED`, where it is rotating, until a `push`.
 message Turnstile {
   option (rbt.v1alpha1.state) = {
   };
   option (rbt.v1alpha1.state_machine) = {
-    events: "tests.reboot.state_machines.Coin"
-    events: "tests.reboot.state_machines.Pushed"
-    event_methods { method: "insert" event: "tests.reboot.state_machines.Coin" }
-    event_methods { method: "push" event: "tests.reboot.state_machines.Pushed" }
     initial: "LOCKED"
     states {
       name: "LOCKED"
@@ -34,13 +34,15 @@ message Turnstile {
             description: "The coin is at least the fare"
             inline { method: "is_enough" }
           }
-          event {
-            name: "tests.reboot.state_machines.Coin"
-            to: "UNLOCKED"
-            actions {
-              call {
-                description: "Count"
-                inline { method: "count" }
+          method {
+            name: "insert"
+            accept {
+              to: "UNLOCKED"
+              actions {
+                call {
+                  description: "Count"
+                  inline { method: "count" }
+                }
               }
             }
           }
@@ -50,7 +52,12 @@ message Turnstile {
     states {
       name: "UNLOCKED"
       transitions {
-        on { event { name: "tests.reboot.state_machines.Pushed" to: "LOCKED" } }
+        on {
+          method {
+            name: "push"
+            accept { to: "LOCKED" }
+          }
+        }
       }
     }
   };
@@ -66,14 +73,14 @@ service TurnstileMethods {
     };
   }
 
-  // The event method for a `Coin`.
-  rpc Insert(Coin) returns (google.protobuf.Empty) {
+  // Triggers a transition of the state machine.
+  rpc Insert(InsertRequest) returns (InsertResponse) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
 
-  // The event method for a `Pushed`.
-  rpc Push(Pushed) returns (google.protobuf.Empty) {
+  // Triggers a transition of the state machine.
+  rpc Push(PushRequest) returns (PushResponse) {
     option (rbt.v1alpha1.method).writer = {
     };
   }

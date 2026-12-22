@@ -6,6 +6,22 @@ import "google/protobuf/empty.proto";
 import "rbt/v1alpha1/options.proto";
 import "rbt/v1alpha1/state_machines/state_machine.proto";
 
+message PayRequest {
+  uint32 cents = 1;
+}
+
+message PayResponse {}
+
+message RefundRequest {
+  uint32 cents = 1;
+}
+
+message RefundResponse {}
+
+message SettleRequest {}
+
+message SettleResponse {}
+
 message Paid {
   uint32 cents = 1;
 }
@@ -20,18 +36,7 @@ message Order {
   option (rbt.v1alpha1.state) = {
   };
   option (rbt.v1alpha1.state_machine) = {
-    events: "tests.reboot.state_machines.Paid"
-    events: "tests.reboot.state_machines.Refunded"
     events: "tests.reboot.state_machines.Settled"
-    event_methods { method: "pay" event: "tests.reboot.state_machines.Paid" }
-    event_methods {
-      method: "refund"
-      event: "tests.reboot.state_machines.Refunded"
-    }
-    event_methods {
-      method: "settle"
-      event: "tests.reboot.state_machines.Settled"
-    }
     initial: "OPEN"
     states {
       name: "OPEN"
@@ -47,19 +52,24 @@ message Order {
             description: "The order has been paid in full"
             inline { method: "is_settled" }
           }
-          event { name: "tests.reboot.state_machines.Paid" to: "CLOSED" }
+          method {
+            name: "pay"
+            accept { to: "CLOSED" }
+          }
         }
       }
       transitions {
         on {
-          event {
-            name: "tests.reboot.state_machines.Paid"
-            actions {
-              call {
-                description: "Record the payment"
-                inline {
-                  method: "record_payment"
-                  generates: "tests.reboot.state_machines.Settled"
+          method {
+            name: "pay"
+            accept {
+              actions {
+                call {
+                  description: "Record the payment"
+                  inline {
+                    method: "record_payment"
+                    generates: "tests.reboot.state_machines.Settled"
+                  }
                 }
               }
             }
@@ -68,7 +78,18 @@ message Order {
       }
       transitions {
         on {
-          event { name: "tests.reboot.state_machines.Settled" to: "CLOSED" }
+          event {
+            name: "tests.reboot.state_machines.Settled"
+            accept { to: "CLOSED" }
+          }
+        }
+      }
+      transitions {
+        on {
+          method {
+            name: "settle"
+            accept { to: "CLOSED" }
+          }
         }
       }
       transitions {
@@ -77,7 +98,10 @@ message Order {
             description: "The order has been paid in full"
             inline { method: "is_settled" }
           }
-          event { name: "tests.reboot.state_machines.Refunded" to: "CLOSED" }
+          method {
+            name: "refund"
+            accept { to: "CLOSED" }
+          }
         }
       }
       transitions {
@@ -119,20 +143,20 @@ service OrderMethods {
     };
   }
 
-  // The event method for a `Paid`.
-  rpc Pay(Paid) returns (google.protobuf.Empty) {
+  // Triggers a transition of the state machine.
+  rpc Pay(PayRequest) returns (PayResponse) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
 
-  // The event method for a `Refunded`.
-  rpc Refund(Refunded) returns (google.protobuf.Empty) {
+  // Triggers a transition of the state machine.
+  rpc Refund(RefundRequest) returns (RefundResponse) {
     option (rbt.v1alpha1.method).writer = {
     };
   }
 
-  // The event method for a `Settled`.
-  rpc Settle(Settled) returns (google.protobuf.Empty) {
+  // Triggers a transition of the state machine.
+  rpc Settle(SettleRequest) returns (SettleResponse) {
     option (rbt.v1alpha1.method).writer = {
     };
   }

@@ -9,16 +9,18 @@ message Echo {
   option (rbt.v1alpha1.state) = {
   };
   option (rbt.v1alpha1.state_machine) = {
-    // TESTS: the rpc of an event method of a state machine must be a
-    //        writer that takes the event and returns
-    //        `google.protobuf.Empty`.
-    events: "tests.reboot.protoc.Text"
-    event_methods { method: "reply" event: "tests.reboot.protoc.Text" }
+    // TESTS: the RPC of an event method of a state machine must be a
+    //        writer that is no constructor.
     initial: "QUIET"
     states {
       name: "QUIET"
       transitions {
-        on { event { name: "tests.reboot.protoc.Text" to: "LOUD" } }
+        on {
+          method {
+            name: "reply"
+            accept { to: "LOUD" }
+          }
+        }
       }
     }
     states { name: "LOUD" }
@@ -28,7 +30,7 @@ message Echo {
 
 service EchoMethods {
   rpc Reply(Text) returns (Text) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method).reader = {
     };
   }
 }

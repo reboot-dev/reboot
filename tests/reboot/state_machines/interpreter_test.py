@@ -42,16 +42,18 @@ STATE_MACHINE = text_format.Parse(
             }
             event {
               name: "tests.reboot.state_machines.Paid"
-              actions {
-                call {
-                  description: "Record"
-                  inline {
-                    method: "record"
-                    generates: "tests.reboot.state_machines.Refunded"
+              accept {
+                actions {
+                  call {
+                    description: "Record"
+                    inline {
+                      method: "record"
+                      generates: "tests.reboot.state_machines.Refunded"
+                    }
                   }
                 }
+                to: "CLOSED"
               }
-              to: "CLOSED"
             }
           }
         }
@@ -76,8 +78,10 @@ STATE_MACHINE = text_format.Parse(
         on {
           event {
             name: "tests.reboot.state_machines.Paid"
-            actions {
-              call { description: "Late" inline { method: "pay_late" } }
+            accept {
+              actions {
+                call { description: "Late" inline { method: "pay_late" } }
+              }
             }
           }
         }
@@ -86,8 +90,10 @@ STATE_MACHINE = text_format.Parse(
         on {
           event {
             name: "tests.reboot.state_machines.Refunded"
-            actions {
-              call { description: "Refund" inline { method: "refund" } }
+            accept {
+              actions {
+                call { description: "Refund" inline { method: "refund" } }
+              }
             }
           }
         }
@@ -96,8 +102,10 @@ STATE_MACHINE = text_format.Parse(
         on {
           event {
             name: "tests.reboot.state_machines.Settled"
-            actions {
-              call { description: "Settle" inline { method: "settle" } }
+            accept {
+              actions {
+                call { description: "Settle" inline { method: "settle" } }
+              }
             }
           }
         }
@@ -217,7 +225,9 @@ class RunTest(unittest.TestCase):
             """
             events: "tests.reboot.state_machines.Paid"
             transitions {
-              on { event { name: "tests.reboot.state_machines.Paid" } }
+              on {
+                event { name: "tests.reboot.state_machines.Paid" accept {} }
+              }
             }
             """,
             state_machine_pb2.StateMachine(),
@@ -228,7 +238,7 @@ class RunTest(unittest.TestCase):
             servicer=Servicer(state_machine=state_machine),
             state=order_pb2.Order(),
             status=status,
-            event=order_pb2.Paid(cents=500),
+            event_or_request=order_pb2.Paid(cents=500),
         )
 
         self.assertFalse(accepted)
@@ -259,7 +269,7 @@ class RunTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             status=status,
-            event=paid,
+            event_or_request=paid,
         )
 
         self.assertTrue(accepted)
@@ -299,7 +309,7 @@ class RunTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             status=status,
-            event=order_pb2.Paid(cents=100),
+            event_or_request=order_pb2.Paid(cents=100),
         )
 
         self.assertFalse(accepted)
@@ -317,7 +327,7 @@ class RunTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
-            event=order_pb2.Refunded(cents=1),
+            event_or_request=order_pb2.Refunded(cents=1),
         )
 
         self.assertFalse(accepted)
@@ -337,7 +347,7 @@ class RunTest(unittest.TestCase):
             # `Refunded` of the rest.
             state=order_pb2.Order(owed_cents=300),
             status=status,
-            event=paid,
+            event_or_request=paid,
         )
 
         # After the `Paid`: the `Settled` that the `exit` of `UNPAID`
@@ -432,8 +442,13 @@ class RunTest(unittest.TestCase):
                 on {
                   event {
                     name: "tests.reboot.state_machines.Paid"
-                    actions {
-                      call { description: "Late" inline { method: "pay_late" } }
+                    accept {
+                      actions {
+                        call {
+                          description: "Late"
+                          inline { method: "pay_late" }
+                        }
+                      }
                     }
                   }
                 }
@@ -544,11 +559,19 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     states {
       name: "OPEN"
       transitions {
-        on { event { name: "tests.reboot.state_machines.Paid" to: "CLOSED" } }
+        on {
+          event {
+            name: "tests.reboot.state_machines.Paid"
+            accept { to: "CLOSED" }
+          }
+        }
       }
       transitions {
         on {
-          event { name: "tests.reboot.state_machines.Refunded" to: "REVIEW" }
+          event {
+            name: "tests.reboot.state_machines.Refunded"
+            accept { to: "REVIEW" }
+          }
         }
       }
     }
@@ -581,7 +604,7 @@ class RunFinalStateTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
-            event=order_pb2.Paid(cents=500),
+            event_or_request=order_pb2.Paid(cents=500),
         )
 
         self.assertEqual(
@@ -599,7 +622,7 @@ class RunFinalStateTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
-            event=order_pb2.Paid(cents=500),
+            event_or_request=order_pb2.Paid(cents=500),
         )
 
         # The `Paid` is not accepted: a final state has no transitions.
@@ -615,7 +638,7 @@ class RunFinalStateTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
-            event=order_pb2.Refunded(cents=1),
+            event_or_request=order_pb2.Refunded(cents=1),
         )
 
         self.assertEqual(
@@ -623,6 +646,133 @@ class RunFinalStateTest(unittest.TestCase):
             status_after,
         )
         self.assertEqual([], servicer.called)
+
+
+# A state machine whose only way out of `OPEN` for a call of `pay` is
+# the transition that `pay` triggers. A `PayRequest` that is handled
+# as an event would go to `VOID`.
+STATE_MACHINE_WITH_METHOD = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.PayRequest"
+    initial: "OPEN"
+    states {
+      name: "OPEN"
+      transitions {
+        on {
+          event {
+            name: "tests.reboot.state_machines.PayRequest"
+            accept { to: "VOID" }
+          }
+        }
+      }
+      transitions {
+        on {
+          guard {
+            description: "The payment is at least what is owed"
+            inline { method: "is_enough" }
+          }
+          method {
+            name: "pay"
+            accept {
+              to: "CLOSED"
+              actions {
+                call { description: "Record" inline { method: "record" } }
+              }
+            }
+          }
+        }
+      }
+    }
+    states { name: "CLOSED" }
+    states { name: "VOID" }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class MethodTest(unittest.TestCase):
+
+    def test_call_of_method_fires_transition_that_method_triggers(
+        self,
+    ) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
+
+        status_after, accepted = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="pay",
+            event_or_request=order_pb2.PayRequest(cents=500),
+        )
+
+        self.assertTrue(accepted)
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            status_after,
+        )
+        # The guard and the action were given the request.
+        self.assertEqual(
+            [("is_enough", order_pb2.PayRequest(cents=500))],
+            servicer.asked,
+        )
+        self.assertEqual(
+            [("record", order_pb2.PayRequest(cents=500))],
+            servicer.called,
+        )
+
+    def test_call_of_method_whose_guard_does_not_hold_is_not_accepted(
+        self,
+    ) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
+
+        status_after, accepted = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="pay",
+            event_or_request=order_pb2.PayRequest(cents=100),
+        )
+
+        self.assertFalse(accepted)
+        self.assertIsNone(status_after)
+        self.assertEqual([], servicer.called)
+
+    def test_call_of_method_that_triggers_nothing_is_not_accepted(
+        self,
+    ) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
+
+        # `CLOSED` has no transition that `pay` triggers.
+        status_after, accepted = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(),
+            status=state_machine_pb2.Status(active="CLOSED"),
+            method="pay",
+            event_or_request=order_pb2.PayRequest(cents=500),
+        )
+
+        self.assertFalse(accepted)
+        self.assertIsNone(status_after)
+        self.assertEqual([], servicer.asked)
+
+    def test_event_does_not_fire_transition_that_method_triggers(
+        self,
+    ) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
+
+        status_after, accepted = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN"),
+            event_or_request=order_pb2.PayRequest(cents=500),
+        )
+
+        self.assertTrue(accepted)
+        self.assertEqual(
+            state_machine_pb2.Status(active="VOID"),
+            status_after,
+        )
+        self.assertEqual([], servicer.asked)
 
 
 if __name__ == "__main__":

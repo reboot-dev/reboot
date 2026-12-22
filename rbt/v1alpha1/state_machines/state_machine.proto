@@ -105,26 +105,56 @@ message StateMachine {
   // A transition that fires when its trigger is handled by the state
   // that carries it and the guard, if any, returns true.
   message On {
-    // An event that triggers an `On`, and what the transition then
-    // does.
+    // An event that triggers an `On`, and what the transition does
+    // when it fires.
     message Event {
+      // The event is accepted: what the transition then does.
+      message Accept {
+        // The state to go to, by its hierarchical state name: the
+        // names of the states it is within, outermost first, and then
+        // its own name, separated by `/` ("SERVICE/WAITING"). A state
+        // of the state machine itself is just its own name. Left out,
+        // the transition runs its actions and stays.
+        optional string to = 1;
+        repeated Action actions = 2;
+        // Enter a composite target at the state it last occupied, at
+        // every level, instead of at `initial`.
+        bool resume = 3;
+      }
+
       // The event.
       string name = 1;
-      // The state to go to, by its hierarchical state name: the names
-      // of the states it is within, outermost first, and then its own
-      // name, separated by `/` ("SERVICE/WAITING"). A state of the
-      // state machine itself is just its own name. Left out, the
-      // transition runs its actions and stays.
-      optional string to = 2;
-      repeated Action actions = 3;
-      // Enter a composite target at the state it last occupied, at
-      // every level, instead of at `initial`.
-      bool resume = 4;
+      Accept accept = 2;
+    }
+
+    // An event method that triggers an `On`, and the outcome of a
+    // call of it when the transition fires. An event method is a
+    // method of the state type that, when called, acts as an event,
+    // with its request in place of the event. It is named in snake
+    // case and is what an RPC of the state type is as a method: a
+    // writer that is no constructor, whose body is generated. A call
+    // of it that no transition fires for fails, having changed nothing.
+    message Method {
+      // The call is accepted: what the transition then does.
+      message Accept {
+        // The state to go to, as for an `Event.Accept`.
+        optional string to = 1;
+        repeated Action actions = 2;
+        // As for an `Event.Accept`.
+        bool resume = 3;
+      }
+
+      // The event method.
+      string name = 1;
+      oneof outcome {
+        Accept accept = 2;
+      }
     }
 
     optional Guard guard = 1;
     oneof trigger {
       Event event = 2;
+      Method method = 3;
     }
   }
 
@@ -133,10 +163,10 @@ message StateMachine {
     // Labels the arrow. Required.
     string description = 1;
     Condition condition = 2;
-    // The state to go to, as for an `On.Event`.
+    // The state to go to, as for an `On.Event.Accept`.
     optional string to = 3;
     repeated Action actions = 4;
-    // As for an `On.Event`.
+    // As for an `On.Event.Accept`.
     bool resume = 5;
   }
 
@@ -145,19 +175,6 @@ message StateMachine {
       On on = 1;
       When when = 2;
     }
-  }
-
-  // A method of the state type for an event that comes from outside the
-  // state type, which is generated: it is given the event, which the
-  // state machine then handles. It fails, having changed nothing, if no
-  // transition fires for the event where the state machine is.
-  message EventMethod {
-    // The method, named in snake case, which is what an rpc of the
-    // state type is as a method: a writer that takes the event and
-    // returns `google.protobuf.Empty`.
-    string method = 1;
-    // The event.
-    string event = 2;
   }
 
   message State {
@@ -189,8 +206,6 @@ message StateMachine {
   repeated Exit exit = 5;
   // Every event the state machine mentions.
   repeated string events = 6;
-  // The method for each event that comes from outside the state type.
-  repeated EventMethod event_methods = 7;
 }
 
 // Where a state machine is: what is kept of it between events.

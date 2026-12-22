@@ -49,7 +49,9 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             initial: "OPEN"
             transitions {
-              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+              on {
+                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
+              }
             }
             states {
               name: "OPEN"
@@ -57,7 +59,12 @@ class TransitionTest(unittest.TestCase):
               states {
                 name: "PAYING"
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
               }
               states { name: "SHIPPING" }
@@ -68,7 +75,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            event=shop_pb2.Paid(),
+            event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -76,11 +83,11 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         assert isinstance(transition, state_machine_pb2.StateMachine.On)
-        self.assertEqual(transition.event.to, "OPEN/SHIPPING")
+        self.assertEqual(transition.event.accept.to, "OPEN/SHIPPING")
         self.assertEqual(exited, ["OPEN/PAYING"])
         self.assertEqual(entered, ["OPEN/SHIPPING"])
 
@@ -91,7 +98,9 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             initial: "OPEN"
             transitions {
-              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+              on {
+                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
+              }
             }
             states {
               name: "OPEN"
@@ -99,7 +108,12 @@ class TransitionTest(unittest.TestCase):
               states {
                 name: "PAYING"
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
               }
               states { name: "SHIPPING" }
@@ -110,7 +124,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            event=shop_pb2.Paid(),
+            event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -125,7 +139,9 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             initial: "OPEN"
             transitions {
-              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+              on {
+                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
+              }
             }
             states {
               name: "OPEN"
@@ -133,7 +149,12 @@ class TransitionTest(unittest.TestCase):
               states {
                 name: "PAYING"
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
               }
               states { name: "SHIPPING" }
@@ -144,7 +165,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            event=shop_pb2.Cancelled(),
+            event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -152,11 +173,11 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         assert isinstance(transition, state_machine_pb2.StateMachine.On)
-        self.assertEqual(transition.event.to, "CANCELLED")
+        self.assertEqual(transition.event.accept.to, "CANCELLED")
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
         self.assertEqual(entered, ["CANCELLED"])
 
@@ -167,7 +188,9 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             initial: "OPEN"
             transitions {
-              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+              on {
+                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
+              }
             }
             states {
               name: "OPEN"
@@ -175,7 +198,12 @@ class TransitionTest(unittest.TestCase):
               states {
                 name: "PAYING"
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
               }
               states { name: "SHIPPING" }
@@ -186,7 +214,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="CANCELLED",
-            event=shop_pb2.Cancelled(),
+            event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -207,15 +235,19 @@ class TransitionTest(unittest.TestCase):
                   }
                   event {
                     name: "shop.v1.Paid"
-                    to: "SHIPPING"
+                    accept { to: "SHIPPING" }
                   }
                 }
               }
               transitions {
-                on { event { name: "shop.v1.Paid" to: "PARTLY_PAID" } }
+                on {
+                  event { name: "shop.v1.Paid" accept { to: "PARTLY_PAID" } }
+                }
               }
               transitions {
-                on { event { name: "shop.v1.Paid" to: "REFUNDING" } }
+                on {
+                  event { name: "shop.v1.Paid" accept { to: "REFUNDING" } }
+                }
               }
             }
             states { name: "SHIPPING" }
@@ -226,7 +258,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event=shop_pb2.Paid(),
+            event_or_request=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=True),
             state=None,
         )
@@ -234,7 +266,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -259,15 +291,19 @@ class TransitionTest(unittest.TestCase):
                   }
                   event {
                     name: "shop.v1.Paid"
-                    to: "SHIPPING"
+                    accept { to: "SHIPPING" }
                   }
                 }
               }
               transitions {
-                on { event { name: "shop.v1.Paid" to: "PARTLY_PAID" } }
+                on {
+                  event { name: "shop.v1.Paid" accept { to: "PARTLY_PAID" } }
+                }
               }
               transitions {
-                on { event { name: "shop.v1.Paid" to: "REFUNDING" } }
+                on {
+                  event { name: "shop.v1.Paid" accept { to: "REFUNDING" } }
+                }
               }
             }
             states { name: "SHIPPING" }
@@ -278,7 +314,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event=shop_pb2.Paid(),
+            event_or_request=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
             state=None,
         )
@@ -286,7 +322,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -307,7 +343,7 @@ class TransitionTest(unittest.TestCase):
                   }
                   event {
                     name: "shop.v1.Paid"
-                    to: "SHIPPING"
+                    accept { to: "SHIPPING" }
                   }
                 }
               }
@@ -318,7 +354,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event=shop_pb2.Paid(),
+            event_or_request=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
             state=None,
         )
@@ -331,21 +367,35 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             initial: "OPEN"
             transitions {
-              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+              on {
+                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
+              }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
               transitions {
-                on { event { name: "shop.v1.Cancelled" to: "CLOSED" } }
+                on {
+                  event { name: "shop.v1.Cancelled" accept { to: "CLOSED" } }
+                }
               }
               states {
                 name: "PAYING"
                 transitions {
-                  on { event { name: "shop.v1.Cancelled" to: "REFUNDING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "REFUNDING" }
+                    }
+                  }
                 }
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
               }
               states { name: "SHIPPING" }
@@ -358,7 +408,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            event=shop_pb2.Cancelled(),
+            event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -366,7 +416,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(exited, ["OPEN/PAYING", "OPEN"])
@@ -381,21 +431,35 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             initial: "OPEN"
             transitions {
-              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+              on {
+                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
+              }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
               transitions {
-                on { event { name: "shop.v1.Cancelled" to: "CLOSED" } }
+                on {
+                  event { name: "shop.v1.Cancelled" accept { to: "CLOSED" } }
+                }
               }
               states {
                 name: "PAYING"
                 transitions {
-                  on { event { name: "shop.v1.Cancelled" to: "REFUNDING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "REFUNDING" }
+                    }
+                  }
                 }
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
               }
               states { name: "SHIPPING" }
@@ -408,7 +472,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            event=shop_pb2.Cancelled(),
+            event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -416,7 +480,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
@@ -433,10 +497,12 @@ class TransitionTest(unittest.TestCase):
                 on {
                   event {
                     name: "shop.v1.Paid"
-                    actions {
-                      call {
-                        description: "Record the payment"
-                        inline { method: "record_payment" }
+                    accept {
+                      actions {
+                        call {
+                          description: "Record the payment"
+                          inline { method: "record_payment" }
+                        }
                       }
                     }
                   }
@@ -448,7 +514,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event=shop_pb2.Paid(),
+            event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -456,12 +522,12 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         assert isinstance(transition, state_machine_pb2.StateMachine.On)
         self.assertEqual(
-            transition.event.actions[0].call.inline.method,
+            transition.event.accept.actions[0].call.inline.method,
             "record_payment",
         )
         self.assertEqual(exited, [])
@@ -478,21 +544,26 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "CLOSED"
               transitions {
-                on { event { name: "shop.v1.Reopened" to: "OPEN" } }
+                on { event { name: "shop.v1.Reopened" accept { to: "OPEN" } } }
               }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
               transitions {
-                on { event { name: "shop.v1.Restarted" to: "OPEN" } }
+                on {
+                  event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
+                }
               }
               states {
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
                   on {
-                    event { name: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                    event {
+                      name: "shop.v1.Retried"
+                      accept { to: "OPEN/PAYING/WAITING" }
+                    }
                   }
                 }
                 states {
@@ -501,7 +572,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Charging"
-                        to: "OPEN/PAYING/CHARGING"
+                        accept { to: "OPEN/PAYING/CHARGING" }
                       }
                     }
                   }
@@ -514,7 +585,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="CLOSED",
-            event=shop_pb2.Reopened(),
+            event_or_request=shop_pb2.Reopened(),
             servicer=Servicer(),
             state=None,
         )
@@ -522,7 +593,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="CLOSED",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(exited, ["CLOSED"])
@@ -543,21 +614,26 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "CLOSED"
               transitions {
-                on { event { name: "shop.v1.Reopened" to: "OPEN" } }
+                on { event { name: "shop.v1.Reopened" accept { to: "OPEN" } } }
               }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
               transitions {
-                on { event { name: "shop.v1.Restarted" to: "OPEN" } }
+                on {
+                  event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
+                }
               }
               states {
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
                   on {
-                    event { name: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                    event {
+                      name: "shop.v1.Retried"
+                      accept { to: "OPEN/PAYING/WAITING" }
+                    }
                   }
                 }
                 states {
@@ -566,7 +642,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Charging"
-                        to: "OPEN/PAYING/CHARGING"
+                        accept { to: "OPEN/PAYING/CHARGING" }
                       }
                     }
                   }
@@ -579,7 +655,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
-            event=shop_pb2.Retried(),
+            event_or_request=shop_pb2.Retried(),
             servicer=Servicer(),
             state=None,
         )
@@ -587,7 +663,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(exited, ["OPEN/PAYING/WAITING"])
@@ -608,21 +684,26 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "CLOSED"
               transitions {
-                on { event { name: "shop.v1.Reopened" to: "OPEN" } }
+                on { event { name: "shop.v1.Reopened" accept { to: "OPEN" } } }
               }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
               transitions {
-                on { event { name: "shop.v1.Restarted" to: "OPEN" } }
+                on {
+                  event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
+                }
               }
               states {
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
                   on {
-                    event { name: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                    event {
+                      name: "shop.v1.Retried"
+                      accept { to: "OPEN/PAYING/WAITING" }
+                    }
                   }
                 }
                 states {
@@ -631,7 +712,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Charging"
-                        to: "OPEN/PAYING/CHARGING"
+                        accept { to: "OPEN/PAYING/CHARGING" }
                       }
                     }
                   }
@@ -644,7 +725,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
-            event=shop_pb2.Restarted(),
+            event_or_request=shop_pb2.Restarted(),
             servicer=Servicer(),
             state=None,
         )
@@ -652,7 +733,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(
@@ -679,7 +760,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PENDING"
               transitions {
-                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
               }
             }
             states { name: "SHIPPING" }
@@ -721,7 +802,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PENDING"
               transitions {
-                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
               }
             }
             states { name: "SHIPPING" }
@@ -753,7 +834,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PENDING"
               transitions {
-                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
               }
             }
             states { name: "SHIPPING" }
@@ -763,7 +844,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event=shop_pb2.Paid(),
+            event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -771,7 +852,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition.event,
+            transition=transition,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -785,7 +866,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PENDING"
               transitions {
-                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
               }
             }
             states { name: "SHIPPING" }
@@ -812,7 +893,12 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PAUSED"
               transitions {
-                on { event { name: "shop.v1.Resumed" to: "OPEN" resume: true } }
+                on {
+                  event {
+                    name: "shop.v1.Resumed"
+                    accept { to: "OPEN" resume: true }
+                  }
+                }
               }
             }
             states {
@@ -822,7 +908,12 @@ class TransitionTest(unittest.TestCase):
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
                 states {
                   name: "WAITING"
@@ -830,7 +921,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Charging"
-                        to: "OPEN/PAYING/CHARGING"
+                        accept { to: "OPEN/PAYING/CHARGING" }
                       }
                     }
                   }
@@ -846,7 +937,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Packed"
-                        to: "OPEN/SHIPPING/LABELLING"
+                        accept { to: "OPEN/SHIPPING/LABELLING" }
                       }
                     }
                   }
@@ -859,7 +950,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            event=shop_pb2.Resumed(),
+            event_or_request=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
@@ -867,7 +958,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition.event,
+            transition=transition,
             history={
                 "OPEN": "OPEN/SHIPPING",
                 "OPEN/SHIPPING": "OPEN/SHIPPING/LABELLING",
@@ -892,7 +983,12 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PAUSED"
               transitions {
-                on { event { name: "shop.v1.Resumed" to: "OPEN" resume: true } }
+                on {
+                  event {
+                    name: "shop.v1.Resumed"
+                    accept { to: "OPEN" resume: true }
+                  }
+                }
               }
             }
             states {
@@ -902,7 +998,12 @@ class TransitionTest(unittest.TestCase):
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
                 states {
                   name: "WAITING"
@@ -910,7 +1011,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Charging"
-                        to: "OPEN/PAYING/CHARGING"
+                        accept { to: "OPEN/PAYING/CHARGING" }
                       }
                     }
                   }
@@ -926,7 +1027,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Packed"
-                        to: "OPEN/SHIPPING/LABELLING"
+                        accept { to: "OPEN/SHIPPING/LABELLING" }
                       }
                     }
                   }
@@ -939,7 +1040,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            event=shop_pb2.Resumed(),
+            event_or_request=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
@@ -947,7 +1048,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition.event,
+            transition=transition,
             history={"OPEN": "OPEN/SHIPPING"},
         )
         self.assertEqual(exited, ["PAUSED"])
@@ -967,7 +1068,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PAUSED"
               transitions {
-                on { event { name: "shop.v1.Resumed" to: "OPEN" } }
+                on { event { name: "shop.v1.Resumed" accept { to: "OPEN" } } }
               }
             }
             states {
@@ -977,7 +1078,12 @@ class TransitionTest(unittest.TestCase):
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept { to: "OPEN/SHIPPING" }
+                    }
+                  }
                 }
                 states {
                   name: "WAITING"
@@ -985,7 +1091,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Charging"
-                        to: "OPEN/PAYING/CHARGING"
+                        accept { to: "OPEN/PAYING/CHARGING" }
                       }
                     }
                   }
@@ -1001,7 +1107,7 @@ class TransitionTest(unittest.TestCase):
                     on {
                       event {
                         name: "shop.v1.Packed"
-                        to: "OPEN/SHIPPING/LABELLING"
+                        accept { to: "OPEN/SHIPPING/LABELLING" }
                       }
                     }
                   }
@@ -1014,7 +1120,7 @@ class TransitionTest(unittest.TestCase):
         transition = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            event=shop_pb2.Resumed(),
+            event_or_request=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
@@ -1022,7 +1128,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition.event,
+            transition=transition,
             history={
                 "OPEN": "OPEN/SHIPPING",
                 "OPEN/SHIPPING": "OPEN/SHIPPING/LABELLING",

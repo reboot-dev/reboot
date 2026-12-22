@@ -311,10 +311,37 @@ def _check_transitions(
     for transition in transitions:
         match transition.WhichOneof("transition"):
             case "on":
-                if not transition.on.event.name:
+                # What triggers the transition: an event or a method.
+                if transition.on.WhichOneof("trigger") == "method":
+                    method = transition.on.method
+                    if not method.name:
+                        problems.append(
+                            f"the `method` of an `on` transition of {subject} "
+                            "has no `name`",
+                        )
+                    else:
+                        problem = _method_name_problem(method.name)
+                        if problem is not None:
+                            problems.append(
+                                f"an `on` transition of {subject} has the "
+                                f"method `{method.name}`, which {problem}",
+                            )
+                    if method.WhichOneof("outcome") is None:
+                        problems.append(
+                            f"the `method` of an `on` transition of {subject} "
+                            "has no `accept`",
+                        )
+                elif not transition.on.event.name:
                     problems.append(
                         f"an `on` transition of {subject} has no `event`",
                     )
+                elif not transition.on.event.HasField("accept"):
+                    problems.append(
+                        f"the `event` of an `on` transition of {subject} "
+                        "has no `accept`",
+                    )
+                # What the transition does once it has fired.
+                accept = accept_of_on(transition.on)
                 if transition.on.HasField("guard"):
                     if not transition.on.guard.description.strip():
                         problems.append(
@@ -336,15 +363,15 @@ def _check_transitions(
                                 f"`{guard_method}`, which {problem}",
                             )
                 if (
-                    transition.on.event.HasField("to") and
-                    transition.on.event.to not in all_hierarchical_state_names
+                    accept.HasField("to") and
+                    accept.to not in all_hierarchical_state_names
                 ):
                     problems.append(
-                        f"`to: \"{transition.on.event.to}\"` of an `on` "
+                        f"`to: \"{accept.to}\"` of an `on` "
                         f"transition of {subject} is not the hierarchical "
                         "state name of a state",
                     )
-                for action in transition.on.event.actions:
+                for action in accept.actions:
                     match action.WhichOneof("action"):
                         case "call":
                             for problem in _check_call(action.call):
@@ -730,6 +757,33 @@ def on_transitions(
             yield transition.on
 
 
+def accept_of_on(
+    on: state_machine_pb2.StateMachine.On,
+) -> (
+    state_machine_pb2.StateMachine.On.Event.Accept |
+    state_machine_pb2.StateMachine.On.Method.Accept
+):
+    """Returns what `on` does once it has fired, which has its `to`,
+    its `actions` and its `resume`: the `accept` of its `method` if a
+    method triggers it, and that of its `event` if an event does."""
+    if on.WhichOneof("trigger") == "method":
+        return on.method.accept
+
+    return on.event.accept
+
+
+def event_methods(
+    state_machine: state_machine_pb2.StateMachine,
+) -> set[str]:
+    """Returns each event method of `state_machine`: each method that
+    triggers an `on` transition of it or of a state within it."""
+    return {
+        on.method.name
+        for on in on_transitions(state_machine)
+        if on.WhichOneof("trigger") == "method"
+    }
+
+
 def when_transitions(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.When]:
@@ -766,7 +820,7 @@ def _on_calls(
     """Yields every `call` of `state_machine` and of every state within
     it that is an action of an `on` transition."""
     for on in on_transitions(state_machine):
-        for action in on.event.actions:
+        for action in accept_of_on(on).actions:
             if action.WhichOneof("action") == "call":
                 yield action.call
 
@@ -809,7 +863,7 @@ def _generates(
             yield exit.generate
 
     for on in on_transitions(state_machine):
-        for action in on.event.actions:
+        for action in accept_of_on(on).actions:
             if action.WhichOneof("action") == "generate":
                 yield action.generate
 
@@ -864,6 +918,7 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
 def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the methods of `state_machine`: no
     method is named by two of a `condition`, a `guard` and a `call`,
+    none of them is also an event method,
     and no method is named both by a `call` that is given an event and
     by one that is given none."""
     problems: list[str] = []
@@ -898,6 +953,18 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
                 f"the method `{method}` is both a `{one}` and a `{other}`",
             )
 
+    # An event method is an RPC of the state type, whose body is
+    # generated, and a `condition`, a `guard` or a `call` is a method
+    # that the servicer implements.
+    for method in sorted(event_methods(state_machine)):
+        for other, other_methods in methods.items():
+            if method in other_methods:
+                problems.append(
+                    "an `on` transition specifies a method named "
+                    f"`{method}` which conflicts with a `{other}` with the "
+                    "same name",
+                )
+
     # A `call` that is an action of an `on` transition is given the
     # event of the transition, and every other `call` is given no
     # event. A method takes an event or it does not, so every `call`
@@ -922,90 +989,6 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             )
 
     return problems
-
-
-def _check_event_methods(
-    state_machine: state_machine_pb2.StateMachine,
-) -> list[str]:
-    """Returns every problem with the event methods of `state_machine`:
-    each names a method, by a name that a method can have, which no
-    other one names and which is no `condition`, `guard` or `call`;
-    and each has an event, which is one of the `events`, which no other
-    one has, and which is the event of an `on` transition."""
-    problems: list[str] = []
-
-    other_methods = {
-        when.condition.inline.method
-        for when in when_transitions(state_machine)
-    } | {on.guard.inline.method for on in on_transitions(state_machine)
-        } | {call.inline.method for call in calls(state_machine)}
-
-    events_of_on_transitions = {
-        on.event.name for on in on_transitions(state_machine)
-    }
-
-    methods: set[str] = set()
-    events: set[str] = set()
-
-    for event_method in state_machine.event_methods:
-        if not event_method.method:
-            problems.append("an event method has no `method`")
-        else:
-            problem = _method_name_problem(event_method.method)
-            if problem is not None:
-                problems.append(
-                    f"an event method has the method `{event_method.method}`, "
-                    f"which {problem}",
-                )
-            if event_method.method in methods:
-                problems.append(
-                    f"more than one event method has the method "
-                    f"`{event_method.method}`",
-                )
-            if event_method.method in other_methods:
-                problems.append(
-                    f"the method `{event_method.method}` is an event method "
-                    "and also a `condition`, a `guard` or a `call`",
-                )
-            methods.add(event_method.method)
-
-        if not event_method.event:
-            problems.append(
-                f"the event method `{event_method.method}` has no `event`",
-            )
-            continue
-
-        if event_method.event not in state_machine.events:
-            problems.append(
-                f"the event method `{event_method.method}` has the event "
-                f"`{event_method.event}`, which is not one of the `events` "
-                "of the state machine",
-            )
-        elif event_method.event not in events_of_on_transitions:
-            problems.append(
-                f"the event method `{event_method.method}` has the event "
-                f"`{event_method.event}`, but the state machine has no `on` "
-                "transition for it",
-            )
-        if event_method.event in events:
-            problems.append(
-                f"more than one event method has the event "
-                f"`{event_method.event}`",
-            )
-        events.add(event_method.event)
-
-    return problems
-
-
-def event_methods(
-    state_machine: state_machine_pb2.StateMachine,
-) -> dict[str, str]:
-    """Returns the event of each event method of `state_machine`, by the
-    method."""
-    return {
-        event_method.method: event_method.event
-        for event_method in state_machine.event_methods
-    }
 
 
 def _check_states_are_reachable(
@@ -1080,8 +1063,9 @@ def _check_states_are_reachable(
             for transition in transitions:
                 match transition.WhichOneof("transition"):
                     case "on":
-                        if transition.on.event.HasField("to"):
-                            to_follow.append(transition.on.event.to)
+                        accept = accept_of_on(transition.on)
+                        if accept.HasField("to"):
+                            to_follow.append(accept.to)
                     case "when":
                         if transition.when.HasField("to"):
                             to_follow.append(transition.when.to)
@@ -1142,7 +1126,6 @@ def check_state_machine(
         )
     problems.extend(_check_events(state_machine))
     problems.extend(_check_methods(state_machine))
-    problems.extend(_check_event_methods(state_machine))
     # Which states are reachable follows from every `initial` and
     # every `to`, so it is only worked out for a state machine that has
     # no other problem.
