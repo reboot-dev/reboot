@@ -311,7 +311,7 @@ def _check_transitions(
     for transition in transitions:
         match transition.WhichOneof("transition"):
             case "on":
-                if not transition.on.event:
+                if not transition.on.event.name:
                     problems.append(
                         f"an `on` transition of {subject} has no `event`",
                     )
@@ -336,15 +336,15 @@ def _check_transitions(
                                 f"`{guard_method}`, which {problem}",
                             )
                 if (
-                    transition.on.HasField("to") and
-                    transition.on.to not in all_hierarchical_state_names
+                    transition.on.event.HasField("to") and
+                    transition.on.event.to not in all_hierarchical_state_names
                 ):
                     problems.append(
-                        f"`to: \"{transition.on.to}\"` of an `on` "
+                        f"`to: \"{transition.on.event.to}\"` of an `on` "
                         f"transition of {subject} is not the hierarchical "
                         "state name of a state",
                     )
-                for action in transition.on.actions:
+                for action in transition.on.event.actions:
                     match action.WhichOneof("action"):
                         case "call":
                             for problem in _check_call(action.call):
@@ -766,7 +766,7 @@ def _on_calls(
     """Yields every `call` of `state_machine` and of every state within
     it that is an action of an `on` transition."""
     for on in on_transitions(state_machine):
-        for action in on.actions:
+        for action in on.event.actions:
             if action.WhichOneof("action") == "call":
                 yield action.call
 
@@ -809,7 +809,7 @@ def _generates(
             yield exit.generate
 
     for on in on_transitions(state_machine):
-        for action in on.actions:
+        for action in on.event.actions:
             if action.WhichOneof("action") == "generate":
                 yield action.generate
 
@@ -827,7 +827,7 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     problems: list[str] = []
 
     events_of_on_transitions = {
-        on.event for on in on_transitions(state_machine)
+        on.event.name for on in on_transitions(state_machine)
     }
 
     # The event of each `generate`, and each event that a `call` may
@@ -941,7 +941,7 @@ def _check_event_methods(
         } | {call.inline.method for call in calls(state_machine)}
 
     events_of_on_transitions = {
-        on.event for on in on_transitions(state_machine)
+        on.event.name for on in on_transitions(state_machine)
     }
 
     methods: set[str] = set()
@@ -1080,8 +1080,8 @@ def _check_states_are_reachable(
             for transition in transitions:
                 match transition.WhichOneof("transition"):
                     case "on":
-                        if transition.on.HasField("to"):
-                            to_follow.append(transition.on.to)
+                        if transition.on.event.HasField("to"):
+                            to_follow.append(transition.on.event.to)
                     case "when":
                         if transition.when.HasField("to"):
                             to_follow.append(transition.when.to)

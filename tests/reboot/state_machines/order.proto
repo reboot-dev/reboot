@@ -43,39 +43,41 @@ message Order {
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.Paid"
           guard {
             description: "The order has been paid in full"
             inline { method: "is_settled" }
           }
-          to: "CLOSED"
+          event { name: "tests.reboot.state_machines.Paid" to: "CLOSED" }
         }
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.Paid"
-          actions {
-            call {
-              description: "Record the payment"
-              inline {
-                method: "record_payment"
-                generates: "tests.reboot.state_machines.Settled"
+          event {
+            name: "tests.reboot.state_machines.Paid"
+            actions {
+              call {
+                description: "Record the payment"
+                inline {
+                  method: "record_payment"
+                  generates: "tests.reboot.state_machines.Settled"
+                }
               }
             }
           }
         }
       }
       transitions {
-        on { event: "tests.reboot.state_machines.Settled" to: "CLOSED" }
+        on {
+          event { name: "tests.reboot.state_machines.Settled" to: "CLOSED" }
+        }
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.Refunded"
           guard {
             description: "The order has been paid in full"
             inline { method: "is_settled" }
           }
-          to: "CLOSED"
+          event { name: "tests.reboot.state_machines.Refunded" to: "CLOSED" }
         }
       }
       transitions {

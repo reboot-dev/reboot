@@ -65,8 +65,8 @@ def rename_events(
 
         for transition in state.transitions:
             if transition.HasField("on"):
-                transition.on.event = renamed(transition.on.event)
-                actions = transition.on.actions
+                transition.on.event.name = renamed(transition.on.event.name)
+                actions = transition.on.event.actions
             else:
                 actions = transition.when.actions
 

@@ -102,22 +102,30 @@ message StateMachine {
     }
   }
 
-  // A transition that fires when an event is handled by the state
+  // A transition that fires when its trigger is handled by the state
   // that carries it and the guard, if any, returns true.
   message On {
-    // The event.
-    string event = 1;
-    optional Guard guard = 2;
-    // The state to go to, by its hierarchical state name: the names
-    // of the states it is within, outermost first, and then its own
-    // name, separated by `/` ("SERVICE/WAITING"). A state of the
-    // state machine itself is just its own name. Left out, the
-    // transition runs its actions and stays.
-    optional string to = 3;
-    repeated Action actions = 4;
-    // Enter a composite target at the state it last occupied, at
-    // every level, instead of at `initial`.
-    bool resume = 5;
+    // An event that triggers an `On`, and what the transition then
+    // does.
+    message Event {
+      // The event.
+      string name = 1;
+      // The state to go to, by its hierarchical state name: the names
+      // of the states it is within, outermost first, and then its own
+      // name, separated by `/` ("SERVICE/WAITING"). A state of the
+      // state machine itself is just its own name. Left out, the
+      // transition runs its actions and stays.
+      optional string to = 2;
+      repeated Action actions = 3;
+      // Enter a composite target at the state it last occupied, at
+      // every level, instead of at `initial`.
+      bool resume = 4;
+    }
+
+    optional Guard guard = 1;
+    oneof trigger {
+      Event event = 2;
+    }
   }
 
   // A transition that fires when a condition holds.
@@ -125,10 +133,10 @@ message StateMachine {
     // Labels the arrow. Required.
     string description = 1;
     Condition condition = 2;
-    // The state to go to, as for an `On`.
+    // The state to go to, as for an `On.Event`.
     optional string to = 3;
     repeated Action actions = 4;
-    // As for an `On`.
+    // As for an `On.Event`.
     bool resume = 5;
   }
 

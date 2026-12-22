@@ -99,7 +99,7 @@ def maybe_on_transition(
     ):
         if (
             not transition.HasField("on") or
-            transition.on.event != event.DESCRIPTOR.full_name
+            transition.on.event.name != event.DESCRIPTOR.full_name
         ):
             continue
         if not transition.on.HasField("guard"):
@@ -149,7 +149,8 @@ def states_exited_and_entered_from_transition(
     *,
     hierarchical_state_name: str,
     transition: (
-        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
+        state_machine_pb2.StateMachine.On.Event |
+        state_machine_pb2.StateMachine.When
     ),
     history: Mapping[str, str],
 ) -> tuple[list[str], list[str]]:
@@ -462,7 +463,8 @@ def _start(
 def _take_transition(
     state_machine: state_machine_pb2.StateMachine,
     transition: (
-        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
+        state_machine_pb2.StateMachine.On.Event |
+        state_machine_pb2.StateMachine.When
     ),
     *,
     servicer: Any,
@@ -631,7 +633,7 @@ def run(
         if on is not None:
             status, generated_events = _take_transition(
                 state_machine,
-                on,
+                on.event,
                 servicer=servicer,
                 state=state,
                 status=status,
@@ -678,7 +680,7 @@ def run(
         if on is not None:
             status, generated_events = _take_transition(
                 state_machine,
-                on,
+                on.event,
                 servicer=servicer,
                 state=state,
                 status=status,

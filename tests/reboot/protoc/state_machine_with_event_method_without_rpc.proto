@@ -17,7 +17,9 @@ message Echo {
     initial: "QUIET"
     states {
       name: "QUIET"
-      transitions { on { event: "tests.reboot.protoc.Text" to: "LOUD" } }
+      transitions {
+        on { event { name: "tests.reboot.protoc.Text" to: "LOUD" } }
+      }
     }
     states { name: "LOUD" }
   };

@@ -36,18 +36,20 @@ STATE_MACHINE = text_format.Parse(
       name: "CLOSED"
       transitions {
         on {
-          event: "tests.reboot.state_machines.door_api.Opened"
           guard {
             description: "The caller is allowed to open the door"
             inline { method: "is_allowed" }
           }
-          to: "OPEN"
-          actions {
-            call {
-              description: "Count"
-              inline {
-                method: "count"
-                generates: "tests.reboot.state_machines.door_api.Alarmed"
+          event {
+            name: "tests.reboot.state_machines.door_api.Opened"
+            to: "OPEN"
+            actions {
+              call {
+                description: "Count"
+                inline {
+                  method: "count"
+                  generates: "tests.reboot.state_machines.door_api.Alarmed"
+                }
               }
             }
           }
@@ -62,15 +64,19 @@ STATE_MACHINE = text_format.Parse(
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.door_api.Closed"
-          to: "CLOSED"
+          event {
+            name: "tests.reboot.state_machines.door_api.Closed"
+            to: "CLOSED"
+          }
         }
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.door_api.Alarmed"
-          actions {
-            call { description: "Sound" inline { method: "sound" } }
+          event {
+            name: "tests.reboot.state_machines.door_api.Alarmed"
+            actions {
+              call { description: "Sound" inline { method: "sound" } }
+            }
           }
         }
       }

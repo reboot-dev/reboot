@@ -48,14 +48,16 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+            transitions {
+              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+            }
             states {
               name: "OPEN"
               initial: "PAYING"
               states {
                 name: "PAYING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
               }
               states { name: "SHIPPING" }
@@ -74,11 +76,11 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         assert isinstance(transition, state_machine_pb2.StateMachine.On)
-        self.assertEqual(transition.to, "OPEN/SHIPPING")
+        self.assertEqual(transition.event.to, "OPEN/SHIPPING")
         self.assertEqual(exited, ["OPEN/PAYING"])
         self.assertEqual(entered, ["OPEN/SHIPPING"])
 
@@ -88,14 +90,16 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+            transitions {
+              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+            }
             states {
               name: "OPEN"
               initial: "PAYING"
               states {
                 name: "PAYING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
               }
               states { name: "SHIPPING" }
@@ -120,14 +124,16 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+            transitions {
+              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+            }
             states {
               name: "OPEN"
               initial: "PAYING"
               states {
                 name: "PAYING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
               }
               states { name: "SHIPPING" }
@@ -146,11 +152,11 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         assert isinstance(transition, state_machine_pb2.StateMachine.On)
-        self.assertEqual(transition.to, "CANCELLED")
+        self.assertEqual(transition.event.to, "CANCELLED")
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
         self.assertEqual(entered, ["CANCELLED"])
 
@@ -160,14 +166,16 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+            transitions {
+              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+            }
             states {
               name: "OPEN"
               initial: "PAYING"
               states {
                 name: "PAYING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
               }
               states { name: "SHIPPING" }
@@ -193,16 +201,22 @@ class TransitionTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid in full"
                     inline { method: "is_paid_in_full" }
                   }
-                  to: "SHIPPING"
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPING"
+                  }
                 }
               }
-              transitions { on { event: "shop.v1.Paid" to: "PARTLY_PAID" } }
-              transitions { on { event: "shop.v1.Paid" to: "REFUNDING" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "PARTLY_PAID" } }
+              }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "REFUNDING" } }
+              }
             }
             states { name: "SHIPPING" }
             states { name: "PARTLY_PAID" }
@@ -220,7 +234,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -239,16 +253,22 @@ class TransitionTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid in full"
                     inline { method: "is_paid_in_full" }
                   }
-                  to: "SHIPPING"
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPING"
+                  }
                 }
               }
-              transitions { on { event: "shop.v1.Paid" to: "PARTLY_PAID" } }
-              transitions { on { event: "shop.v1.Paid" to: "REFUNDING" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "PARTLY_PAID" } }
+              }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "REFUNDING" } }
+              }
             }
             states { name: "SHIPPING" }
             states { name: "PARTLY_PAID" }
@@ -266,7 +286,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -281,12 +301,14 @@ class TransitionTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid in full"
                     inline { method: "is_paid_in_full" }
                   }
-                  to: "SHIPPING"
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPING"
+                  }
                 }
               }
             }
@@ -308,18 +330,22 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             events: "shop.v1.Paid"
             initial: "OPEN"
-            transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+            transitions {
+              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+            }
             states {
               name: "OPEN"
               initial: "PAYING"
-              transitions { on { event: "shop.v1.Cancelled" to: "CLOSED" } }
+              transitions {
+                on { event { name: "shop.v1.Cancelled" to: "CLOSED" } }
+              }
               states {
                 name: "PAYING"
                 transitions {
-                  on { event: "shop.v1.Cancelled" to: "REFUNDING" }
+                  on { event { name: "shop.v1.Cancelled" to: "REFUNDING" } }
                 }
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
               }
               states { name: "SHIPPING" }
@@ -340,7 +366,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(exited, ["OPEN/PAYING", "OPEN"])
@@ -354,18 +380,22 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             events: "shop.v1.Paid"
             initial: "OPEN"
-            transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+            transitions {
+              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+            }
             states {
               name: "OPEN"
               initial: "PAYING"
-              transitions { on { event: "shop.v1.Cancelled" to: "CLOSED" } }
+              transitions {
+                on { event { name: "shop.v1.Cancelled" to: "CLOSED" } }
+              }
               states {
                 name: "PAYING"
                 transitions {
-                  on { event: "shop.v1.Cancelled" to: "REFUNDING" }
+                  on { event { name: "shop.v1.Cancelled" to: "REFUNDING" } }
                 }
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
               }
               states { name: "SHIPPING" }
@@ -386,7 +416,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
@@ -401,11 +431,13 @@ class TransitionTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
-                  actions {
-                    call {
-                      description: "Record the payment"
-                      inline { method: "record_payment" }
+                  event {
+                    name: "shop.v1.Paid"
+                    actions {
+                      call {
+                        description: "Record the payment"
+                        inline { method: "record_payment" }
+                      }
                     }
                   }
                 }
@@ -424,12 +456,12 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         assert isinstance(transition, state_machine_pb2.StateMachine.On)
         self.assertEqual(
-            transition.actions[0].call.inline.method,
+            transition.event.actions[0].call.inline.method,
             "record_payment",
         )
         self.assertEqual(exited, [])
@@ -445,24 +477,32 @@ class TransitionTest(unittest.TestCase):
             initial: "CLOSED"
             states {
               name: "CLOSED"
-              transitions { on { event: "shop.v1.Reopened" to: "OPEN" } }
+              transitions {
+                on { event { name: "shop.v1.Reopened" to: "OPEN" } }
+              }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
-              transitions { on { event: "shop.v1.Restarted" to: "OPEN" } }
+              transitions {
+                on { event { name: "shop.v1.Restarted" to: "OPEN" } }
+              }
               states {
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                  on {
+                    event { name: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                  }
                 }
                 states {
                   name: "WAITING"
                   transitions {
                     on {
-                      event: "shop.v1.Charging"
-                      to: "OPEN/PAYING/CHARGING"
+                      event {
+                        name: "shop.v1.Charging"
+                        to: "OPEN/PAYING/CHARGING"
+                      }
                     }
                   }
                 }
@@ -482,7 +522,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="CLOSED",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(exited, ["CLOSED"])
@@ -502,24 +542,32 @@ class TransitionTest(unittest.TestCase):
             initial: "CLOSED"
             states {
               name: "CLOSED"
-              transitions { on { event: "shop.v1.Reopened" to: "OPEN" } }
+              transitions {
+                on { event { name: "shop.v1.Reopened" to: "OPEN" } }
+              }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
-              transitions { on { event: "shop.v1.Restarted" to: "OPEN" } }
+              transitions {
+                on { event { name: "shop.v1.Restarted" to: "OPEN" } }
+              }
               states {
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                  on {
+                    event { name: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                  }
                 }
                 states {
                   name: "WAITING"
                   transitions {
                     on {
-                      event: "shop.v1.Charging"
-                      to: "OPEN/PAYING/CHARGING"
+                      event {
+                        name: "shop.v1.Charging"
+                        to: "OPEN/PAYING/CHARGING"
+                      }
                     }
                   }
                 }
@@ -539,7 +587,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(exited, ["OPEN/PAYING/WAITING"])
@@ -559,24 +607,32 @@ class TransitionTest(unittest.TestCase):
             initial: "CLOSED"
             states {
               name: "CLOSED"
-              transitions { on { event: "shop.v1.Reopened" to: "OPEN" } }
+              transitions {
+                on { event { name: "shop.v1.Reopened" to: "OPEN" } }
+              }
             }
             states {
               name: "OPEN"
               initial: "PAYING"
-              transitions { on { event: "shop.v1.Restarted" to: "OPEN" } }
+              transitions {
+                on { event { name: "shop.v1.Restarted" to: "OPEN" } }
+              }
               states {
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                  on {
+                    event { name: "shop.v1.Retried" to: "OPEN/PAYING/WAITING" }
+                  }
                 }
                 states {
                   name: "WAITING"
                   transitions {
                     on {
-                      event: "shop.v1.Charging"
-                      to: "OPEN/PAYING/CHARGING"
+                      event {
+                        name: "shop.v1.Charging"
+                        to: "OPEN/PAYING/CHARGING"
+                      }
                     }
                   }
                 }
@@ -596,7 +652,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(
@@ -622,7 +678,9 @@ class TransitionTest(unittest.TestCase):
             }
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPING" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+              }
             }
             states { name: "SHIPPING" }
             states { name: "CANCELLED" final: true }
@@ -662,7 +720,9 @@ class TransitionTest(unittest.TestCase):
             }
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPING" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+              }
             }
             states { name: "SHIPPING" }
             states { name: "CANCELLED" final: true }
@@ -692,7 +752,9 @@ class TransitionTest(unittest.TestCase):
             }
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPING" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+              }
             }
             states { name: "SHIPPING" }
             states { name: "CANCELLED" final: true }
@@ -709,7 +771,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=transition.event,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -722,7 +784,9 @@ class TransitionTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPING" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPING" } }
+              }
             }
             states { name: "SHIPPING" }
             """,
@@ -748,7 +812,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PAUSED"
               transitions {
-                on { event: "shop.v1.Resumed" to: "OPEN" resume: true }
+                on { event { name: "shop.v1.Resumed" to: "OPEN" resume: true } }
               }
             }
             states {
@@ -758,14 +822,16 @@ class TransitionTest(unittest.TestCase):
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
                 states {
                   name: "WAITING"
                   transitions {
                     on {
-                      event: "shop.v1.Charging"
-                      to: "OPEN/PAYING/CHARGING"
+                      event {
+                        name: "shop.v1.Charging"
+                        to: "OPEN/PAYING/CHARGING"
+                      }
                     }
                   }
                 }
@@ -778,8 +844,10 @@ class TransitionTest(unittest.TestCase):
                   name: "PACKING"
                   transitions {
                     on {
-                      event: "shop.v1.Packed"
-                      to: "OPEN/SHIPPING/LABELLING"
+                      event {
+                        name: "shop.v1.Packed"
+                        to: "OPEN/SHIPPING/LABELLING"
+                      }
                     }
                   }
                 }
@@ -799,7 +867,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition,
+            transition=transition.event,
             history={
                 "OPEN": "OPEN/SHIPPING",
                 "OPEN/SHIPPING": "OPEN/SHIPPING/LABELLING",
@@ -824,7 +892,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PAUSED"
               transitions {
-                on { event: "shop.v1.Resumed" to: "OPEN" resume: true }
+                on { event { name: "shop.v1.Resumed" to: "OPEN" resume: true } }
               }
             }
             states {
@@ -834,14 +902,16 @@ class TransitionTest(unittest.TestCase):
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
                 states {
                   name: "WAITING"
                   transitions {
                     on {
-                      event: "shop.v1.Charging"
-                      to: "OPEN/PAYING/CHARGING"
+                      event {
+                        name: "shop.v1.Charging"
+                        to: "OPEN/PAYING/CHARGING"
+                      }
                     }
                   }
                 }
@@ -854,8 +924,10 @@ class TransitionTest(unittest.TestCase):
                   name: "PACKING"
                   transitions {
                     on {
-                      event: "shop.v1.Packed"
-                      to: "OPEN/SHIPPING/LABELLING"
+                      event {
+                        name: "shop.v1.Packed"
+                        to: "OPEN/SHIPPING/LABELLING"
+                      }
                     }
                   }
                 }
@@ -875,7 +947,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition,
+            transition=transition.event,
             history={"OPEN": "OPEN/SHIPPING"},
         )
         self.assertEqual(exited, ["PAUSED"])
@@ -895,7 +967,7 @@ class TransitionTest(unittest.TestCase):
             states {
               name: "PAUSED"
               transitions {
-                on { event: "shop.v1.Resumed" to: "OPEN" }
+                on { event { name: "shop.v1.Resumed" to: "OPEN" } }
               }
             }
             states {
@@ -905,14 +977,16 @@ class TransitionTest(unittest.TestCase):
                 name: "PAYING"
                 initial: "WAITING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
                 states {
                   name: "WAITING"
                   transitions {
                     on {
-                      event: "shop.v1.Charging"
-                      to: "OPEN/PAYING/CHARGING"
+                      event {
+                        name: "shop.v1.Charging"
+                        to: "OPEN/PAYING/CHARGING"
+                      }
                     }
                   }
                 }
@@ -925,8 +999,10 @@ class TransitionTest(unittest.TestCase):
                   name: "PACKING"
                   transitions {
                     on {
-                      event: "shop.v1.Packed"
-                      to: "OPEN/SHIPPING/LABELLING"
+                      event {
+                        name: "shop.v1.Packed"
+                        to: "OPEN/SHIPPING/LABELLING"
+                      }
                     }
                   }
                 }
@@ -946,7 +1022,7 @@ class TransitionTest(unittest.TestCase):
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition,
+            transition=transition.event,
             history={
                 "OPEN": "OPEN/SHIPPING",
                 "OPEN/SHIPPING": "OPEN/SHIPPING/LABELLING",
