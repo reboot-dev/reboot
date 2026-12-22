@@ -1,7 +1,6 @@
 // React Flow's stylesheet first; `dashboard.css` overrides it.
 import "@xyflow/react/dist/style.css";
 import "../dashboard.css";
-import logo from "./reboot-logo.svg";
 import {
   useDashboard,
   usePreferences,
@@ -56,6 +55,17 @@ import {
   PREFERENCES_ID,
   PRESENCE_ID,
 } from "./constants";
+import { useAppearance } from "./appearance";
+import { reducedMotion } from "./motion";
+import { usePortrait } from "./portrait";
+import {
+  AgentIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  GlobeIcon,
+  Logo,
+} from "./icons";
 import { Recording, RecordingButton } from "./recordings";
 import type * as api_pb from "../../../../rbt/v1alpha1/api/api_pb";
 import type * as dashboard_pb from "../../../../rbt/dashboard/v1/dashboard_pb";
@@ -612,13 +622,20 @@ const NAV_WIDTH = { default: 250, min: 170, max: 520, handle: 14 };
 // it shows needs more to stay on one line.
 const PANE_WIDTH = { default: 380, min: 260, max: 720, handle: 14 };
 
+// The types pane's heights where it sits under the page rather
+// than beside it, collapsing to the same handle. The default and
+// the maximum are shares of the window's height, as `Panel` reads a
+// string, since a window that is stacked is as tall as it happens to
+// be; the minimum is the pane's header and a few lines under it.
+const PANE_HEIGHT = { default: "45", min: 140, max: "80" };
+
 // The sidebar is the first panel of the shell so that the border
 // between it and the document is a `Separator`, which the library
 // drags, keeps within bounds, moves by keyboard and describes to
 // assistive technology.
 
-// A check that took longer than this reads in red at the foot of the
-// sidebar: the watcher is keeping the page waiting.
+// A check that took longer than this reads in red in the status bar:
+// the watcher is keeping the page waiting.
 const SLOW_CHECK_SECONDS = 10;
 
 // How long a check took, in seconds.
@@ -627,9 +644,9 @@ const secondsOfCheck = (check: dashboard_pb.Check): number =>
     ? 0
     : Number(check.took.seconds) + check.took.nanos / 1_000_000_000;
 
-// One line at the foot of the sidebar: when a watcher last checked
-// the developer's files, in red when the check took too long, or that
-// its last check failed, in red, with why.
+// One entry of the status bar: when a watcher last checked the
+// developer's files, in red when the check took too long, or that its
+// last check failed, in red, with why.
 const CheckLine: FC<{
   what: string;
   check: dashboard_pb.Check | undefined;
@@ -668,16 +685,21 @@ const CheckLine: FC<{
   );
 };
 
-// When each watcher last checked the developer's files, at the foot
-// of the sidebar.
-const Checks: FC<{
+// The bar along the foot of the window: whether the page is still
+// hearing from the application, then when each watcher last checked
+// the developer's files. Under both sidebars and the page between
+// them, since what it says is about the dashboard as a whole and not
+// about any one of them.
+const StatusBar: FC<{
+  live: boolean;
   response: dashboard_pb.DashboardGetResponse | undefined;
-}> = ({ response }) => (
-  <div className="checks">
+}> = ({ live, response }) => (
+  <footer className="status-bar">
+    <Connection live={live} />
     <CheckLine what="features" check={response?.featuresCheck} />
-    <CheckLine what="api" check={response?.apiCheck} />
+    <CheckLine what="API" check={response?.apiCheck} />
     <CheckLine what="code" check={response?.codeCheck} />
-  </div>
+  </footer>
 );
 
 // Session storage: the page has sent this tab to sign in once.
@@ -815,11 +837,10 @@ const useFullscreenInHost = (): (() => void) | undefined => {
 };
 
 const RebootBrand: FC<{
-  live: boolean;
   onFullscreen: (() => void) | undefined;
-}> = ({ live, onFullscreen }) => (
+}> = ({ onFullscreen }) => (
   <div className="brand">
-    <img className="brand-logo" src={logo} alt="Reboot logo" />
+    <Logo className="brand-logo" />
     {onFullscreen !== undefined && (
       <button
         type="button"
@@ -829,14 +850,15 @@ const RebootBrand: FC<{
         Fullscreen
       </button>
     )}
-    <Connection live={live} />
   </div>
 );
 
+// Whether the page is still hearing from the application: the first
+// thing in the status bar.
 const Connection: FC<{ live: boolean }> = ({ live }) => (
   <div className={live ? "connection live" : "connection offline"}>
-    {live ? "live" : "offline"}
     <span className="connection-dot" aria-hidden="true" />
+    {live ? "Live" : "Offline"}
   </div>
 );
 
@@ -1241,7 +1263,8 @@ const ToolCard: FC<ToolInGraph> = ({ agent, tool }) => (
     <div className="method-head">
       <span className="method-name">
         <TypeLink className="method-state-type" id={agent.id}>
-          🤖 {agent.name}
+          <AgentIcon className="icon-inline" />
+          {agent.name}
         </TypeLink>
         .
         <MethodLink className="method-link" id={toolId(agent.id, tool.name)}>
@@ -1289,7 +1312,8 @@ const AgentCard: FC<{ name: string }> = ({ name }) => (
     <div className="method-head">
       <span className="method-name">
         <TypeLink className="method-link" id={agentId(name)}>
-          🤖 {name}
+          <AgentIcon className="icon-inline" />
+          {name}
         </TypeLink>
       </span>
     </div>
@@ -1688,7 +1712,7 @@ const AgentPane: FC<{ agent: GraphAgent }> = ({ agent }) => (
     <div className="state-type-head">
       <div className="state-type-heading">
         <h2>
-          <span aria-hidden="true">🤖 </span>
+          <AgentIcon className="icon-inline" />
           {agent.name}
         </h2>
         <PaneAnchor id={agent.id} />
@@ -1787,7 +1811,10 @@ const AgentPane: FC<{ agent: GraphAgent }> = ({ agent }) => (
                     id={agentId(run.agentName)}
                     key={run.agentName}
                   >
-                    <code>🤖 {run.agentName}</code>
+                    <code>
+                      <AgentIcon className="icon-inline" />
+                      {run.agentName}
+                    </code>
                   </TypeLink>
                 ))}
               </div>
@@ -1851,7 +1878,7 @@ const ToolPane: FC<{
         <div className="state-type-heading">
           <h2>
             <TypeLink className="method-state-type" id={agent.id}>
-              <span aria-hidden="true">🤖 </span>
+              <AgentIcon className="icon-inline" />
               {agent.name}
             </TypeLink>
             .<wbr />
@@ -1878,7 +1905,10 @@ const ToolPane: FC<{
               <div className="eyebrow section">called by</div>
               <div className="agent-tool-calls">
                 <TypeLink className="type-link" id={agent.id}>
-                  <code>🤖 {agent.name}</code>
+                  <code>
+                    <AgentIcon className="icon-inline" />
+                    {agent.name}
+                  </code>
                 </TypeLink>
               </div>
             </>
@@ -1993,7 +2023,7 @@ const TypesPane: FC<{
       : agents.find((agent) => agent.id === target.agentId);
   const title =
     foundAgent !== undefined
-      ? `🤖 ${foundAgent.name}${
+      ? `${foundAgent.name}${
           target.tool === undefined ? "" : `.${target.tool}`
         }`
       : target.method === undefined
@@ -2023,7 +2053,10 @@ const TypesPane: FC<{
   return (
     <div className="types-pane">
       <div className="types-pane-header">
-        <span className="types-pane-title">{title}</span>
+        <span className="types-pane-title">
+          {foundAgent !== undefined && <AgentIcon className="icon-inline" />}
+          {title}
+        </span>
         <button
           type="button"
           className="types-hide"
@@ -2031,7 +2064,7 @@ const TypesPane: FC<{
           title="Close the types pane"
           aria-label="Close the types pane"
         >
-          ×
+          <CloseIcon />
         </button>
       </div>
       <div
@@ -2416,7 +2449,7 @@ const CopyScenarioName: FC<{ name: string }> = ({ name }) => {
       }}
     >
       {copied ? (
-        "copied"
+        "Copied"
       ) : (
         <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
           <rect
@@ -2540,7 +2573,9 @@ const ScenarioRow: FC<{
       row.current.getBoundingClientRect().height <= pane.clientHeight;
     row.current.scrollIntoView({
       block: fits ? "nearest" : "start",
-      behavior: "smooth",
+      // A scroll asked for in script is not one the stylesheet's
+      // `prefers-reduced-motion` rule reaches.
+      behavior: reducedMotion() ? "auto" : "smooth",
     });
   };
 
@@ -2599,7 +2634,9 @@ const ScenarioRow: FC<{
         role="button"
         aria-expanded={expanded}
       >
-        <span className="caret scenario-caret">{expanded ? "▾" : "▸"}</span>
+        <span className="caret scenario-caret">
+          <ChevronRightIcon />
+        </span>
         <Pill
           className="eyebrow scenario-keyword"
           label={keyword}
@@ -2924,7 +2961,7 @@ const WebAppToggle: FC<{
     title={title}
     aria-pressed={active}
   >
-    <span aria-hidden="true">🌐</span>
+    <GlobeIcon />
     <span className="visually-hidden">web app</span>
   </button>
 );
@@ -3299,7 +3336,6 @@ const FeatureSummaryCard: FC<{
   const wip = isWip(feature);
   return (
     <section className="feature-summary">
-      <div className="feature-methods-label">feature</div>
       <div className="feature-row-head">
         <PageLink
           className="feature-summary-name"
@@ -3671,13 +3707,31 @@ const Overview: FC<{
 
   const typesPanel = usePanelRef();
 
+  // In a window taller than it is wide, every page is stacked: the
+  // sidebar is a bar across the top, and the types pane sits under
+  // the page rather than beside it. The call graph is the page that
+  // needs the window's whole width, and the other pages are stacked
+  // with it so that the three pages' names stay where they are from
+  // one page to the next. The bar has no room for the features
+  // page's list of features, which the features page itself lists.
+  const stacked = usePortrait();
+
+  // How tall the types pane is while the page is stacked, as a share
+  // of the height, for the next time it opens. Kept for as long as the page is open rather
+  // than with the preferences: those keep the pane's width, which is
+  // a different thing. A ref rather than state: `Panel` reads its
+  // `defaultSize` once, and a new one in the middle of a drag ends
+  // the drag.
+  const paneHeight = useRef(PANE_HEIGHT.default);
+
   useEffect(() => {
     // Never resizes a drawer dragged shut: another tab's stored
-    // width must not pop it open.
-    if (typesPanel.current?.isCollapsed() !== true) {
+    // width must not pop it open. Nor a stacked one, whose size is a
+    // height.
+    if (!stacked && typesPanel.current?.isCollapsed() !== true) {
       typesPanel.current?.resize(paneWidth);
     }
-  }, [paneWidth, typesPanel]);
+  }, [paneWidth, typesPanel, stacked]);
 
   // The narrowest the pane may be dragged: the floor, or what the
   // heading it shows needs to stay on one line when that is more,
@@ -3698,6 +3752,7 @@ const Overview: FC<{
   useEffect(() => {
     const panel = typesPanel.current;
     if (
+      !stacked &&
       !paneCollapsed &&
       panel != null &&
       !panel.isCollapsed() &&
@@ -3705,7 +3760,7 @@ const Overview: FC<{
     ) {
       panel.resize(paneMinWidth);
     }
-  }, [paneMinWidth, paneCollapsed, typesPanel]);
+  }, [paneMinWidth, paneCollapsed, typesPanel, stacked]);
 
   const target = useTarget();
 
@@ -3848,6 +3903,14 @@ const Overview: FC<{
     // closes, not while the developer drags: the drag already moves
     // the panel.
   }, [navWidth, navPanel, paneOpen]);
+
+  // A pane that closes while it is shut opens the next time a type
+  // is chosen: only turning the window makes it again as it was.
+  useEffect(() => {
+    if (!paneOpen) {
+      setPaneCollapsed(false);
+    }
+  }, [paneOpen]);
 
   // The method the graph lights, from the pane's target.
   const chosenMethodId = chosenMethodIdOf(paneTarget);
@@ -4137,6 +4200,21 @@ const Overview: FC<{
     }
   }, [navigationType, location.key, loaded, paneTarget]);
 
+  // Turning the window makes the types pane again, under the page or
+  // beside it, and a body that was just made is at its top. It is
+  // put back where the reader had it, which is the same place in the
+  // text only as nearly as lines that are now longer or shorter
+  // allow.
+  useLayoutEffect(() => {
+    const scrollTop = typesScrollTops.get(location.key);
+    if (scrollTop !== undefined) {
+      typesBody.current?.scrollTo(0, scrollTop);
+    }
+    // Only when the layout changes: an entry being returned to is
+    // restored above, and a new one starts at its top.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stacked]);
+
   // Only until the first read; while reloading, `response` keeps the
   // types last read, so the page shows those instead. The
   // preferences read is waited for too, so the first paint has the
@@ -4165,67 +4243,78 @@ const Overview: FC<{
 
   return (
     <CarriedSearchContext.Provider value={carriedSearch}>
+      {stacked && (
+        <nav className="nav-bar">
+          <RebootBrand onFullscreen={onFullscreen} />
+          <PageSelector isNew={isNew} search={carriedSearch} />
+        </nav>
+      )}
       <Group
-        className="shell"
-        orientation="horizontal"
+        className={stacked ? "shell is-stacked" : "shell"}
+        orientation={stacked ? "vertical" : "horizontal"}
         // The layout also changes when the panel mounts with the stored
-        // width; only a drag or a resize key writes the width back.
+        // width; only a drag or a resize key writes the width back, and
+        // only where what was dragged is a width.
         onLayoutChanged={(_layout, { isUserInteraction }) => {
-          if (isUserInteraction) {
+          if (isUserInteraction && !stacked) {
             onNavResized();
             onPaneResized();
           }
         }}
       >
-        <Panel
-          className="nav-panel"
-          panelRef={navPanel}
-          defaultSize={navWidth}
-          minSize={NAV_WIDTH.min}
-          maxSize={NAV_WIDTH.max}
-          collapsible
-          collapsedSize={NAV_WIDTH.handle}
-          // The two sidebars keep their pixel widths when the window
-          // changes size; the document between them takes the difference.
-          groupResizeBehavior="preserve-pixel-size"
-          onResize={({ inPixels }) => {
-            const width = Math.round(inPixels);
-            setNavCollapsed(width < NAV_WIDTH.min);
-            // A collapsed width is never remembered: the sidebar
-            // reopens at the width it was dragged shut from.
-            if (width >= NAV_WIDTH.min) {
-              onNavResizing(width);
-            }
-          }}
-        >
-          {navCollapsed ? (
-            <button
-              type="button"
-              className="nav-handle"
-              onClick={() => navPanel.current?.expand()}
-              title="Show the sidebar"
-              aria-label="Show the sidebar"
+        {!stacked && (
+          <>
+            <Panel
+              className="nav-panel"
+              panelRef={navPanel}
+              // The sidebar is made again when the page stops being
+              // stacked, and one that was dragged shut stays shut.
+              defaultSize={navCollapsed ? NAV_WIDTH.handle : navWidth}
+              minSize={NAV_WIDTH.min}
+              maxSize={NAV_WIDTH.max}
+              collapsible
+              collapsedSize={NAV_WIDTH.handle}
+              // The two sidebars keep their pixel widths when the window
+              // changes size; the document between them takes the
+              // difference.
+              groupResizeBehavior="preserve-pixel-size"
+              onResize={({ inPixels }) => {
+                const width = Math.round(inPixels);
+                setNavCollapsed(width < NAV_WIDTH.min);
+                // A collapsed width is never remembered: the sidebar
+                // reopens at the width it was dragged shut from.
+                if (width >= NAV_WIDTH.min) {
+                  onNavResizing(width);
+                }
+              }}
             >
-              ›
-            </button>
-          ) : (
-            <>
-              <nav>
-                <RebootBrand live={live} onFullscreen={onFullscreen} />
-                <PageSelector isNew={isNew} search={carriedSearch} />
-                {page === "features" && (
-                  <NavLinks
-                    heading="features"
-                    links={featureLinks}
-                    page="features"
-                  />
-                )}
-              </nav>
-              <Checks response={response} />
-            </>
-          )}
-        </Panel>
-        <Separator className="nav-resizer" />
+              {navCollapsed ? (
+                <button
+                  type="button"
+                  className="nav-handle"
+                  onClick={() => navPanel.current?.expand()}
+                  title="Show the sidebar"
+                  aria-label="Show the sidebar"
+                >
+                  <ChevronRightIcon />
+                </button>
+              ) : (
+                <nav>
+                  <RebootBrand onFullscreen={onFullscreen} />
+                  <PageSelector isNew={isNew} search={carriedSearch} />
+                  {page === "features" && (
+                    <NavLinks
+                      heading="features"
+                      links={featureLinks}
+                      page="features"
+                    />
+                  )}
+                </nav>
+              )}
+            </Panel>
+            <Separator className="nav-resizer" />
+          </>
+        )}
         <Panel className="pane-panel">
           <div
             className={
@@ -4354,25 +4443,49 @@ const Overview: FC<{
           </div>
         </Panel>
         {paneTarget !== undefined && (
-          <>
+          // Keyed by which way the page is laid out, so the pane is
+          // made again when that changes: a `Panel` reads its
+          // `defaultSize` once, and a width is not a height.
+          <Fragment key={stacked ? "below" : "beside"}>
             <Separator className="nav-resizer" />
             <Panel
               className="types-panel"
               panelRef={typesPanel}
-              defaultSize={paneWidth}
-              minSize={paneMinWidth}
-              maxSize={PANE_WIDTH.max}
+              // No narrower than the heading already needs: made with
+              // less than its minimum, the pane is given the difference
+              // out of the sidebar instead of out of the graph. A pane
+              // that was shut when the window turned stays shut.
+              defaultSize={
+                paneCollapsed
+                  ? PANE_WIDTH.handle
+                  : stacked
+                  ? paneHeight.current
+                  : Math.max(paneWidth, paneMinWidth)
+              }
+              minSize={stacked ? PANE_HEIGHT.min : paneMinWidth}
+              maxSize={stacked ? PANE_HEIGHT.max : PANE_WIDTH.max}
               collapsible
               collapsedSize={PANE_WIDTH.handle}
-              groupResizeBehavior="preserve-pixel-size"
-              onResize={({ inPixels }) => {
-                const width = Math.round(inPixels);
-                const collapsed = width <= PANE_WIDTH.handle;
+              // Beside the graph the pane keeps its width when the
+              // window changes size; under it, it keeps its share of
+              // the height, since a shorter window has less of that
+              // to give either of them.
+              groupResizeBehavior={
+                stacked ? "preserve-relative-size" : "preserve-pixel-size"
+              }
+              onResize={({ inPixels, asPercentage }) => {
+                const size = Math.round(inPixels);
+                const collapsed = size <= PANE_WIDTH.handle;
                 setPaneCollapsed(collapsed);
-                // A collapsed width is never remembered: the drawer
-                // reopens at the width it was dragged shut from.
-                if (!collapsed) {
-                  onPaneResizing(width);
+                // A collapsed size is never remembered: the drawer
+                // reopens at the size it was dragged shut from.
+                if (collapsed) {
+                  return;
+                }
+                if (stacked) {
+                  paneHeight.current = String(asPercentage);
+                } else {
+                  onPaneResizing(size);
                 }
               }}
             >
@@ -4380,11 +4493,21 @@ const Overview: FC<{
                 <button
                   type="button"
                   className="types-handle"
-                  onClick={() => typesPanel.current?.expand()}
+                  onClick={() => {
+                    // Stacked, the library brings the drawer back at
+                    // its minimum rather than at the height it was
+                    // shut from, so it is put back at that height.
+                    // Read first: reopening writes the height.
+                    const height = paneHeight.current;
+                    typesPanel.current?.expand();
+                    if (stacked) {
+                      typesPanel.current?.resize(height);
+                    }
+                  }}
                   title="Show the types pane"
                   aria-label="Show the types pane"
                 >
-                  ‹
+                  <ChevronLeftIcon />
                 </button>
               ) : (
                 <div className="types-drawer">
@@ -4395,7 +4518,7 @@ const Overview: FC<{
                     title="Hide the types pane"
                     aria-label="Hide the types pane"
                   >
-                    ›
+                    <ChevronRightIcon />
                   </button>
                   <TypesPane
                     apis={apis}
@@ -4420,9 +4543,10 @@ const Overview: FC<{
                 </div>
               )}
             </Panel>
-          </>
+          </Fragment>
         )}
       </Group>
+      <StatusBar live={live} response={response} />
     </CarriedSearchContext.Provider>
   );
 };
@@ -4463,6 +4587,7 @@ const App: FC = () => {
   });
   const { response } = useGet();
 
+  useAppearance();
   const onFullscreen = useFullscreenInHost();
 
   const onSeen = useCallback(
@@ -4690,6 +4815,7 @@ const FeatureCardAlone: FC<{ entry: FeatureEntry; links: StepLinks }> = ({
 const Card: FC = () => {
   const { useGet } = useDashboard({ id: DASHBOARD_ID });
   const { response } = useGet();
+  useAppearance();
   const request = (useMcpToolData()?.request ?? {}) as {
     feature?: string;
     stateType?: string;
