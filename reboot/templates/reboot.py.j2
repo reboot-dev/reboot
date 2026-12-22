@@ -3526,7 +3526,6 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             Returns whether `event` was accepted: whether a transition
             fired for it."""
             status, accepted = IMPORT_reboot_state_machines_interpreter.run(
-                {{ state.proto.name }}BaseServicer.__state_machine__,
                 servicer=servicer,
                 state=state,
                 status=self._status,

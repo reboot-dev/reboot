@@ -550,18 +550,17 @@ def _take_transition(
 
 
 def run(
-    state_machine: state_machine_pb2.StateMachine,
     *,
     servicer: Any,
     state: Any,
     status: state_machine_pb2.Status,
     event: Optional[Message] = None,
 ) -> tuple[Optional[state_machine_pb2.Status], bool]:
-    """Runs `state_machine`, which is that of `state` and is where
-    `status` says, until it has nothing left to do. Returns the status
-    that the state machine then has, or `None` if that is `status`,
-    which is left as it is, and whether `event` was accepted: whether
-    a transition fired for it.
+    """Runs the state machine of `servicer`, which is that of `state`
+    and is where `status` says, until it has nothing left to do. Returns
+    the status that the state machine then has, or `None` if that is
+    `status`, which is left as it is, and whether `event` was accepted:
+    whether a transition fired for it.
 
     A state machine that has not started starts. Then `event`, if
     there is one, is handled: the `on` transition that fires for it,
@@ -571,9 +570,14 @@ def run(
     transition fires for is dropped. Before the first of those events
     and after each one, every `when` transition that fires is taken.
 
-    `servicer` has the methods that the state machine names, each of
-    which is called with `state`, which it may change. `state_machine`
-    has no problems."""
+    `servicer` has the state machine as its `__state_machine__`, and
+    the methods that the state machine names, each of which is called
+    with `state`, which it may change. The state machine has no
+    problems."""
+    state_machine: state_machine_pb2.StateMachine = (
+        servicer.__state_machine__
+    )
+
     # A state machine without states has nothing to start, and nothing
     # that could fire.
     if len(state_machine.states) == 0:
