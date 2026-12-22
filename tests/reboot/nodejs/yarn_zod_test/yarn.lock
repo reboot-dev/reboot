@@ -438,9 +438,9 @@ __metadata:
   resolution: "@monorepo/backend@workspace:backend"
   dependencies:
     "@monorepo/api": "workspace:*"
-    "@reboot-dev/reboot": "npm:1.7.2"
-    "@reboot-dev/reboot-api": "npm:1.7.2"
-    "@reboot-dev/reboot-std": "npm:1.7.2"
+    "@reboot-dev/reboot": "npm:1.8.0"
+    "@reboot-dev/reboot-api": "npm:1.8.0"
+    "@reboot-dev/reboot-std": "npm:1.8.0"
     tsx: "npm:^4.20.3"
   languageName: unknown
   linkType: soft
@@ -474,46 +474,46 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@reboot-dev/reboot-api@npm:1.7.2":
-  version: 1.7.2
-  resolution: "@reboot-dev/reboot-api@npm:1.7.2"
+"@reboot-dev/reboot-api@npm:1.8.0":
+  version: 1.8.0
+  resolution: "@reboot-dev/reboot-api@npm:1.8.0"
   dependencies:
     "@scarf/scarf": "npm:1.4.0"
     typescript: "npm:5.4.5"
     zod: "npm:^3.25.51 || ^4.0.0"
   peerDependencies:
     "@bufbuild/protobuf": 1.10.1
-  checksum: 10c0/682d11fb7da7bdc0486b7475ebd19209d395a85e9d03a92241f011f3b68b78d936301391cd66a002b0d82ccab02fdca071f950bab5f9aa0de137af241eb21f86
+  checksum: 10c0/aeaa7b687d9c616b5489695e1b5b5504aaf5ce6ae4687b5c8f32db409d8627856aaa6795a0732fe16f08dc1dfedac775f0ef49160cf61338e6609363bc21a446
   languageName: node
   linkType: hard
 
-"@reboot-dev/reboot-std-api@npm:1.7.2":
-  version: 1.7.2
-  resolution: "@reboot-dev/reboot-std-api@npm:1.7.2"
+"@reboot-dev/reboot-std-api@npm:1.8.0":
+  version: 1.8.0
+  resolution: "@reboot-dev/reboot-std-api@npm:1.8.0"
   dependencies:
     "@scarf/scarf": "npm:1.4.0"
-  checksum: 10c0/7e457606896dd05b77cda9c97e175b3df8a8dcdea77c0779dcca377c3e369c5dc9a8c6a6bfb818d7d75283a8c11b5af0a97f43a1062a5a6ea3a6599ce6b952c0
+  checksum: 10c0/6c6faece30f32754a34aa957e8fb28dcf9cdf763663a4b5b2bcc11da9659efb6f182a0c3a6b0dd1864a5d091cf7a2684278bfd17663b462b62b204cd38251050
   languageName: node
   linkType: hard
 
-"@reboot-dev/reboot-std@npm:1.7.2":
-  version: 1.7.2
-  resolution: "@reboot-dev/reboot-std@npm:1.7.2"
+"@reboot-dev/reboot-std@npm:1.8.0":
+  version: 1.8.0
+  resolution: "@reboot-dev/reboot-std@npm:1.8.0"
   dependencies:
-    "@reboot-dev/reboot": "npm:1.7.2"
-    "@reboot-dev/reboot-std-api": "npm:1.7.2"
+    "@reboot-dev/reboot": "npm:1.8.0"
+    "@reboot-dev/reboot-std-api": "npm:1.8.0"
     "@scarf/scarf": "npm:1.4.0"
-  checksum: 10c0/b7354dfd352954d389de1b308a45422f10a966b7a3f25dc82505a1a88e6aeb518563f556a02144094d3ebbc28f9c954cdccdb21d5c6f24bac4ae733dc9ece76e
+  checksum: 10c0/2d6db5c9a03eca6cf33bc91181ce352240d2dcef5d3ee6fa55d33ef91055bf42f28ca1b561cbe359f7937e8dff472baa8c16439191ffa265954d3befde8e1110
   languageName: node
   linkType: hard
 
-"@reboot-dev/reboot@npm:1.7.2":
-  version: 1.7.2
-  resolution: "@reboot-dev/reboot@npm:1.7.2"
+"@reboot-dev/reboot@npm:1.8.0":
+  version: 1.8.0
+  resolution: "@reboot-dev/reboot@npm:1.8.0"
   dependencies:
     "@bufbuild/protoc-gen-es": "npm:1.10.1"
     "@bufbuild/protoplugin": "npm:1.10.1"
-    "@reboot-dev/reboot-api": "npm:1.7.2"
+    "@reboot-dev/reboot-api": "npm:1.8.0"
     "@scarf/scarf": "npm:1.4.0"
     "@standard-schema/spec": "npm:1.0.0"
     chalk: "npm:^4.1.2"
@@ -534,7 +534,7 @@ __metadata:
     rbt: rbt.js
     rbt-esbuild: rbt-esbuild.js
     zod-to-proto: zod-to-proto.js
-  checksum: 10c0/81a1b1995ebd786939aa62ba37f3b86971741bb36ddf02b71026088089a0c899102d4500e0e8227c93fc7ca63fe24daab93a90f158039083dc91903a075147b8
+  checksum: 10c0/7013c5e3d6248bbaa5f1fef2be12c7edc0deda9e4e0ec47cc3ea6e5109cfcca88454ef2fde962861ae4cd2dce8de85eb9017efeeb82e7d36617e60a9772d2ffa
   languageName: node
   linkType: hard
 
