@@ -30,16 +30,18 @@ message Turnstile {
       name: "LOCKED"
       transitions {
         on {
-          event: "tests.reboot.state_machines.Coin"
           guard {
             description: "The coin is at least the fare"
             inline { method: "is_enough" }
           }
-          to: "UNLOCKED"
-          actions {
-            call {
-              description: "Count"
-              inline { method: "count" }
+          event {
+            name: "tests.reboot.state_machines.Coin"
+            to: "UNLOCKED"
+            actions {
+              call {
+                description: "Count"
+                inline { method: "count" }
+              }
             }
           }
         }
@@ -48,7 +50,7 @@ message Turnstile {
     states {
       name: "UNLOCKED"
       transitions {
-        on { event: "tests.reboot.state_machines.Pushed" to: "LOCKED" }
+        on { event { name: "tests.reboot.state_machines.Pushed" to: "LOCKED" } }
       }
     }
   };

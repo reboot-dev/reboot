@@ -36,21 +36,23 @@ STATE_MACHINE = text_format.Parse(
         exit { generate { event: "tests.reboot.state_machines.Settled" } }
         transitions {
           on {
-            event: "tests.reboot.state_machines.Paid"
             guard {
               description: "The coin is at least the fare"
               inline { method: "is_enough" }
             }
-            actions {
-              call {
-                description: "Record"
-                inline {
-                  method: "record"
-                  generates: "tests.reboot.state_machines.Refunded"
+            event {
+              name: "tests.reboot.state_machines.Paid"
+              actions {
+                call {
+                  description: "Record"
+                  inline {
+                    method: "record"
+                    generates: "tests.reboot.state_machines.Refunded"
+                  }
                 }
               }
+              to: "CLOSED"
             }
-            to: "CLOSED"
           }
         }
         transitions {
@@ -72,25 +74,31 @@ STATE_MACHINE = text_format.Parse(
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.Paid"
-          actions {
-            call { description: "Late" inline { method: "pay_late" } }
+          event {
+            name: "tests.reboot.state_machines.Paid"
+            actions {
+              call { description: "Late" inline { method: "pay_late" } }
+            }
           }
         }
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.Refunded"
-          actions {
-            call { description: "Refund" inline { method: "refund" } }
+          event {
+            name: "tests.reboot.state_machines.Refunded"
+            actions {
+              call { description: "Refund" inline { method: "refund" } }
+            }
           }
         }
       }
       transitions {
         on {
-          event: "tests.reboot.state_machines.Settled"
-          actions {
-            call { description: "Settle" inline { method: "settle" } }
+          event {
+            name: "tests.reboot.state_machines.Settled"
+            actions {
+              call { description: "Settle" inline { method: "settle" } }
+            }
           }
         }
       }
@@ -208,7 +216,9 @@ class RunTest(unittest.TestCase):
         state_machine = text_format.Parse(
             """
             events: "tests.reboot.state_machines.Paid"
-            transitions { on { event: "tests.reboot.state_machines.Paid" } }
+            transitions {
+              on { event { name: "tests.reboot.state_machines.Paid" } }
+            }
             """,
             state_machine_pb2.StateMachine(),
         )
@@ -420,9 +430,11 @@ class RunTest(unittest.TestCase):
               }
               transitions {
                 on {
-                  event: "tests.reboot.state_machines.Paid"
-                  actions {
-                    call { description: "Late" inline { method: "pay_late" } }
+                  event {
+                    name: "tests.reboot.state_machines.Paid"
+                    actions {
+                      call { description: "Late" inline { method: "pay_late" } }
+                    }
                   }
                 }
               }
@@ -532,10 +544,12 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     states {
       name: "OPEN"
       transitions {
-        on { event: "tests.reboot.state_machines.Paid" to: "CLOSED" }
+        on { event { name: "tests.reboot.state_machines.Paid" to: "CLOSED" } }
       }
       transitions {
-        on { event: "tests.reboot.state_machines.Refunded" to: "REVIEW" }
+        on {
+          event { name: "tests.reboot.state_machines.Refunded" to: "REVIEW" }
+        }
       }
     }
     states {

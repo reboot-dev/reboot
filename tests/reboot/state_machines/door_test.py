@@ -108,10 +108,12 @@ class DoorTest(unittest.TestCase):
               name: "CLOSED"
               transitions {
                 on {
-                  event: "tests.reboot.state_machines.door_test.Opened"
+                  event {
+                    name: "tests.reboot.state_machines.door_test.Opened"
+                  }
                 }
               }
-              transitions { on { event: "google.protobuf.Empty" } }
+              transitions { on { event { name: "google.protobuf.Empty" } } }
             }
             """,
             state_machine_pb2.StateMachine(),

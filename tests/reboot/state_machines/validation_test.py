@@ -31,11 +31,13 @@ class ValidationTest(unittest.TestCase):
               states {
                 name: "PENDING"
                 transitions {
-                  on { event: "shop.v1.Paid" to: "OPEN/SHIPPING" }
+                  on { event { name: "shop.v1.Paid" to: "OPEN/SHIPPING" } }
                 }
               }
               states { name: "SHIPPING" }
-              transitions { on { event: "shop.v1.Shipped" to: "SHIPPED" } }
+              transitions {
+                on { event { name: "shop.v1.Shipped" to: "SHIPPED" } }
+              }
             }
             states { name: "SHIPPED" }
             """,
@@ -173,7 +175,9 @@ class ValidationTest(unittest.TestCase):
               name: "OPEN"
               initial: "WAITING"
               states { name: "WAITING" }
-              transitions { on { event: "shop.v1.Closed" to: "CLOSED" } }
+              transitions {
+                on { event { name: "shop.v1.Closed" to: "CLOSED" } }
+              }
             }
             states {
               name: "CLOSED"
@@ -200,7 +204,9 @@ class ValidationTest(unittest.TestCase):
             }
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPED" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPED" } }
+              }
             }
             states { name: "SHIPPED" }
             states { name: "CANCELLED" }
@@ -231,7 +237,9 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPED" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPED" } }
+              }
               transitions {}
             }
             states { name: "SHIPPED" }
@@ -249,7 +257,7 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions { on { to: "CANCELLED" } }
+            transitions { on { event { to: "CANCELLED" } } }
             states { name: "PENDING" }
             states { name: "CANCELLED" }
             """,
@@ -265,7 +273,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { to: "SHIPPED" } }
+              transitions { on { event { to: "SHIPPED" } } }
             }
             states { name: "SHIPPED" }
             """,
@@ -386,12 +394,14 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid in full"
                     inline { method: "paid_in_full" }
                   }
-                  to: "SHIPPED"
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPED"
+                  }
                 }
               }
             }
@@ -409,9 +419,11 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard { inline { method: "paid_in_full" } }
-                  to: "SHIPPED"
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPED"
+                  }
                 }
               }
             }
@@ -435,12 +447,14 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid in full"
                     inline {}
                   }
-                  to: "SHIPPED"
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPED"
+                  }
                 }
               }
             }
@@ -463,7 +477,10 @@ class ValidationTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             initial: "PENDING"
             transitions {
-              on { event: "shop.v1.Cancelled" guard {} to: "CANCELLED" }
+              on {
+                guard {}
+                event { name: "shop.v1.Cancelled" to: "CANCELLED" }
+              }
             }
             states { name: "PENDING" }
             states { name: "CANCELLED" }
@@ -484,7 +501,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Opened"
             initial: "PENDING"
-            transitions { on { event: "shop.v1.Opened" } }
+            transitions { on { event { name: "shop.v1.Opened" } } }
             entry {
               call { description: "Open" inline { method: "open" } }
             }
@@ -535,7 +552,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Left"
             initial: "PENDING"
-            transitions { on { event: "shop.v1.Left" } }
+            transitions { on { event { name: "shop.v1.Left" } } }
             exit {
               call { description: "Close" inline { method: "close" } }
             }
@@ -587,7 +604,7 @@ class ValidationTest(unittest.TestCase):
             events: "shop.v1.Refunded"
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions { on { event: "shop.v1.Refunded" } }
+            transitions { on { event { name: "shop.v1.Refunded" } } }
             transitions {
               when {
                 description: "Cancelled"
@@ -600,12 +617,14 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
-                  to: "CANCELLED"
-                  actions {
-                    call {
-                      description: "Record the payment"
-                      inline { method: "record_payment" }
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "CANCELLED"
+                    actions {
+                      call {
+                        description: "Record the payment"
+                        inline { method: "record_payment" }
+                      }
                     }
                   }
                 }
@@ -624,7 +643,7 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "PENDING"
               transitions {
-                on { event: "shop.v1.Paid" to: "SHIPPED" actions {} }
+                on { event { name: "shop.v1.Paid" to: "SHIPPED" actions {} } }
               }
             }
             states { name: "SHIPPED" }
@@ -705,9 +724,11 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
-                  to: "SHIPPED"
-                  actions { call { inline { method: "record_payment" } } }
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPED"
+                    actions { call { inline { method: "record_payment" } } }
+                  }
                 }
               }
             }
@@ -819,9 +840,11 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
-                  to: "SHIPPED"
-                  actions { generate {} }
+                  event {
+                    name: "shop.v1.Paid"
+                    to: "SHIPPED"
+                    actions { generate {} }
+                  }
                 }
               }
             }
@@ -880,7 +903,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Refunded"
             initial: "CANCELLED"
-            transitions { on { event: "shop.v1.Refunded" } }
+            transitions { on { event { name: "shop.v1.Refunded" } } }
             states {
               name: "CANCELLED"
               final: true
@@ -898,7 +921,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Refunded"
             initial: "CANCELLED"
-            transitions { on { event: "shop.v1.Refunded" } }
+            transitions { on { event { name: "shop.v1.Refunded" } } }
             states {
               name: "CANCELLED"
               final: true
@@ -923,7 +946,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Refunded"
             initial: "CANCELLED"
-            transitions { on { event: "shop.v1.Refunded" } }
+            transitions { on { event { name: "shop.v1.Refunded" } } }
             states {
               name: "CANCELLED"
               final: true
@@ -947,7 +970,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Refunded"
             initial: "CANCELLED"
-            transitions { on { event: "shop.v1.Refunded" } }
+            transitions { on { event { name: "shop.v1.Refunded" } } }
             exit { generate { event: "shop.v1.Refunded" } }
             states { name: "CANCELLED" }
             """,
@@ -968,7 +991,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Refunded"
             initial: "CANCELLED"
-            transitions { on { event: "shop.v1.Refunded" } }
+            transitions { on { event { name: "shop.v1.Refunded" } } }
             exit {
               call {
                 description: "Refund"
@@ -1013,7 +1036,7 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Left"
             initial: "CANCELLED"
-            transitions { on { event: "shop.v1.Left" } }
+            transitions { on { event { name: "shop.v1.Left" } } }
             states {
               name: "CANCELLED"
               final: true
@@ -1041,7 +1064,9 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "CANCELLED"
               final: true
-              transitions { on { event: "shop.v1.Reopened" to: "PENDING" } }
+              transitions {
+                on { event { name: "shop.v1.Reopened" to: "PENDING" } }
+              }
             }
             """,
         )
@@ -1078,7 +1103,9 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPED" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPED" } }
+              }
             }
             states { name: "SHIPPED" }
             """,
@@ -1095,7 +1122,7 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions { on { event: "shop.v1.Left" } }
+            transitions { on { event { name: "shop.v1.Left" } } }
             states {
               name: "PENDING"
               exit { generate { event: "shop.v1.Left" } }
@@ -1115,18 +1142,20 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions { on { event: "shop.v1.PaidInFull" } }
+            transitions { on { event { name: "shop.v1.PaidInFull" } } }
             states {
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
-                  actions {
-                    call {
-                      description: "Record the payment"
-                      inline {
-                        method: "record_payment"
-                        generates: "shop.v1.PaidInFull"
+                  event {
+                    name: "shop.v1.Paid"
+                    actions {
+                      call {
+                        description: "Record the payment"
+                        inline {
+                          method: "record_payment"
+                          generates: "shop.v1.PaidInFull"
+                        }
                       }
                     }
                   }
@@ -1147,10 +1176,14 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+            transitions {
+              on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+            }
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Cancelled" to: "CANCELLED" } }
+              transitions {
+                on { event { name: "shop.v1.Cancelled" to: "CANCELLED" } }
+              }
             }
             states { name: "CANCELLED" }
             """,
@@ -1254,12 +1287,14 @@ class ValidationTest(unittest.TestCase):
               states {
                 name: "CREATING"
                 transitions {
-                  on { event: "shop.v1.Created" to: "FOO/WAITING" }
+                  on { event { name: "shop.v1.Created" to: "FOO/WAITING" } }
                 }
               }
               states {
                 name: "WAITING"
-                transitions { on { event: "shop.v1.Finished" to: "BAR" } }
+                transitions {
+                  on { event { name: "shop.v1.Finished" to: "BAR" } }
+                }
               }
             }
             states { name: "BAR" }
@@ -1279,7 +1314,9 @@ class ValidationTest(unittest.TestCase):
               initial: "CREATING"
               states {
                 name: "CREATING"
-                transitions { on { event: "shop.v1.Created" to: "WAITING" } }
+                transitions {
+                  on { event { name: "shop.v1.Created" to: "WAITING" } }
+                }
               }
               states { name: "WAITING" }
             }
@@ -1300,7 +1337,9 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPING" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPING" } }
+              }
             }
             states { name: "SHIPPING" }
             """,
@@ -1343,7 +1382,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" } }
+              transitions { on { event { name: "shop.v1.Paid" } } }
             }
             """,
         )
@@ -1378,13 +1417,15 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
-                  actions {
-                    call {
-                      description: "Record the payment"
-                      inline {
-                        method: "record_payment"
-                        generates: "shop.v1.PaidInFull"
+                  event {
+                    name: "shop.v1.Paid"
+                    actions {
+                      call {
+                        description: "Record the payment"
+                        inline {
+                          method: "record_payment"
+                          generates: "shop.v1.PaidInFull"
+                        }
                       }
                     }
                   }
@@ -1412,14 +1453,16 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "PENDING"
               exit { generate { event: "shop.v1.TimedOut" } }
-              transitions { on { event: "shop.v1.Closed" to: "CLOSING" } }
+              transitions {
+                on { event { name: "shop.v1.Closed" to: "CLOSING" } }
+              }
             }
             states {
               name: "CLOSING"
               initial: "EXPIRING"
               states {
                 name: "EXPIRING"
-                transitions { on { event: "shop.v1.TimedOut" } }
+                transitions { on { event { name: "shop.v1.TimedOut" } } }
               }
             }
             """,
@@ -1458,15 +1501,17 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid"
                     inline { method: "pay" }
                   }
-                  actions {
-                    call {
-                      description: "Record the payment"
-                      inline { method: "pay" }
+                  event {
+                    name: "shop.v1.Paid"
+                    actions {
+                      call {
+                        description: "Record the payment"
+                        inline { method: "pay" }
+                      }
                     }
                   }
                 }
@@ -1497,14 +1542,16 @@ class ValidationTest(unittest.TestCase):
               }
               transitions {
                 on {
-                  event: "shop.v1.Paid"
-                  actions {
-                    call {
-                      description: "Record the payment"
-                      inline { method: "record" }
+                  event {
+                    name: "shop.v1.Paid"
+                    actions {
+                      call {
+                        description: "Record the payment"
+                        inline { method: "record" }
+                      }
                     }
+                    to: "PAID"
                   }
-                  to: "PAID"
                 }
               }
               transitions {
@@ -1548,7 +1595,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" } }
+              transitions { on { event { name: "shop.v1.Paid" } } }
             }
             """,
         )
@@ -1563,7 +1610,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" } }
+              transitions { on { event { name: "shop.v1.Paid" } } }
             }
             """,
         )
@@ -1583,7 +1630,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" } }
+              transitions { on { event { name: "shop.v1.Paid" } } }
             }
             """,
         )
@@ -1604,7 +1651,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" } }
+              transitions { on { event { name: "shop.v1.Paid" } } }
             }
             """,
         )
@@ -1644,8 +1691,8 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" } }
-              transitions { on { event: "shop.v1.Refunded" } }
+              transitions { on { event { name: "shop.v1.Paid" } } }
+              transitions { on { event { name: "shop.v1.Refunded" } } }
             }
             """,
         )
@@ -1667,10 +1714,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid"
                     inline { method: "pay" }
+                  }
+                  event {
+                    name: "shop.v1.Paid"
                   }
                 }
               }
@@ -1698,10 +1747,12 @@ class ValidationTest(unittest.TestCase):
               exit { call { description: "Check" inline { method: "check" } } }
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order is in order"
                     inline { method: "check" }
+                  }
+                  event {
+                    name: "shop.v1.Paid"
                   }
                 }
               }
@@ -1750,19 +1801,23 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The shop is open"
                     inline { method: "is_open" }
+                  }
+                  event {
+                    name: "shop.v1.Paid"
                   }
                 }
               }
               transitions {
                 on {
-                  event: "shop.v1.Refunded"
                   guard {
                     description: "The shop is open"
                     inline { method: "is_open" }
+                  }
+                  event {
+                    name: "shop.v1.Refunded"
                   }
                 }
               }
@@ -1779,11 +1834,15 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              transitions { on { event: "shop.v1.Paid" to: "SHIPPED" } }
+              transitions {
+                on { event { name: "shop.v1.Paid" to: "SHIPPED" } }
+              }
             }
             states {
               name: "PACKING"
-              transitions { on { event: "shop.v1.Packed" to: "SHIPPED" } }
+              transitions {
+                on { event { name: "shop.v1.Packed" to: "SHIPPED" } }
+              }
             }
             states { name: "SHIPPED" final: true }
             """,
@@ -1826,7 +1885,9 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "PENDING"
               transitions {
-                on { event: "shop.v1.Cancelled" to: "CLOSED/REFUNDING" }
+                on {
+                  event { name: "shop.v1.Cancelled" to: "CLOSED/REFUNDING" }
+                }
               }
             }
             states {
@@ -1857,7 +1918,9 @@ class ValidationTest(unittest.TestCase):
             states { name: "PENDING" }
             states {
               name: "PACKING"
-              transitions { on { event: "shop.v1.Packed" to: "SHIPPED" } }
+              transitions {
+                on { event { name: "shop.v1.Packed" to: "SHIPPED" } }
+              }
             }
             states { name: "SHIPPED" }
             """,
@@ -1951,7 +2014,9 @@ class ValidationTest(unittest.TestCase):
               name: "CLOSED"
               initial: "ARCHIVED"
               states { name: "ARCHIVED" final: true }
-              transitions { on { event: "shop.v1.Reopened" to: "OPEN" } }
+              transitions {
+                on { event { name: "shop.v1.Reopened" to: "OPEN" } }
+              }
             }
             states { name: "OPEN" }
             """,
@@ -1973,10 +2038,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid in full"
                     inline { method: "IsPaidInFull" }
+                  }
+                  event {
+                    name: "shop.v1.Paid"
                   }
                 }
               }
@@ -2069,15 +2136,17 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  event: "shop.v1.Paid"
                   guard {
                     description: "The order has been paid in full"
                     inline { method: "is_paid_in_full" }
                   }
-                  actions {
-                    call {
-                      description: "Record the payment"
-                      inline { method: "record_payment" }
+                  event {
+                    name: "shop.v1.Paid"
+                    actions {
+                      call {
+                        description: "Record the payment"
+                        inline { method: "record_payment" }
+                      }
                     }
                   }
                 }

@@ -251,7 +251,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
 
             for on in on_transitions(state_machine):
                 if on.HasField("guard"):
-                    event_type = python_type_of_event(on.event)
+                    event_type = python_type_of_event(on.event.name)
                     event_types = state_machine_guards.setdefault(
                         on.guard.inline.method,
                         [],
@@ -284,8 +284,8 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         generated_event_types.append(generated_event_type)
 
             for on in on_transitions(state_machine):
-                event_type = python_type_of_event(on.event)
-                for action in on.actions:
+                event_type = python_type_of_event(on.event.name)
+                for action in on.event.actions:
                     if action.WhichOneof("action") == "call":
                         state_machine_call = state_machine_calls[
                             action.call.inline.method]
