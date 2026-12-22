@@ -1,279 +1,543 @@
-/**
- * Any CSS included here will be global. The classic template
- * bundles Infima by default. Infima is a CSS framework designed to
- * work well for content-centric websites.
+/*
+ * The look of reboot.dev on the docs: its colors, type and controls,
+ * from the custom properties in `../site/tokens.css`, applied to
+ * Docusaurus's own markup and to Infima, the framework its theme is
+ * built on.
  */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-  padding: 40px;
+:root {
+  --ifm-background-color: var(--color-page);
+  --ifm-font-color-base: var(--color-ink);
+  --ifm-font-color-secondary: var(--color-text-muted);
+  --ifm-color-primary: var(--color-ink);
+  --ifm-font-family-base: var(--font-sans);
+  --ifm-font-family-monospace: var(--font-mono);
+  --ifm-font-size-base: var(--text-body);
+  --ifm-line-height-base: var(--leading-body);
+  --ifm-font-weight-semibold: var(--weight-semibold);
+  --ifm-font-weight-bold: var(--weight-semibold);
+  --ifm-leading: var(--space-5);
+  --ifm-global-radius: var(--radius-sm);
+  --ifm-global-shadow-lw: none;
+  --ifm-hr-background-color: var(--color-hairline);
+  --ifm-hr-height: 1px;
+  --ifm-container-width: calc(var(--column) + 2 * var(--gutter));
+  --ifm-container-width-xl: var(--ifm-container-width);
+  --ifm-toc-border-color: var(--color-hairline);
+  --ifm-color-emphasis-300: var(--color-border);
+
+  --ifm-heading-color: var(--color-ink);
+  --ifm-heading-font-family: var(--font-display);
+  --ifm-heading-font-weight: var(--weight-medium);
+
+  --ifm-link-color: inherit;
+  --ifm-link-hover-color: var(--color-green-ink);
+  --ifm-link-decoration: underline;
+
+  --ifm-code-font-size: 0.92em;
+  --ifm-code-border-radius: var(--radius-md);
+  --ifm-pre-padding: var(--space-5);
+  --ifm-pre-line-height: var(--leading-code);
+
+  --ifm-table-border-color: var(--color-hairline);
+  --ifm-table-stripe-background: transparent;
+  --ifm-table-head-color: var(--color-ink);
+  --ifm-table-cell-padding: var(--space-2) var(--space-3);
+
+  --ifm-menu-color: var(--color-text-muted);
+  --ifm-menu-color-active: var(--color-ink);
+  --ifm-menu-color-background-active: transparent;
+  --ifm-menu-color-background-hover: transparent;
+
+  --docusaurus-highlighted-code-line-bg: var(--code-bar);
 }
 
-@media screen and (max-width: 767px) {
-  body {
-    padding: 10px;
+html {
+  color-scheme: light;
+  background: var(--color-page);
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
   }
 }
 
-.breadcrumbs {
+a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--color-border-strong);
+  transition: color var(--duration-fast) var(--ease-out);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+::selection {
+  background: var(--color-green);
+  color: var(--color-ink);
+}
+
+/* The page column, as wide as the rest of the site's. */
+.wrap {
+  width: 100%;
+  max-width: calc(var(--column) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: max(var(--gutter), env(safe-area-inset-left))
+    max(var(--gutter), env(safe-area-inset-right));
+}
+
+/* The same column on the search and not-found pages. */
+.container {
+  padding-inline: var(--gutter);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Buttons. A link or a button element takes `.btn` plus a variant. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 18px;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  transition: background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.btn-primary,
+.btn-primary:hover {
+  color: var(--color-page);
+  background: var(--color-ink);
+  border-color: var(--color-ink);
+}
+
+.btn-primary:hover {
+  background: var(--color-ink-hover);
+  border-color: var(--color-ink-hover);
+}
+
+.btn-small {
+  height: var(--control-height-small);
+  padding: 0 14px;
+  font-size: var(--text-small);
+}
+
+/* The words of a page. */
+.markdown {
+  --ifm-h1-vertical-rhythm-bottom: 0;
+}
+
+.markdown h1:first-child {
+  margin: 0 0 var(--space-8);
+  font-size: var(--text-h1);
+  line-height: var(--leading-h1);
+  letter-spacing: var(--tracking-h1);
+  text-wrap: balance;
+}
+
+.markdown > h1:not(:first-child),
+.markdown > h2,
+.markdown > h3,
+.markdown > h4 {
+  margin: var(--space-12) 0 var(--space-4);
+  text-wrap: balance;
+}
+
+.markdown h1:not(:first-child),
+.markdown h2 {
+  font-size: 30px;
+  line-height: var(--leading-h2);
+  letter-spacing: var(--tracking-h2);
+}
+
+.markdown h3 {
+  font-size: var(--text-h3);
+  line-height: var(--leading-h3);
+}
+
+.markdown h4 {
+  font-size: var(--text-body);
+  line-height: var(--leading-h3);
+}
+
+.markdown > h3,
+.markdown > h4 {
+  margin-top: var(--space-8);
+}
+
+.markdown :where(h1, h2, h3, h4) code {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.markdown :where(p, ul, ol) {
+  margin-bottom: var(--space-4);
+}
+
+.markdown :where(ul, ol) {
+  padding-left: var(--space-6);
+}
+
+.markdown li + li {
+  margin-top: var(--space-2);
+}
+
+.hash-link {
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+/* Inline code sits on a white chip with a hairline around it. */
+:not(pre) > code {
+  padding: 0.08em 0.35em;
+  vertical-align: baseline;
+  color: var(--color-ink);
+  background: var(--color-code-inline);
+  border: 1px solid var(--color-hairline);
+  border-radius: 4px;
+}
+
+.markdown table {
+  display: table;
+  width: 100%;
+  font-size: var(--text-small);
+}
+
+.markdown :where(th, td) {
+  text-align: left;
+  vertical-align: top;
+  border: 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.markdown thead tr {
+  background: none;
+  border: 0;
+}
+
+/* On a phone, a table wider than the screen scrolls by itself. */
+@media (max-width: 700px) {
+  .markdown table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+/* Code blocks. */
+.theme-code-block pre {
+  font-size: var(--text-code);
+  tab-size: 4;
+}
+
+.theme-code-block pre code {
+  font-size: inherit;
+}
+
+.theme-code-block [class*="codeBlockTitle"] {
+  padding: var(--space-2) var(--space-5);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  color: var(--code-comment);
+  background: var(--code-bar);
+  border-bottom: 0;
+}
+
+.theme-code-block [class*="buttonGroup"] button {
+  border-color: transparent;
+  background: var(--code-bar);
+}
+
+/* Tabs: a hairline rule, with a green bar under the open tab. */
+.tabs {
+  padding: 0;
+  gap: var(--space-5);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-muted);
+  box-shadow: inset 0 -1px var(--color-border);
+}
+
+.tabs__item {
+  padding: var(--space-2) 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+
+.tabs__item:hover {
+  color: var(--color-ink);
+  background: none;
+}
+
+.tabs__item--active {
+  font-weight: var(--weight-medium);
+  color: var(--color-ink);
+  border-bottom-color: var(--color-green);
+}
+
+/* Callouts: a panel, tinted when it recommends or warns. */
+.theme-admonition {
+  margin-bottom: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.theme-admonition-tip {
+  background: var(--color-green-wash);
+}
+
+.theme-admonition-warning,
+.theme-admonition-caution,
+.theme-admonition-danger {
+  background: #fbefdc;
+}
+
+.theme-admonition [class*="admonitionHeading"] {
+  margin-bottom: var(--space-1);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-body);
+  text-transform: none;
+}
+
+.theme-admonition [class*="admonitionHeading"]::first-letter {
+  text-transform: uppercase;
+}
+
+.theme-admonition [class*="admonitionIcon"] {
   display: none;
 }
 
-.menu__link {
+/* The side menu: one rail down its left, marked green at the current
+   page. Deeper pages are indented within the link, so the rail stays
+   straight. */
+.menu {
+  padding: 0;
+  font-weight: var(--weight-regular);
+}
+
+.menu__list .menu__list {
+  margin-top: 0;
+  padding-left: 0;
+}
+
+.menu__list-item:not(:first-child) {
+  margin-top: 0;
+}
+
+.menu__list-item-collapsible:hover {
+  background: none;
+}
+
+.menu__link,
+.menu__link:hover {
+  padding: 6px var(--space-2) 6px var(--space-3);
+  font-size: var(--text-small);
+  line-height: 1.35;
+  text-decoration: none;
+  border-left: 2px solid var(--color-hairline);
   border-radius: 0;
 }
 
-.clean-btn {
-  border-radius: 0;
+.menu__list .menu__list .menu__link {
+  padding-left: var(--space-6);
 }
-.navbar {
-  border-bottom: 1px solid var(--ifm-menu-color-background-active);
+
+.menu__list .menu__list .menu__list .menu__link {
+  padding-left: 36px;
 }
 
 .menu__link:hover {
-  color: var(--ifm-menu-color-active);
+  color: var(--color-ink);
+  border-left-color: var(--color-ink-46);
 }
 
-.menu__link--active {
-  color: var(--ifm-menu-color-active);
+/* A group's name and a page outside any group, in ink to stand over the
+   pages the groups hold. */
+.menu__list-item-collapsible .menu__link,
+.theme-doc-sidebar-item-link-level-1 .menu__link {
+  color: var(--color-ink);
 }
 
-.menu__link--sublist-caret {
-  color: var(--ifm-menu-color-background-active);
+.menu__link--active[aria-current="page"] {
+  font-weight: var(--weight-semibold);
+  background: #e6f2dc;
+  border-left-color: var(--color-green-ink);
 }
 
+.menu__link--sublist-caret::after,
+.menu__caret::before {
+  width: 12px;
+  height: 12px;
+  background: var(--color-text-muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M2 6.5 5 3.5 8 6.5'/%3E%3C/svg%3E")
+    center / 10px 10px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M2 6.5 5 3.5 8 6.5'/%3E%3C/svg%3E")
+    center / 10px 10px no-repeat;
+  filter: none;
+}
+
+.menu__caret {
+  padding: 0 var(--space-2);
+}
+
+/* A page's headings, on its right. */
 .table-of-contents {
-  border-left: 1px solid var(--ifm-menu-color-background-active);
+  padding: 0 0 0 var(--space-3);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
-main {
-  border-left: 1px solid white;
-}
-
-.table-of-contents ul li a {
-  color: var(--ifm-menu-color-background-active);
-}
-
-.table-of-contents .toc-highlight {
-  color: var(--ifm-menu-color-background-active);
-}
-
-@media screen and (max-width: 996px) {
-  main {
-    border-left: none;
-  }
-
-  .theme-doc-toc-mobile .clean-btn {
-    color: var(--ifm-menu-color-active);
-  }
-
-  .theme-doc-toc-mobile .clean-btn::after {
-    color: black;
-  }
-
-  .table-of-contents ul li a {
-    color: var(--ifm-menu-color-active);
-  }
-
-  .navbar-sidebar button {
-    background: none;
-  }
-}
-
-/* You can override the default Infima variables here. */
-:root {
-  --ifm-global-radius: 0;
-  --docs-color-text: #000000;
-  --docs-color-text-100: #646464;
-  --ifm-toc-border-color: #103761;
-  --ifm-toc-link-color: #a8deac;
-  /* --ifm-menu-color-background-active */
-
-  --ifm-color-primary: #103761;
-  --ifm-color-primary-dark: #00737a; /* Slightly darker shade of #008282 */
-  --ifm-color-primary-darker: #006472; /* More prominent darker shade */
-  --ifm-color-primary-darkest: #00556a; /* Even darker shade */
-  --ifm-color-primary-light: #00928a; /* Slightly lighter shade of #008282 */
-  --ifm-color-primary-lighter: #00a292; /* More prominent lighter shade */
-  --ifm-color-primary-lightest: #00b39a; /* Even lighter shade */
-  --ifm-code-font-size: 95%;
-  --docusaurus-highlighted-code-line-bg: #cde8dd;
-  background-color: #f7f5ee;
-  --ifm-navbar-background-color: #f7f5ee;
-  --ifm-footer-background-color: #f7f5ee;
-  --ifm-menu-color-background-active: #103761;
-  --ifm-menu-color-background-hover: #103761;
-  --ifm-link-color: #008282;
-  --ifm-navbar-link-hover-color: #103761;
-  --ifm-navbar-shadow: none;
-  --ifm-menu-color-active: #a8deac;
-}
-
-/* For readability concerns, you should choose a lighter palette in dark mode. */
-[data-theme="dark"] {
-  --ifm-color-primary: #a8deac;
-  --ifm-toc-border-color: white;
-  --ifm-global-radius: 0;
-  --docs-color-text: white;
-  --docs-color-text-100: #b4b4b4;
-  --ifm-toc-link-color: #103761;
-
-  --ifm-color-primary-dark: #00737a; /* Slightly darker shade of #008282 */
-  --ifm-color-primary-darker: #006472; /* More prominent darker shade */
-  --ifm-color-primary-darkest: #00556a; /* Even darker shade */
-  --ifm-color-primary-light: #00928a; /* Slightly lighter shade of #008282 */
-  --ifm-color-primary-lighter: #00a292; /* More prominent lighter shade */
-  --ifm-color-primary-lightest: #00b39a; /* Even lighter shade */
-  --docusaurus-highlighted-code-line-bg: #097725;
-  background-color: #103761;
-  --ifm-navbar-background-color: #103761;
-  --ifm-footer-background-color: #103761;
-  --ifm-menu-color-background-active: #f7f5ee;
-  --ifm-menu-color-background-hover: #f7f5ee;
-  --ifm-navbar-link-hover-color: #a9e0a4;
-  --ifm-breadcrumb-color-active: #a8deac;
-  --ifm-link-color: #a8deac;
-  --ifm-navbar-shadow: none;
-  --ifm-menu-color-active: #103761;
-  /* --ifm-card-background-color: #f7f5ee; */
-  /* --ifm-footer-background-color: #a9e0a4; */
-}
-
-.section-content {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.two-cols .section-content {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.has-sub-sections > h3 {
-  margin-bottom: 1.5rem;
-}
-
-.has-sub-sections > .section-content {
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-}
-.has-sub-sections > .section-content > .homepage-section {
-  margin-bottom: 1rem;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-}
-
-.homepage-section {
-  margin-bottom: 3rem;
-}
-
-.homepage-section h3 {
-  font-weight: 600;
-}
-
-.section-description {
-  color: var(--docs-color-text-100);
-  margin: 0rem 0 1.25rem 0;
-  margin-top: -0.5rem;
-}
-
-.has-sub-sections > .section-content .section-description {
-  font-size: 14px;
-}
-
-.homepage-card {
-  align-items: flex-start;
-  gap: 10px;
-  padding: 0.75rem;
+.table-of-contents__link {
+  color: var(--color-text-muted);
   text-decoration: none;
-  color: var(--docs-color-text);
-  /* background-color: #eae9e3; */
-
-  --ifm-link-hover-decoration: none;
-  --ifm-link-hover-color: inherit;
-  cursor: pointer;
-  @apply flex flex-row items-center;
-  border-width: 1px;
-  transition-property: background-color, color;
-
-  /* border-radius: 8px; */
-  position: relative;
-  overflow: hidden;
-  border-style: solid;
 }
 
-.homepage-card.row {
-  flex-direction: row;
+.table-of-contents__link:hover,
+.table-of-contents__link--active {
+  color: var(--color-ink);
 }
 
-.icon svg {
-  width: auto;
-  height: 100%;
+.table-of-contents__link code {
+  padding: 0;
+  background: none;
+  border: 0;
 }
 
-.homepage-card .icon {
-  width: 48px;
-  height: 48px;
-  @apply mx-1;
+.theme-doc-toc-mobile.theme-doc-toc-mobile {
+  margin: 0 0 var(--space-8);
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
 }
 
-.card-content {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+/* The pages before and after this one. */
+.pagination-nav {
+  margin-top: var(--space-12);
+  padding-top: var(--space-8);
+  gap: var(--space-4);
+  border-top: 1px solid var(--color-hairline);
 }
 
-.card-content .title {
-  font-size: 16px;
-  letter-spacing: -0.5px;
-  font-weight: 600;
+.pagination-nav__link {
+  padding: var(--space-4);
+  text-decoration: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
 }
 
-.card-content .description {
-  font-size: 14px;
-  color: var(--docs-color-text-100);
-  line-height: 1.5;
+.pagination-nav__link:hover {
+  color: var(--color-ink);
+  border-color: var(--color-ink-46);
 }
 
-.homepage-card .tag {
-  font-size: 12px;
-  padding: 0.25rem 0.5rem;
-  /* border-radius: 4px; */
-  font-weight: 500;
-  position: absolute;
+.pagination-nav__sublabel {
+  font-size: var(--text-small);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-muted);
 }
 
-/* Config from: https://docusaurus.io/docs/search#styling-your-algolia-search
-   Some edits made:
-     - --docsearch-muted-color
-     - --docsearch-searchbox-background
-*/
-[data-theme="light"] .DocSearch {
-  --docsearch-muted-color: black;
-  --docsearch-container-background: rgba(94, 100, 112, 0.7);
-  --docsearch-modal-background: var(--ifm-color-secondary-lighter);
-  --docsearch-searchbox-background: var(--ifm-background-color);
-  --docsearch-searchbox-focus-background: var(--ifm-color-white);
-  --docsearch-hit-color: var(--ifm-font-color-base);
-  --docsearch-hit-active-color: var(--ifm-color-white);
-  --docsearch-hit-background: var(--ifm-color-white);
-  --docsearch-footer-background: var(--ifm-color-white);
+.pagination-nav__label {
+  font-weight: var(--weight-semibold);
 }
 
-[data-theme="dark"] .DocSearch {
-  --docsearch-text-color: var(--ifm-font-color-base);
-  --docsearch-muted-color: white;
-  --docsearch-container-background: rgba(47, 55, 69, 0.7);
-  --docsearch-modal-background: var(--ifm-background-color);
-  --docsearch-searchbox-background: var(--ifm-background-color);
-  --docsearch-searchbox-focus-background: var(--ifm-color-black);
-  --docsearch-hit-color: var(--ifm-font-color-base);
-  --docsearch-hit-active-color: black;
-  --docsearch-hit-background: var(--ifm-color-emphasis-100);
-  --docsearch-footer-background: var(--ifm-background-surface-color);
-  --docsearch-key-gradient: linear-gradient(
-    -26.5deg,
-    var(--ifm-color-emphasis-200) 0%,
-    var(--ifm-color-emphasis-100) 100%
-  );
+.pagination-nav__label::before,
+.pagination-nav__label::after {
+  content: none !important;
+}
+
+/* Search. Its own stylesheet loads after this one, so these selectors
+   repeat a class to win. */
+:root:root {
+  --docsearch-primary-color: var(--color-ink);
+  --docsearch-soft-primary-color: #e6f2dc;
+  --docsearch-highlight-color: var(--color-green-ink);
+  --docsearch-focus-color: var(--color-ink);
+  --docsearch-text-color: var(--color-ink);
+  --docsearch-secondary-text-color: var(--color-text-muted);
+  --docsearch-muted-color: var(--color-text-muted);
+  --docsearch-icon-color: var(--color-text-muted);
+  --docsearch-subtle-color: var(--color-border);
+  --docsearch-background-color: var(--color-page);
+  --docsearch-container-background: rgba(16, 55, 97, 0.4);
+  --docsearch-modal-background: var(--color-panel);
+  --docsearch-searchbox-background: var(--color-card);
+  --docsearch-searchbox-focus-background: var(--color-card);
+  --docsearch-hit-color: var(--color-ink);
+  --docsearch-hit-background: var(--color-card);
+  --docsearch-hit-highlight-color: #e6f2dc;
+  --docsearch-footer-background: var(--color-panel);
+  --docsearch-border-radius: var(--radius-sm);
+}
+
+.DocSearch.DocSearch-Button {
+  box-sizing: border-box;
+  justify-content: space-between;
+  width: 100%;
+  height: var(--control-height);
+  margin: 0;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  font-family: var(--font-sans);
+  color: var(--color-text-muted);
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.DocSearch.DocSearch-Button:hover {
+  color: var(--color-ink);
+  border-color: var(--color-ink-46);
+  box-shadow: none;
+}
+
+.DocSearch .DocSearch-Button-Placeholder {
+  display: block;
+  font-size: var(--text-small);
+}
+
+/* The search results page. */
+.main-wrapper > .container > h1 {
+  margin: var(--space-14) 0 var(--space-8);
+}
+
+.search-result-match.search-result-match {
+  background: var(--color-green-wash);
 }

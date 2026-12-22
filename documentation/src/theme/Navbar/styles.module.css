@@ -1,0 +1,211 @@
+.header {
+  position: relative;
+  z-index: 20;
+  padding-top: env(safe-area-inset-top);
+}
+
+.nav {
+  --enav-link-gap: 22px;
+
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--enav-link-gap);
+  height: var(--nav-height);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.home {
+  flex: none;
+  display: inline-flex;
+  margin-right: auto;
+  padding-block: var(--space-2);
+  color: var(--color-ink);
+}
+
+/* Log in: a menu link in ink, as far from Sign up as the menu's links
+   are from each other. */
+.login {
+  margin-right: calc(var(--enav-link-gap) - var(--space-2));
+  font-size: 15px;
+  white-space: nowrap;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.login:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.links {
+  display: flex;
+  align-items: center;
+  gap: var(--enav-link-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.links > li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 15px;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  text-decoration: none;
+  cursor: pointer;
+  list-style: none;
+}
+
+.link::-webkit-details-marker {
+  display: none;
+}
+
+.link:hover,
+.link[aria-current="page"],
+.link.isCurrent,
+.drop[open] > .link {
+  color: var(--color-ink);
+}
+
+.caret {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.drop[open] .caret {
+  transform: rotate(180deg);
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 14px);
+  left: -16px;
+  min-width: 260px;
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(16, 55, 97, 0.08);
+}
+
+.panelLink {
+  display: grid;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+}
+
+.panelLink:hover,
+.panelLink[aria-current="page"] {
+  background: var(--color-page);
+}
+
+.panelLabel {
+  font-size: 15px;
+  font-weight: var(--weight-medium);
+  color: var(--color-ink);
+}
+
+.panelBlurb {
+  font-size: var(--text-fine);
+  color: var(--color-text-muted);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.phone {
+  display: none;
+}
+
+.toggle {
+  display: grid;
+  place-items: center;
+  width: var(--control-height-small);
+  height: var(--control-height-small);
+  color: var(--color-ink);
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  list-style: none;
+  cursor: pointer;
+}
+
+.toggle::-webkit-details-marker {
+  display: none;
+}
+
+.phonePanel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  right: 0;
+  max-height: calc(100vh - var(--nav-height) - 24px);
+  overflow-y: auto;
+  padding: var(--space-2) 0;
+  background: var(--color-card);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+.phonePanel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phoneHeading {
+  margin: var(--space-3) var(--space-4) var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.phoneLink {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.phoneLink[aria-current="page"] {
+  font-weight: var(--weight-semibold);
+}
+
+@media (max-width: 1080px) {
+  .wide {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .nav {
+    gap: var(--space-3);
+  }
+
+  .links {
+    display: none;
+  }
+
+  .phone {
+    display: block;
+  }
+}

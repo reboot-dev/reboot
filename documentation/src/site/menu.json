@@ -1,0 +1,141 @@
+{
+  "nav": [
+    {
+      "label": "Why Reboot",
+      "url": "/why-reboot",
+      "links": [],
+      "icon": "",
+      "button": false
+    },
+    {
+      "label": "Learn",
+      "url": "",
+      "links": [
+        {
+          "label": "Getting started",
+          "url": "/getting-started",
+          "blurb": "Guides from install to production"
+        },
+        {
+          "label": "How it works",
+          "url": "/how-it-works",
+          "blurb": "Apps built from Objects"
+        },
+        {
+          "label": "Primer",
+          "url": "/primer",
+          "blurb": "What Reboot is"
+        },
+        {
+          "label": "Compare",
+          "url": "/compare",
+          "blurb": "Reboot next to other tools"
+        },
+        {
+          "label": "Examples",
+          "url": "/examples",
+          "blurb": "Apps to run, read and copy"
+        },
+        {
+          "label": "FAQ",
+          "url": "/faq",
+          "blurb": "Straight answers, including the hard ones"
+        },
+        {
+          "label": "Docs",
+          "url": "https://docs.reboot.dev",
+          "blurb": "The reference"
+        },
+        {
+          "label": "Releases",
+          "url": "/releases",
+          "blurb": "What changed in each version"
+        }
+      ],
+      "icon": "",
+      "button": false
+    },
+    {
+      "label": "Pricing",
+      "url": "/pricing",
+      "links": [],
+      "icon": "",
+      "button": false
+    },
+    {
+      "label": "Blog",
+      "url": "/blog",
+      "links": [],
+      "icon": "",
+      "button": false
+    },
+    {
+      "label": "About us",
+      "url": "/about",
+      "links": [],
+      "icon": "",
+      "button": false
+    },
+    {
+      "label": "GitHub",
+      "url": "https://github.com/reboot-dev/reboot",
+      "links": [],
+      "icon": "github",
+      "button": false
+    },
+    {
+      "label": "Log in",
+      "url": "https://cloud.reboot.dev",
+      "links": [],
+      "icon": "",
+      "button": true
+    }
+  ],
+  "footer_links": [
+    {
+      "label": "Primer",
+      "url": "/primer",
+      "blurb": ""
+    },
+    {
+      "label": "Blog",
+      "url": "/blog",
+      "blurb": ""
+    },
+    {
+      "label": "Releases",
+      "url": "/releases",
+      "blurb": ""
+    },
+    {
+      "label": "Docs",
+      "url": "https://docs.reboot.dev",
+      "blurb": ""
+    },
+    {
+      "label": "Pricing",
+      "url": "/pricing",
+      "blurb": ""
+    },
+    {
+      "label": "Terms",
+      "url": "/terms",
+      "blurb": ""
+    },
+    {
+      "label": "GitHub",
+      "url": "https://github.com/reboot-dev/reboot",
+      "blurb": ""
+    },
+    {
+      "label": "Discord",
+      "url": "https://discord.gg/cRbdcS94Nr",
+      "blurb": ""
+    },
+    {
+      "label": "Cloud login",
+      "url": "https://cloud.reboot.dev",
+      "blurb": ""
+    }
+  ]
+}

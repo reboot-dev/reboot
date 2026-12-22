@@ -1,0 +1,36 @@
+/*
+ * Local fallback faces whose metrics are adjusted to match the web
+ * fonts, computed with Capsize from each font's published metrics.
+ * While a web font loads (`font-display: swap`), text set in the
+ * fallback occupies the same width and line box, so the swap does not
+ * move the layout. Liberation Sans and Liberation Mono are metric
+ * matches for Arial and Courier New on Linux.
+ */
+@font-face {
+  font-family: "DM Sans Fallback";
+  src: local("Arial"), local("ArialMT"), local("Helvetica"),
+    local("Liberation Sans");
+  ascent-override: 94.9001%;
+  descent-override: 29.6563%;
+  line-gap-override: 0%;
+  size-adjust: 104.531%;
+}
+
+@font-face {
+  font-family: "Space Grotesk Fallback";
+  src: local("Arial"), local("ArialMT"), local("Helvetica"),
+    local("Liberation Sans");
+  ascent-override: 89.7072%;
+  descent-override: 26.6204%;
+  line-gap-override: 0%;
+  size-adjust: 109.6903%;
+}
+
+@font-face {
+  font-family: "DM Mono Fallback";
+  src: local("Courier New"), local("CourierNewPSMT"), local("Liberation Mono");
+  ascent-override: 99.2161%;
+  descent-override: 31.005%;
+  line-gap-override: 0%;
+  size-adjust: 99.9837%;
+}

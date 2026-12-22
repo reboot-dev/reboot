@@ -6,7 +6,7 @@
 const tailwindPlugin = require("./plugins/tailwind-plugin.cjs");
 
 import type { Config } from "@docusaurus/types";
-import { themes as prismThemes } from "prism-react-renderer";
+import { codeTheme } from "./src/site/code-theme";
 
 /** @type {import('@docusaurus/types').Config} */
 const config: Config = {
@@ -161,7 +161,16 @@ const config: Config = {
         },
         blog: false,
         theme: {
-          customCss: require.resolve("./src/css/custom.css"),
+          customCss: [
+            require.resolve("@fontsource-variable/dm-sans/wght.css"),
+            require.resolve("@fontsource-variable/dm-sans/wght-italic.css"),
+            require.resolve("@fontsource-variable/space-grotesk/wght.css"),
+            require.resolve("@fontsource/dm-mono/400.css"),
+            require.resolve("@fontsource/dm-mono/500.css"),
+            require.resolve("./src/site/fonts.css"),
+            require.resolve("./src/site/tokens.css"),
+            require.resolve("./src/css/custom.css"),
+          ],
         },
       },
     ],
@@ -175,66 +184,18 @@ const config: Config = {
         apiKey: "62d31a50ad9801c3c581c7061af8de14",
         indexName: "reboot",
       },
-      navbar: {
-        title: "",
-        logo: {
-          alt: "Reboot Logo",
-          src: "img/reboot-logo.svg",
-          srcDark: "img/reboot-logo-green.svg",
-          href: "/",
-        },
-        items: [
-          {
-            href: "https://reboot.dev",
-            label: "reboot.dev",
-            position: "right",
-          },
-          {
-            href: "https://github.com/reboot-dev/reboot",
-            label: "GitHub",
-            position: "right",
-          },
-        ],
+      colorMode: {
+        defaultMode: "light",
+        disableSwitch: true,
+        respectPrefersColorScheme: false,
       },
-      footer: {
-        links: [
-          {
-            title: "Docs",
-            items: [
-              {
-                label: "Reboot",
-                to: "/",
-              },
-            ],
-          },
-          {
-            title: "Community",
-            items: [
-              {
-                label: "Discord",
-                href: "https://discord.gg/cRbdcS94Nr",
-              },
-              {
-                label: "Twitter",
-                href: "https://twitter.com/lets_reboot_dev",
-              },
-            ],
-          },
-          {
-            title: "More",
-            items: [
-              {
-                label: "GitHub",
-                href: "https://github.com/reboot-dev/reboot",
-              },
-            ],
-          },
-        ],
-        copyright: `Copyright © ${new Date().getFullYear()} Reboot, Inc.`,
+      navbar: {
+        // The header scrolls away with the page, so nothing needs to
+        // leave room for it at the top of the window.
+        hideOnScroll: true,
       },
       prism: {
-        theme: prismThemes.github,
-        darkTheme: prismThemes.dracula,
+        theme: codeTheme,
         additionalLanguages: ["protobuf", "bash", "gherkin"],
       },
     },
