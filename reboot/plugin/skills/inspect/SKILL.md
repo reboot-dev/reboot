@@ -17,9 +17,9 @@ allowed-tools: Bash, Read
 > that directory is not the first entry on PATH, put it first in
 > every command, for example `PATH="<plugin>/bin:$PATH" rbt dev run`.
 > Calling `<plugin>/bin/rbt` alone is not enough, because
-> `rbt dev run` looks up `envoy` and `npm` on PATH. Under Codex on
-> Linux, ask to run `rbt` commands outside the sandbox; inside it they
-> hang (openai/codex#24933).
+> `rbt dev run` looks up `envoy` and `npm` on PATH. Under Codex, ask
+> to run `rbt` commands outside the sandbox: inside it `uv` cannot
+> write its cache, and on Linux they hang (openai/codex#24933).
 
 `rbt inspect` reads the persisted state of a **running** Reboot
 application — the same data the `/__/inspect` web dashboard shows,
