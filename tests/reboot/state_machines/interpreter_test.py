@@ -106,7 +106,12 @@ class Servicer:
     `called`. The guard and the condition add what they were asked to
     `asked`."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        state_machine: state_machine_pb2.StateMachine = STATE_MACHINE,
+    ) -> None:
+        self.__state_machine__ = state_machine
         self.called: list[tuple] = []
         self.asked: list[tuple] = []
 
@@ -181,7 +186,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status()
 
         status_after, _ = interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -211,8 +215,7 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status()
 
         status_after, accepted = interpreter.run(
-            state_machine,
-            servicer=Servicer(),
+            servicer=Servicer(state_machine=state_machine),
             state=order_pb2.Order(),
             status=status,
             event=order_pb2.Paid(cents=500),
@@ -226,7 +229,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after, _ = interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -244,7 +246,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after, accepted = interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             state=state,
             status=status,
@@ -285,7 +286,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after, accepted = interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             state=state,
             status=status,
@@ -304,7 +304,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after, accepted = interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -323,7 +322,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             # Less is owed than the `Paid` is of, so `record` returns a
             # `Refunded` of the rest.
@@ -352,7 +350,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         status_after, accepted = interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
@@ -382,7 +379,6 @@ class RunTest(unittest.TestCase):
         status = state_machine_pb2.Status()
 
         status_after, _ = interpreter.run(
-            STATE_MACHINE,
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
@@ -434,10 +430,9 @@ class RunTest(unittest.TestCase):
             """,
             state_machine_pb2.StateMachine(),
         )
-        servicer = Servicer()
+        servicer = Servicer(state_machine=state_machine)
 
         status_after, _ = interpreter.run(
-            state_machine,
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(),
@@ -477,11 +472,10 @@ class RunTest(unittest.TestCase):
                 super().void(state)
                 state.cancelled = False
 
-        servicer = UncancellingServicer()
+        servicer = UncancellingServicer(state_machine=state_machine)
         state = order_pb2.Order(cancelled=True)
 
         status_after, _ = interpreter.run(
-            state_machine,
             servicer=servicer,
             state=state,
             status=state_machine_pb2.Status(active="OPEN"),
@@ -512,8 +506,7 @@ class RunTest(unittest.TestCase):
 
         with self.assertRaises(RuntimeError) as raised:
             interpreter.run(
-                state_machine,
-                servicer=Servicer(),
+                servicer=Servicer(state_machine=state_machine),
                 state=order_pb2.Order(cancelled=True),
                 status=state_machine_pb2.Status(active="OPEN"),
             )
@@ -568,10 +561,9 @@ class RunFinalStateTest(unittest.TestCase):
     def test_state_machine_that_enters_final_state_of_its_own_is_exited(
         self,
     ) -> None:
-        servicer = Servicer()
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
         status_after, _ = interpreter.run(
-            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -587,10 +579,9 @@ class RunFinalStateTest(unittest.TestCase):
         self.assertEqual([("enter_closed",), ("void",)], servicer.called)
 
     def test_state_machine_in_final_state_is_not_exited_again(self) -> None:
-        servicer = Servicer()
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
         status_after, _ = interpreter.run(
-            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
@@ -604,10 +595,9 @@ class RunFinalStateTest(unittest.TestCase):
     def test_final_state_within_state_does_not_exit_state_machine(
         self,
     ) -> None:
-        servicer = Servicer()
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
         status_after, _ = interpreter.run(
-            STATE_MACHINE_WITH_FINAL_STATE,
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
