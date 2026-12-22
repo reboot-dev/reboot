@@ -8,8 +8,8 @@ Features page. An existing suite of `unittest.IsolatedAsyncioTestCase`
 tests keeps running, but the developer gets none of that until the
 tests are feature files.
 
-Convert the suite with the `feature` skill's "Converting an existing
-test suite" section, after the `reboot[dev]` fragment has been
+Convert the suite as the `python` skill's
+`references/testing-convert-suite.md` says, after the `reboot[dev]` fragment has been
 applied:
 
 1. List what each existing test shows, in English.

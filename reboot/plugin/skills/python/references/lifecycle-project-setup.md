@@ -27,7 +27,7 @@ my-app/
     api.py
 ```
 
-**Correct (canonical layout, the one the app skill builds on):**
+**Correct (canonical layout, the one the `build` skill builds on):**
 
 ```
 my-app/

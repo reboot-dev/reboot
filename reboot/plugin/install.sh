@@ -94,7 +94,7 @@ INSTALLED_FOR=()
 plugin_checkout_dir() {
     local dir
     dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || return 1
-    if [ -f "$dir/skills/app/SKILL.md" ] && [ -d "$dir/bin" ]; then
+    if [ -f "$dir/skills/build/SKILL.md" ] && [ -d "$dir/bin" ]; then
         echo "$dir"
         return 0
     fi

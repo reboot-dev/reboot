@@ -2,7 +2,7 @@
 title: React App.tsx — Generated Hooks and Component Patterns
 impact: HIGH
 impactDescription: The generated `use<Type>()` hook returns reader subscriptions and mutation functions; both go directly to the Reboot backend. Reboot snake_case Python field names become camelCase in TypeScript. Each `App.tsx` lives next to a CSS module and consumes the per-UI props passed via `UI(request=...)`.
-tags: react, app-tsx, hooks, useType, css-module, snake-camel, app-tsx-example, composing-reader, pagination, ordered-map, multi-actor
+tags: react, app-tsx, hooks, useType, css-module, snake-camel, app-tsx-example, lists, pagination, ordered-map
 ---
 
 ## React App.tsx — Generated Hooks and Component Patterns
@@ -312,111 +312,67 @@ export const ClickerApp: FC = () => {
 Adapt the CSS module to your app's needs. The CSS variables from
 `index.css` provide consistent theming.
 
-## Reading Across Many Actors — the Composing Reader
+## A List of State Objects
 
-The Counter example above is the single-actor case: one
-`use<Type>()` hook, one actor, one live feed. It does **not**
-generalize to a collection that has been correctly decomposed —
-each item its own state `Type`, indexed by an `OrderedMap` on the
-parent (Shape C in `python/references/state-collections.md`).
-There each item is a separate actor, and there is no
-`use<Item>()` call that renders the whole list at once.
+The Counter example above shows one state object. When each item of a
+list is its own state `Type`, the parent's reader returns the items'
+IDs, and one component per item calls that item's own hook. Each item
+then updates by itself.
 
-The wrong fix is to flatten the model back into `list[Item]` on
-one actor so the dashboard regains a single subscription — see
-"When Correct Decomposition Fights the UI" in
-[`app/SKILL.md`](../../app/SKILL.md). The right fix keeps the decomposition
-and gives the front-door type a **composing reader**: the UI
-still has exactly one subscription, and the fan-out across item
-actors happens server-side.
-
-### Backend: a composing `Reader` on the front-door type
-
-The reader ranges the parent's `OrderedMap` for one page of IDs,
-reads each item actor, and returns a page of hydrated objects
-plus a cursor for the next page:
-
-```python
-# `Item` is the per-item state `Type`. `items_index_id` is the
-# `OrderedMap` ID — a field on the parent's state, allocated once in
-# the parent's constructor. Never synthesize the map ID inline from
-# `self.ref().state_id` or `context.state_id` — see "Relationships
-# Between State Types" in `python/references/state-collections.md`.
-async def dashboard(
-    self,
-    context: ReaderContext,
-    request: User.DashboardRequest,
-) -> User.DashboardResponse:
-    page = await OrderedMap.ref(self.state.items_index_id).range(
-        context, start_key=request.cursor, limit=32,
-    )
-    items = []
-    for entry in page.entries:
-        item_id = entry.bytes.decode()
-        # A Reader may call other Readers — the fan-out is
-        # server-side. See `python/references/servicer-reader.md`.
-        view = await Item.ref(item_id).get(context)
-        items.append(
-            User.DashboardItem(
-                item_id=item_id,
-                title=view.title,
-                status=view.status,
-            )
-        )
-    return User.DashboardResponse(
-        items=items,
-        next_cursor=(page.entries[-1].key if page.entries else ""),
-    )
-```
-
-Declare it `mcp=None` — it feeds the UI, not the AI. The
-`OrderedMap` `range` / cursor mechanics (including the inclusive
-`start_key` caveat) are in
-`python/references/stdlib-ordered-map.md`, and the Shape C
-example in `python/references/state-collections.md` shows the
-parent allocating and writing the index.
-
-### Frontend: one subscription, cursor pagination
-
-The UI keeps a single `use<FrontDoorType>()` subscription — the
-same shape as the Counter example — and pages by cursor:
+The backend is Shape C in `python/references/state-collections.md`:
+`list_people` on `User` returns `person_ids` and a `next_cursor`, and
+each `Person` has a `get` reader of its own.
 
 ```tsx
 import { useState, type FC } from "react";
-import { useUser } from "@api/<pkg>/v1/<name>_rbt_react";
+import { usePerson, useUser } from "@api/<pkg>/v1/<name>_rbt_react";
 
-export const Dashboard: FC = () => {
-  const user = useUser();
+const PersonRow: FC<{ id: string }> = ({ id }) => {
+  const person = usePerson({ id });
+  const { response } = person.useGet();
+
+  if (response === undefined) {
+    return <li>loading...</li>;
+  }
+  return <li>{response.name}</li>;
+};
+
+// The signed-in user's ID comes from the parent, which shows this
+// only once the ID is known.
+export const PeopleList: FC<{ userId: string }> = ({ userId }) => {
+  const user = useUser({ id: userId });
   const [cursor, setCursor] = useState("");
+  const { response } = user.useListPeople({ cursor });
 
-  // One reader subscription. The composing reader fans out across
-  // the item actors server-side, so the UI still sees one live
-  // feed — no per-item hooks.
-  const { response, isLoading } = user.useDashboard({ cursor });
-
-  const items = response?.items ?? [];
-  const nextCursor = response?.nextCursor ?? "";
-
-  if (isLoading && response === undefined) {
+  if (response === undefined) {
     return <div>loading...</div>;
   }
-
   return (
     <div>
-      {items.map((item) => (
-        <div key={item.itemId}>
-          {item.title} — {item.status}
-        </div>
-      ))}
-      {nextCursor && (
-        <button onClick={() => setCursor(nextCursor)}>Load more</button>
+      <ul>
+        {response.personIds.map((id) => (
+          <PersonRow key={id} id={id} />
+        ))}
+      </ul>
+      {response.nextCursor && (
+        <button onClick={() => setCursor(response.nextCursor)}>
+          Next page
+        </button>
       )}
     </div>
   );
 };
 ```
 
-`setCursor(nextCursor)` advances the subscription to the next
-page. To render an ever-growing list rather than one page at a
-time, accumulate `response.items` into component state on each
-change instead of rendering `response.items` directly.
+`Person`'s `get` needs an authorizer that lets this user read it,
+because the browser calls it directly. `range`'s `start_key` is
+inclusive, so the next page starts with the last row of this one; see
+`python/references/stdlib-ordered-map.md`.
+
+**When the rows should appear together**, pass `{ suspense: true }` to
+each row's reader, as in `person.useGet({}, { suspense: true })`, and
+put one `<Suspense fallback={...}>` around the list. It needs React 19
+or later, and the MCP App setup installs React 18. A backend method
+that returns every row in one call is an optimization for when that is
+still too slow, and the user decides on it:
+[What the Frontend Reads](../../build/references/designing-the-model.md#what-the-frontend-reads).

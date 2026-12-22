@@ -1,16 +1,17 @@
 ---
 title: Choosing the Front End — MCP App, Web App, or Both
 impact: CRITICAL
-impactDescription: Which front end an app has decides its API, its servicers and every frontend file. A wrong guess costs ~12 files of regeneration, so the app skill settles it first, from the user's own words or by asking.
+impactDescription: Which front end an app has decides its API, its servicers and every frontend file. A wrong guess costs ~12 files of regeneration, so it is settled first, from the user's own words or by asking.
 tags: routing, front-end, mcp-app, web-app, both, ask
 ---
 
 # Choosing the Front End
 
-The app skill reads this reference first, unless the build started from
-`/reboot:web-app` or `/reboot:mcp-app`. Settle the front end here, then
-go back to the [app skill](../SKILL.md) and follow it from "When to
-Use".
+For a new app, the [`build` skill](../SKILL.md) and the
+[`prototype` skill](../../prototype/SKILL.md) read this reference
+first, unless they started from `/reboot:web-app` or
+`/reboot:mcp-app`. Settle the front end here, then go back to the
+skill you came from.
 
 A Reboot app has one backend: the same methods and the same live
 state, used in a browser through a web app and in an AI chat client
@@ -78,14 +79,14 @@ and add why to its description in a few words, from the prompt's own:
   conversation: a lookup, a log kept by talking, actions with no
   page to work in ("ask Claude what's in my pantry").
 
-The recommended option goes first (the app skill's "Asking the
-User"); the others keep the order above. When nothing in the
+The recommended option goes first, since the dialog pre-selects it;
+the others keep the order above. When nothing in the
 description leans either way, mark none. The answer goes into
 `AGENTS.md`'s Decisions when it is written.
 
 Then state the plan in one sentence ("Building this with both front ends,
-a web app and an MCP App for AI chat clients.") and go back to the app
-skill, following it from "When to Use".
+a web app and an MCP App for AI chat clients.") and go back to the
+skill you came from.
 
 ## Worked examples
 
