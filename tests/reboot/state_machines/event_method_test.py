@@ -12,11 +12,12 @@ from tests.reboot.state_machines.turnstile_rbt import Turnstile
 
 class TurnstileServicer(Turnstile.Servicer):
     """A turnstile whose state machine, which is in `turnstile.proto`,
-    starts in `LOCKED`. A `Coin` of at least 25 cents, which it counts,
-    makes it `UNLOCKED`, and a `Pushed` then makes it `LOCKED` again.
+    starts in `LOCKED`. An `insert` of at least 25 cents, which it
+    counts, makes it `UNLOCKED`, and a `push` then makes it `LOCKED`
+    again.
 
-    It has `insert` for a `Coin` and `push` for a `Pushed`, which are
-    the event methods of the state machine, and implements neither."""
+    It has `insert` and `push`, which are the event methods of the
+    state machine, and implements neither."""
 
     def authorizer(self):
         return allow()
@@ -45,11 +46,15 @@ class TurnstileServicer(Turnstile.Servicer):
     def is_enough(
         self,
         state: Turnstile.State,
-        event: turnstile_pb2.Coin,
+        request: turnstile_pb2.InsertRequest,
     ) -> bool:
-        return event.cents >= 25
+        return request.cents >= 25
 
-    def count(self, state: Turnstile.State, event: turnstile_pb2.Coin) -> None:
+    def count(
+        self,
+        state: Turnstile.State,
+        request: turnstile_pb2.InsertRequest,
+    ) -> None:
         state.coins += 1
 
 
@@ -67,21 +72,23 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.rbt.stop()
 
-    async def test_event_method_has_state_machine_handle_its_event(
+    async def test_event_method_fires_transition_and_returns_response(
         self,
     ) -> None:
-        await self.turnstile.Insert(self.context, cents=25)
+        response = await self.turnstile.Insert(self.context, cents=25)
+
+        self.assertEqual(turnstile_pb2.InsertResponse(), response)
 
         status = await self.turnstile.Status(self.context)
 
         self.assertEqual("UNLOCKED", status.active)
-        # The action of the transition was given the `Coin`.
+        # The action of the transition was given the request.
         self.assertEqual(1, (await self.turnstile.Get(self.context)).coins)
 
-    async def test_event_method_fails_if_no_transition_is_for_its_event(
+    async def test_event_method_fails_if_it_triggers_no_transition(
         self,
     ) -> None:
-        # `LOCKED` has no transition on a `Pushed`.
+        # `LOCKED` has no transition that `push` triggers.
         with self.assertRaises(Turnstile.PushAborted) as raised:
             await self.turnstile.Push(self.context)
 
@@ -91,8 +98,8 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn(
             "No transition of the state machine of "
-            "'tests.reboot.state_machines.Turnstile' fires for the event "
-            "'tests.reboot.state_machines.Pushed' in the state 'LOCKED'",
+            "'tests.reboot.state_machines.Turnstile' fires for a call of "
+            "'push' in the state 'LOCKED'",
             str(raised.exception),
         )
 

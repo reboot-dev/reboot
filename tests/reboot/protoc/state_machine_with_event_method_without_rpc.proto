@@ -9,16 +9,18 @@ message Echo {
   option (rbt.v1alpha1.state) = {
   };
   option (rbt.v1alpha1.state_machine) = {
-    // TESTS: an event method of a state machine must be what an rpc of
-    // the
-    //        state is as a method.
-    events: "tests.reboot.protoc.Text"
-    event_methods { method: "shout" event: "tests.reboot.protoc.Text" }
+    // TESTS: an event method of a state machine must be what an RPC
+    //        of the state is as a method.
     initial: "QUIET"
     states {
       name: "QUIET"
       transitions {
-        on { event { name: "tests.reboot.protoc.Text" to: "LOUD" } }
+        on {
+          method {
+            name: "shout"
+            accept { to: "LOUD" }
+          }
+        }
       }
     }
     states { name: "LOUD" }

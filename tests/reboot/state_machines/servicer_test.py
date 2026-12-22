@@ -11,9 +11,9 @@ class OrderServicer(Order.Servicer):
     def is_settled(
         self,
         state: Order.State,
-        event: order_pb2.Paid | order_pb2.Refunded,
+        request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
-        return event.cents >= state.owed_cents
+        return request.cents >= state.owed_cents
 
     def is_cancelled(self, state: Order.State) -> bool:
         return state.cancelled
@@ -21,9 +21,9 @@ class OrderServicer(Order.Servicer):
     def record_payment(
         self,
         state: Order.State,
-        event: order_pb2.Paid,
+        request: order_pb2.PayRequest,
     ) -> Optional[order_pb2.Settled]:
-        state.owed_cents -= event.cents
+        state.owed_cents -= request.cents
         if state.owed_cents == 0:
             return order_pb2.Settled()
         return None
@@ -41,10 +41,11 @@ class OrderServicer(Order.Servicer):
 class ServicerTest(unittest.TestCase):
     """Tests the methods that a servicer has for the state machine of
     its state. The state machine is that of `Order` in `order.proto`:
-    the guard `is_settled` is on a transition on `Paid` and on one on
-    `Refunded`, and `is_cancelled` is a condition. Of its calls,
-    `record_payment` is an action of a transition on `Paid` and generates
-    `Settled`, `void` is an action of a `when` transition,
+    the guard `is_settled` is on a transition that `pay` triggers and
+    on one that `refund` triggers, and `is_cancelled` is a condition.
+    Of its calls, `record_payment` is an action of a transition that
+    `pay` triggers and generates `Settled`, `void` is an action of a
+    `when` transition,
     `send_receipt` is an `entry` and `stop_reminders` is an `exit`."""
 
     def test_servicer_implements_methods_of_state_machine(self) -> None:
@@ -53,13 +54,13 @@ class ServicerTest(unittest.TestCase):
         self.assertTrue(
             servicer.is_settled(
                 Order.State(owed_cents=500),
-                order_pb2.Paid(cents=500),
+                order_pb2.PayRequest(cents=500),
             ),
         )
         self.assertFalse(
             servicer.is_settled(
                 Order.State(owed_cents=500),
-                order_pb2.Refunded(cents=200),
+                order_pb2.RefundRequest(cents=200),
             ),
         )
         self.assertTrue(servicer.is_cancelled(Order.State(cancelled=True)))
@@ -67,29 +68,32 @@ class ServicerTest(unittest.TestCase):
 
         state = Order.State(owed_cents=500)
         self.assertIsNone(
-            servicer.record_payment(state, order_pb2.Paid(cents=200)),
+            servicer.record_payment(state, order_pb2.PayRequest(cents=200)),
         )
         self.assertEqual(300, state.owed_cents)
         self.assertEqual(
             order_pb2.Settled(),
-            servicer.record_payment(state, order_pb2.Paid(cents=300)),
+            servicer.record_payment(state, order_pb2.PayRequest(cents=300)),
         )
         self.assertEqual(0, state.owed_cents)
 
         servicer.send_receipt(state)
         self.assertTrue(state.receipt_sent)
 
-    def test_guard_takes_state_and_each_event_it_is_for(self) -> None:
+    def test_guard_takes_state_and_each_request_it_is_for(self) -> None:
         # The generated code defers the evaluation of its annotations,
         # so each is the string that was generated.
         parameters = inspect.signature(Order.Servicer.is_settled).parameters
 
-        self.assertEqual(["self", "state", "event"], list(parameters))
+        self.assertEqual(
+            ["self", "state", "event_or_request"],
+            list(parameters),
+        )
         self.assertEqual("Order.State", parameters["state"].annotation)
         self.assertEqual(
-            "tests.reboot.state_machines.order_pb2.Paid | "
-            "tests.reboot.state_machines.order_pb2.Refunded",
-            parameters["event"].annotation,
+            "tests.reboot.state_machines.order_pb2.PayRequest | "
+            "tests.reboot.state_machines.order_pb2.RefundRequest",
+            parameters["event_or_request"].annotation,
         )
 
     def test_condition_takes_state(self) -> None:
@@ -100,16 +104,16 @@ class ServicerTest(unittest.TestCase):
         self.assertEqual(["self", "state"], list(parameters))
         self.assertEqual("Order.State", parameters["state"].annotation)
 
-    def test_call_of_on_transition_takes_state_and_event(self) -> None:
+    def test_call_of_on_transition_takes_state_and_request(self) -> None:
         signature = inspect.signature(Order.Servicer.record_payment)
 
         self.assertEqual(
-            ["self", "state", "event"],
+            ["self", "state", "event_or_request"],
             list(signature.parameters),
         )
         self.assertEqual(
-            "tests.reboot.state_machines.order_pb2.Paid",
-            signature.parameters["event"].annotation,
+            "tests.reboot.state_machines.order_pb2.PayRequest",
+            signature.parameters["event_or_request"].annotation,
         )
         self.assertEqual(
             "IMPORT_typing.Optional[tests.reboot.state_machines.order_pb2."

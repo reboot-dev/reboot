@@ -6,6 +6,7 @@ message."""
 import importlib
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import Model
+from reboot.state_machines.validation import accept_of_on
 from typing import Callable, Optional
 
 
@@ -65,8 +66,11 @@ def rename_events(
 
         for transition in state.transitions:
             if transition.HasField("on"):
-                transition.on.event.name = renamed(transition.on.event.name)
-                actions = transition.on.event.actions
+                on = transition.on
+                # Only an `on` that an event triggers names an event.
+                if on.WhichOneof("trigger") == "event":
+                    on.event.name = renamed(on.event.name)
+                actions = accept_of_on(on).actions
             else:
                 actions = transition.when.actions
 

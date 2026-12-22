@@ -14,6 +14,7 @@ from google.protobuf.descriptor import (
 )
 from google.protobuf.descriptor_pool import DescriptorPool
 from jinja2_strcase.jinja2_strcase import to_snake
+from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.options import (
     get_field_options,
     get_method_options,
@@ -34,6 +35,7 @@ from reboot.protoc_gen_reboot_generic import (
     UserProtoError,
 )
 from reboot.state_machines.validation import (
+    accept_of_on,
     calls,
     event_methods,
     on_transitions,
@@ -100,9 +102,10 @@ class PythonService(BaseService):
 
 @dataclass
 class PythonStateMachineCall:
-    # The type of every event that an `on` transition with the call as
-    # an action is on. Empty for a call that is given no event.
-    event_types: list[PythonType]
+    # The type of every event and of every request that triggers an
+    # `on` transition with the call as an action. Empty for a call that
+    # is given neither.
+    event_or_request_types: list[PythonType]
     # The type of every event that the call may generate.
     generated_event_types: list[PythonType]
 
@@ -120,8 +123,8 @@ class PythonState(BaseState):
     # Whether the state has a state machine.
     has_state_machine: bool
     # For a state with a state machine, each method that a guard of the
-    # state machine names, with the type of every event that a
-    # transition with that guard is on.
+    # state machine names, with the type of every event and of every
+    # request that triggers a transition with that guard.
     state_machine_guards: dict[str, list[PythonType]]
     # For a state with a state machine, each method that a condition of
     # the state machine names.
@@ -129,7 +132,7 @@ class PythonState(BaseState):
     # For a state with a state machine, each method that a call of the
     # state machine names.
     state_machine_calls: dict[str, PythonStateMachineCall]
-    # For a state with a state machine, the name of each rpc that is an
+    # For a state with a state machine, the name of each RPC that is an
     # event method of the state machine, which is implemented for the
     # servicer.
     state_machine_event_methods: list[str]
@@ -138,6 +141,10 @@ class PythonState(BaseState):
     # `events` of the state machine, by the name of its message, which
     # is the name of its model.
     state_machine_event_models: dict[str, int]
+    # For a state of a Pydantic API with a state machine, each event
+    # method of the state machine whose request is a model: the type of
+    # the message of the request, by the method.
+    state_machine_event_method_request_models: dict[str, PythonType]
 
 
 @dataclass
@@ -223,6 +230,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
         state_machine_calls: dict[str, PythonStateMachineCall] = {}
         state_machine_event_methods: list[str] = []
         state_machine_event_models: dict[str, int] = {}
+        state_machine_event_method_request_models: dict[str, PythonType] = {}
 
         state_machine = get_state_machine_options(
             file.proto._descriptor.message_types_by_name[state.proto.name],
@@ -238,6 +246,28 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
 
             return self._python_type_from_proto_type(message)
 
+        # An RPC is a method by its name in snake case, which is how a
+        # state machine names a method.
+        rpcs_by_method = {
+            to_snake(method.proto.name): method.proto._descriptor
+            for service in state.services for method in service.methods
+        }
+
+        def event_or_request_type_of_on(
+            on: state_machine_pb2.StateMachine.On,
+        ) -> PythonType:
+            """Returns the type of the event or of the request that
+            triggers `on`, which its guard and its actions are given."""
+            if on.WhichOneof("trigger") != "method":
+                return python_type_of_event(on.event.name)
+
+            rpc = rpcs_by_method[on.method.name]
+
+            if on.method.name in state_machine_event_method_request_models:
+                return f"{state.proto.name}.{rpc.name}Request"
+
+            return self._python_type_from_proto_type(rpc.input_type)
+
         if state_machine is not None:
             for index, event in enumerate(state_machine.events):
                 message = self.pool.FindMessageTypeByName(event)
@@ -249,15 +279,29 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                 ):
                     state_machine_event_models[message.name] = index
 
+            for method in sorted(event_methods(state_machine)):
+                rpc = rpcs_by_method[method]
+                if (
+                    from_pydantic and
+                    self._analyze_has_non_none_request_or_response(
+                        rpc.input_type,
+                        from_pydantic,
+                    )
+                ):
+                    state_machine_event_method_request_models[method] = (
+                        self._python_type_from_proto_type(rpc.input_type)
+                    )
+                state_machine_event_methods.append(rpc.name)
+
             for on in on_transitions(state_machine):
                 if on.HasField("guard"):
-                    event_type = python_type_of_event(on.event.name)
-                    event_types = state_machine_guards.setdefault(
+                    event_or_request_type = event_or_request_type_of_on(on)
+                    event_or_request_types = state_machine_guards.setdefault(
                         on.guard.inline.method,
                         [],
                     )
-                    if event_type not in event_types:
-                        event_types.append(event_type)
+                    if event_or_request_type not in event_or_request_types:
+                        event_or_request_types.append(event_or_request_type)
 
             for when in when_transitions(state_machine):
                 if when.condition.inline.method not in state_machine_conditions:
@@ -269,7 +313,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                 state_machine_call = state_machine_calls.setdefault(
                     call.inline.method,
                     PythonStateMachineCall(
-                        event_types=[],
+                        event_or_request_types=[],
                         generated_event_types=[],
                     ),
                 )
@@ -284,22 +328,18 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         generated_event_types.append(generated_event_type)
 
             for on in on_transitions(state_machine):
-                event_type = python_type_of_event(on.event.name)
-                for action in on.event.actions:
+                event_or_request_type = event_or_request_type_of_on(on)
+                for action in accept_of_on(on).actions:
                     if action.WhichOneof("action") == "call":
                         state_machine_call = state_machine_calls[
                             action.call.inline.method]
-                        if event_type not in state_machine_call.event_types:
-                            state_machine_call.event_types.append(event_type)
-
-            # An rpc is a method by its name in snake case, which is
-            # how a state machine names a method.
-            state_machine_event_methods = [
-                method.proto.name
-                for service in state.services
-                for method in service.methods
-                if to_snake(method.proto.name) in event_methods(state_machine)
-            ]
+                        event_or_request_types = (
+                            state_machine_call.event_or_request_types
+                        )
+                        if event_or_request_type not in event_or_request_types:
+                            event_or_request_types.append(
+                                event_or_request_type,
+                            )
 
         return PythonState(
             proto=state.proto,
@@ -321,6 +361,9 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
             state_machine_calls=state_machine_calls,
             state_machine_event_methods=state_machine_event_methods,
             state_machine_event_models=state_machine_event_models,
+            state_machine_event_method_request_models=(
+                state_machine_event_method_request_models
+            ),
         )
 
     def add_language_dependent_data(self, file: BaseFile) -> BaseFile:
