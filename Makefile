@@ -52,3 +52,11 @@ requirements:
 	bazel run //tests:requirements.update
 	bazel run //reboot/examples:requirements.update
 	bazel run //bazel/pip_package_rule:requirements.update
+
+########################################################################
+# Runs the plugin eval cases against this branch's plugin and `main`'s,
+# and rewrites `tests/reboot/plugin/evals/RESULT.md`. Starts agent
+# sessions on your Claude account. See tests/reboot/plugin/evals/README.md.
+.PHONY: plugin-evals
+plugin-evals:
+	tests/reboot/plugin/evals/compare.sh
