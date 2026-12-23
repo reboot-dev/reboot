@@ -2316,6 +2316,355 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(check_state_machine(state_machine), [])
 
+    def test_an_activity_state_left_by_its_events_has_no_problems(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            events: "shop.v1.Declined"
+            initial: "CHARGING"
+            events: "shop.v1.Noted"
+            states {
+              name: "CHARGING"
+              activity {
+                description: "Charge the card"
+                inline {
+                  method: "charge"
+                  generates: "shop.v1.Charged"
+                  generates: "shop.v1.Declined"
+                }
+              }
+              transitions {
+                on { event { name: "shop.v1.Charged" accept { to: "PAID" } } }
+              }
+              transitions {
+                on {
+                  event { name: "shop.v1.Declined" accept { to: "FAILED" } }
+                }
+              }
+              transitions { on { event { name: "shop.v1.Noted" accept {} } } }
+            }
+            states { name: "PAID" }
+            states { name: "FAILED" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [],
+        )
+
+    def test_an_activity_says_what_it_does_has_a_method_and_generates(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "CHARGING"
+            states {
+              name: "CHARGING"
+              activity { inline {} }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `activity` of state `CHARGING` has no `description`",
+                "the `activity` of state `CHARGING` has no `method`",
+                "the `activity` of state `CHARGING` generates no event",
+            ],
+        )
+
+    def test_a_final_state_has_no_activity(self) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            initial: "CHARGING"
+            transitions { on { event { name: "shop.v1.Charged" accept {} } } }
+            states {
+              name: "CHARGING"
+              final: true
+              activity {
+                description: "Charge the card"
+                inline { method: "charge" generates: "shop.v1.Charged" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["state `CHARGING` is final and cannot have an `activity`"],
+        )
+
+    def test_an_activity_state_has_no_states(self) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            initial: "CHARGING"
+            states {
+              name: "CHARGING"
+              initial: "WAITING"
+              activity {
+                description: "Charge the card"
+                inline { method: "charge" generates: "shop.v1.Charged" }
+              }
+              transitions {
+                on { event { name: "shop.v1.Charged" accept { to: "PAID" } } }
+              }
+              states { name: "WAITING" }
+            }
+            states { name: "PAID" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["state `CHARGING` has an `activity` and cannot have states"],
+        )
+
+    def test_only_an_event_of_its_activity_leaves_an_activity_state(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            events: "shop.v1.Declined"
+            initial: "CHARGING"
+            events: "shop.v1.Cancelled"
+            states {
+              name: "CHARGING"
+              activity {
+                description: "Charge the card"
+                inline {
+                  method: "charge"
+                  generates: "shop.v1.Charged"
+                  generates: "shop.v1.Declined"
+                }
+              }
+              transitions {
+                on { event { name: "shop.v1.Charged" accept { to: "PAID" } } }
+              }
+              transitions {
+                on {
+                  event { name: "shop.v1.Declined" accept { to: "FAILED" } }
+                }
+              }
+              transitions {
+                on {
+                  event { name: "shop.v1.Cancelled" accept { to: "FAILED" } }
+                }
+              }
+              transitions {
+                on { method { name: "cancel" accept { to: "FAILED" } } }
+              }
+              transitions {
+                when {
+                  description: "The order is void"
+                  condition { inline { method: "is_void" } }
+                  to: "FAILED"
+                }
+              }
+            }
+            states { name: "PAID" }
+            states { name: "FAILED" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `on` transition for the event `shop.v1.Cancelled` leaves "
+                "state `CHARGING`, which has an `activity`: only an `on` "
+                "transition for an event that the `activity` generates can "
+                "leave it",
+                "an `on` transition for the method `cancel` leaves state "
+                "`CHARGING`, which has an `activity`: only an `on` transition "
+                "for an event that the `activity` generates can leave it",
+                "a `when` transition leaves state `CHARGING`, which has an "
+                "`activity`: only an `on` transition for an event that the "
+                "`activity` generates can leave it",
+            ],
+        )
+
+    def test_an_inherited_transition_does_not_leave_an_activity_state(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            events: "shop.v1.Declined"
+            events: "shop.v1.Cancelled"
+            initial: "OPEN"
+            states {
+              name: "OPEN"
+              initial: "CHARGING"
+              transitions {
+                on {
+                  event { name: "shop.v1.Cancelled" accept { to: "FAILED" } }
+                }
+              }
+              states {
+                name: "CHARGING"
+                activity {
+                  description: "Charge the card"
+                  inline {
+                    method: "charge"
+                    generates: "shop.v1.Charged"
+                    generates: "shop.v1.Declined"
+                  }
+                }
+                transitions {
+                  on {
+                    event { name: "shop.v1.Charged" accept { to: "PAID" } }
+                  }
+                }
+                transitions {
+                  on {
+                    event { name: "shop.v1.Declined" accept { to: "FAILED" } }
+                  }
+                }
+              }
+            }
+            states { name: "PAID" }
+            states { name: "FAILED" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `on` transition for the event `shop.v1.Cancelled` leaves "
+                "state `OPEN/CHARGING`, which has an `activity`: only an "
+                "`on` transition for an event that the `activity` generates "
+                "can leave it",
+            ],
+        )
+
+    def test_an_activity_state_has_an_on_for_each_event_of_its_activity(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            events: "shop.v1.Declined"
+            initial: "CHARGING"
+            states {
+              name: "CHARGING"
+              activity {
+                description: "Charge the card"
+                inline {
+                  method: "charge"
+                  generates: "shop.v1.Charged"
+                  generates: "shop.v1.Declined"
+                }
+              }
+              transitions {
+                on { event { name: "shop.v1.Charged" accept { to: "PAID" } } }
+              }
+            }
+            states { name: "PAID" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `activity` of state `CHARGING` generates the event "
+                "`shop.v1.Declined`, but state `CHARGING` has no `on` "
+                "transition for it",
+            ],
+        )
+
+    def test_nothing_else_generates_an_event_of_an_activity(self) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            events: "shop.v1.Declined"
+            initial: "CHARGING"
+            states {
+              name: "CHARGING"
+              activity {
+                description: "Charge the card"
+                inline {
+                  method: "charge"
+                  generates: "shop.v1.Charged"
+                  generates: "shop.v1.Declined"
+                }
+              }
+              transitions {
+                on { event { name: "shop.v1.Charged" accept { to: "PAID" } } }
+              }
+              transitions {
+                on {
+                  event { name: "shop.v1.Declined" accept { to: "FAILED" } }
+                }
+              }
+            }
+            states {
+              name: "PAID"
+              entry { actions { generate { event: "shop.v1.Declined" } } }
+            }
+            states { name: "FAILED" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the event `shop.v1.Declined` is generated by the `activity` "
+                "of state `CHARGING` and cannot also be generated by a "
+                "`call` or a `generate`",
+            ],
+        )
+
+    def test_an_event_of_an_activity_is_one_of_the_events(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "CHARGING"
+            states {
+              name: "CHARGING"
+              activity {
+                description: "Charge the card"
+                inline { method: "charge" generates: "shop.v1.Charged" }
+              }
+              transitions {
+                on { event { name: "shop.v1.Charged" accept { to: "PAID" } } }
+              }
+            }
+            states { name: "PAID" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine mentions the event `shop.v1.Charged`, "
+                "which is not one of its `events`",
+            ],
+        )
+
+    def test_a_method_is_not_both_an_activity_and_a_call(self) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Charged"
+            initial: "CHARGING"
+            states {
+              name: "CHARGING"
+              entry {
+                actions {
+                  call { description: "Charge" inline { method: "charge" } }
+                }
+              }
+              activity {
+                description: "Charge the card"
+                inline { method: "charge" generates: "shop.v1.Charged" }
+              }
+              transitions {
+                on { event { name: "shop.v1.Charged" accept { to: "PAID" } } }
+              }
+            }
+            states { name: "PAID" }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["the method `charge` is both a `call` and an `activity`"],
+        )
+
     def test_every_problem_is_returned(self) -> None:
         state_machine = make_state_machine(
             """

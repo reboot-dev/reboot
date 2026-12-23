@@ -874,11 +874,141 @@ def _generates(
                 yield action.generate
 
 
+def _own_and_inherited_transitions(
+    state_machine: state_machine_pb2.StateMachine,
+    *,
+    hierarchical_state_name: str,
+) -> list[state_machine_pb2.StateMachine.Transition]:
+    """Returns each transition of the state of `state_machine` that has
+    `hierarchical_state_name`: its own, and those it inherits from
+    every state it is within and from the state machine."""
+    states = states_by_hierarchical_state_name(state_machine)
+
+    transitions: list[state_machine_pb2.StateMachine.Transition] = []
+    for name in hierarchical_state_name_and_superstate_names(
+        hierarchical_state_name,
+    ):
+        transitions.extend(states[name].transitions)
+    transitions.extend(state_machine.transitions)
+
+    return transitions
+
+
+def _check_activities(
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
+    """Returns every problem with the activities of `state_machine`:
+    each says what it does, has a method and generates an event, a
+    state that has one is not final and has no states, only an `on`
+    transition for an event that it generates leaves the state, the
+    state has an `on` transition for each event that it generates, and
+    nothing else generates one of those events."""
+    problems: list[str] = []
+
+    # Each event that a `generate` generates or a `call` may generate.
+    generated_events = {
+        generate.event for generate in _generates(state_machine)
+    }
+    for call in calls(state_machine):
+        generated_events.update(call.inline.generates)
+
+    for hierarchical_state_name, state in states_by_hierarchical_state_name(
+        state_machine,
+    ).items():
+        if not state.HasField("activity"):
+            continue
+
+        subject = f"state `{hierarchical_state_name}`"
+        activity = state.activity
+        events_of_activity = set(activity.inline.generates)
+
+        if activity.description.strip() == "":
+            problems.append(
+                f"the `activity` of {subject} has no `description`",
+            )
+        if activity.inline.method == "":
+            problems.append(f"the `activity` of {subject} has no `method`")
+        # An activity ends by generating an event.
+        if len(events_of_activity) == 0:
+            problems.append(f"the `activity` of {subject} generates no event")
+
+        # A final state is where the state machine has nothing left to
+        # do.
+        if state.final:
+            problems.append(
+                f"{subject} is final and cannot have an `activity`",
+            )
+        if len(state.states) > 0:
+            problems.append(
+                f"{subject} has an `activity` and cannot have states",
+            )
+
+        # Only an event that the activity generates leaves the state,
+        # so that the activity is never left running after its state
+        # was exited.
+        events_of_on_transitions: set[str] = set()
+        for transition in _own_and_inherited_transitions(
+            state_machine,
+            hierarchical_state_name=hierarchical_state_name,
+        ):
+            match transition.WhichOneof("transition"):
+                case "when":
+                    if transition.when.HasField("to"):
+                        problems.append(
+                            f"a `when` transition leaves {subject}, which "
+                            "has an `activity`: only an `on` transition for "
+                            "an event that the `activity` generates can "
+                            "leave it",
+                        )
+                case "on":
+                    on = transition.on
+                    if on.WhichOneof("trigger") == "event":
+                        events_of_on_transitions.add(on.event.name)
+                    if not accept_of_on(on).HasField("to"):
+                        continue
+                    if on.WhichOneof("trigger") == "method":
+                        problems.append(
+                            "an `on` transition for the method "
+                            f"`{on.method.name}` leaves {subject}, which "
+                            "has an `activity`: only an `on` transition for "
+                            "an event that the `activity` generates can "
+                            "leave it",
+                        )
+                    elif on.event.name not in events_of_activity:
+                        problems.append(
+                            "an `on` transition for the event "
+                            f"`{on.event.name}` leaves {subject}, which has "
+                            "an `activity`: only an `on` transition for an "
+                            "event that the `activity` generates can leave "
+                            "it",
+                        )
+
+        for event in sorted(events_of_activity):
+            # An event that no transition is on would be dropped.
+            if event not in events_of_on_transitions:
+                problems.append(
+                    f"the `activity` of {subject} generates the event "
+                    f"`{event}`, but {subject} has no `on` transition for "
+                    "it",
+                )
+            # An event that something else generated could leave the
+            # state while the activity is still running.
+            if event in generated_events:
+                problems.append(
+                    f"the event `{event}` is generated by the `activity` of "
+                    f"{subject} and cannot also be generated by a `call` or "
+                    "a `generate`",
+                )
+
+    return problems
+
+
 def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the events of `state_machine`: each
-    event that it mentions, as the event of an `on` transition or as
-    one that it generates, is one of its `events`, and each event that it
-    generates is the event of an `on` transition."""
+    event that it mentions, as the event of an `on` transition, as one
+    that it generates or as one that an activity generates, is one of
+    its `events`, and each event that it generates is the event of an
+    `on` transition."""
     problems: list[str] = []
 
     events_of_on_transitions = {
@@ -899,7 +1029,14 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     events_of_on_transitions.discard("")
     generated_events.discard("")
 
-    mentioned_events = events_of_on_transitions | generated_events
+    events_of_activities = {
+        event for state in _states_and_substates(state_machine.states)
+        for event in state.activity.inline.generates
+    }
+
+    mentioned_events = (
+        events_of_on_transitions | generated_events | events_of_activities
+    )
 
     for event in sorted(mentioned_events - set(state_machine.events)):
         problems.append(
@@ -918,7 +1055,8 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
 
 def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the methods of `state_machine`: no
-    method is named by two of a `condition`, a `guard` and a `call`,
+    method is named by two of a `condition`, a `guard`, a `call` and
+    an `activity`,
     none of them is also an event method,
     and no method is named both by a `call` that is given an event and
     by one that is given none."""
@@ -932,38 +1070,45 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         on.guard.inline.method for on in on_transitions(state_machine)
     }
     call_methods = {call.inline.method for call in calls(state_machine)}
-
-    # The methods that the state machine names, by what names them.
-    methods = {
-        "condition": condition_methods,
-        "guard": guard_methods,
-        "call": call_methods,
+    activity_methods = {
+        state.activity.inline.method
+        for state in _states_and_substates(state_machine.states)
     }
 
-    # A `condition`, a `guard` or a `call` that has no method, and an
-    # `on` that has no `guard`, has an empty `method` field, which was
-    # collected above as the empty string. That is not a method, so it
-    # is left out.
+    # The methods that the state machine names, by what names them,
+    # as a message says it.
+    methods = {
+        "a `condition`": condition_methods,
+        "a `guard`": guard_methods,
+        "a `call`": call_methods,
+        "an `activity`": activity_methods,
+    }
+
+    # A `condition`, a `guard`, a `call` or an `activity` that has no
+    # method, an `on` that has no `guard`, and a state that has no
+    # `activity`, has an empty `method` field, which was collected
+    # above as the empty string. That is not a method, so it is left
+    # out.
     for methods_named_the_same_way in methods.values():
         methods_named_the_same_way.discard("")
 
-    # Each two of "condition", "guard" and "call", once.
+    # Each two of them, once.
     for one, other in itertools.combinations(methods, 2):
         for method in sorted(methods[one] & methods[other]):
             problems.append(
-                f"the method `{method}` is both a `{one}` and a `{other}`",
+                f"the method `{method}` is both {one} and {other}",
             )
 
     # An event method is an RPC of the state type, whose body is
-    # generated, and a `condition`, a `guard` or a `call` is a method
-    # that the servicer implements.
+    # generated, and a `condition`, a `guard`, a `call` or an
+    # `activity` is a method that the servicer implements.
     for method in sorted(event_methods(state_machine)):
         for other, other_methods in methods.items():
             if method in other_methods:
                 problems.append(
                     "an `on` transition specifies a method named "
-                    f"`{method}` which conflicts with a `{other}` with the "
-                    "same name",
+                    f"`{method}` which conflicts with {other} with the same "
+                    "name",
                 )
 
     # A `call` that is an action of an `on` transition is given the
@@ -1125,6 +1270,7 @@ def check_state_machine(
                 ),
             ),
         )
+    problems.extend(_check_activities(state_machine))
     problems.extend(_check_events(state_machine))
     problems.extend(_check_methods(state_machine))
     # Which states are reachable follows from every `initial` and

@@ -78,6 +78,24 @@ message StateMachine {
     optional google.protobuf.Struct value = 2;
   }
 
+  // What a state does while it is active: one long running function,
+  // which ends by generating an event.
+  message Activity {
+    // A function that the state type's implementation provides.
+    message Inline {
+      string method = 1;
+      // Every event the function may generate, which it does by
+      // returning it. At least one.
+      repeated string generates = 2;
+    }
+
+    // What the activity does. Required.
+    string description = 1;
+    oneof activity {
+      Inline inline = 2;
+    }
+  }
+
   // What a state does when it is entered: its actions, in order.
   message Entry {
     message Action {
@@ -198,6 +216,9 @@ message StateMachine {
     // A final state has no transitions, and inherits none.
     bool final = 7;
     optional string description = 8;
+    // A state that has an activity is left only by an `on` transition
+    // for an event that the activity generates. It has no states.
+    optional Activity activity = 9;
   }
 
   string initial = 1;
