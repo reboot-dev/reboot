@@ -41,9 +41,11 @@ message Order {
     states {
       name: "OPEN"
       exit {
-        call {
-          description: "Stop the reminders"
-          inline { method: "stop_reminders" }
+        actions {
+          call {
+            description: "Stop the reminders"
+            inline { method: "stop_reminders" }
+          }
         }
       }
       transitions {
@@ -121,9 +123,11 @@ message Order {
     states {
       name: "CLOSED"
       entry {
-        call {
-          description: "Send the receipt"
-          inline { method: "send_receipt" }
+        actions {
+          call {
+            description: "Send the receipt"
+            inline { method: "send_receipt" }
+          }
         }
       }
     }

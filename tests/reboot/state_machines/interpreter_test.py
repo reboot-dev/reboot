@@ -19,21 +19,33 @@ STATE_MACHINE = text_format.Parse(
     events: "tests.reboot.state_machines.Refunded"
     events: "tests.reboot.state_machines.Settled"
     initial: "OPEN"
-    entry { call { description: "Open" inline { method: "open" } } }
+    entry {
+      actions { call { description: "Open" inline { method: "open" } } }
+    }
     states {
       name: "OPEN"
       initial: "UNPAID"
-      entry { call { description: "Enter" inline { method: "enter_open" } } }
-      exit { call { description: "Exit" inline { method: "exit_open" } } }
+      entry {
+        actions {
+          call { description: "Enter" inline { method: "enter_open" } }
+        }
+      }
+      exit {
+        actions { call { description: "Exit" inline { method: "exit_open" } } }
+      }
       states {
         name: "UNPAID"
         entry {
-          call { description: "Enter" inline { method: "enter_unpaid" } }
+          actions {
+            call { description: "Enter" inline { method: "enter_unpaid" } }
+          }
         }
         exit {
-          call { description: "Exit" inline { method: "exit_unpaid" } }
+          actions {
+            call { description: "Exit" inline { method: "exit_unpaid" } }
+          }
+          actions { generate { event: "tests.reboot.state_machines.Settled" } }
         }
-        exit { generate { event: "tests.reboot.state_machines.Settled" } }
         transitions {
           on {
             guard {
@@ -72,7 +84,9 @@ STATE_MACHINE = text_format.Parse(
     states {
       name: "CLOSED"
       entry {
-        call { description: "Enter" inline { method: "enter_closed" } }
+        actions {
+          call { description: "Enter" inline { method: "enter_closed" } }
+        }
       }
       transitions {
         on {
@@ -428,12 +442,14 @@ class RunTest(unittest.TestCase):
             states {
               name: "OPEN"
               entry {
-                generate {
-                  event: "tests.reboot.state_machines.Paid"
-                  value {
-                    fields {
-                      key: "cents"
-                      value { number_value: 500 }
+                actions {
+                  generate {
+                    event: "tests.reboot.state_machines.Paid"
+                    value {
+                      fields {
+                        key: "cents"
+                        value { number_value: 500 }
+                      }
                     }
                   }
                 }
@@ -555,7 +571,7 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     events: "tests.reboot.state_machines.Paid"
     events: "tests.reboot.state_machines.Refunded"
     initial: "OPEN"
-    exit { call { description: "Void" inline { method: "void" } } }
+    exit { actions { call { description: "Void" inline { method: "void" } } } }
     states {
       name: "OPEN"
       transitions {
@@ -579,7 +595,9 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
       name: "CLOSED"
       final: true
       entry {
-        call { description: "Enter" inline { method: "enter_closed" } }
+        actions {
+          call { description: "Enter" inline { method: "enter_closed" } }
+        }
       }
     }
     states {
@@ -773,6 +791,85 @@ class MethodTest(unittest.TestCase):
             status_after,
         )
         self.assertEqual([], servicer.asked)
+
+
+STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.Paid"
+    initial: "OPEN"
+    states {
+      name: "OPEN"
+      entry {
+        actions {
+          call { description: "Enter" inline { method: "enter_open" } }
+        }
+        actions {
+          call { description: "Enter" inline { method: "enter_unpaid" } }
+        }
+      }
+      exit {
+        actions {
+          call { description: "Exit" inline { method: "exit_unpaid" } }
+        }
+        actions { call { description: "Exit" inline { method: "exit_open" } } }
+      }
+      transitions {
+        on {
+          event {
+            name: "tests.reboot.state_machines.Paid"
+            accept { to: "CLOSED" }
+          }
+        }
+      }
+    }
+    states { name: "CLOSED" }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class ActionsOfEntryAndExitTest(unittest.TestCase):
+    """Tests `run` with `STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT`, whose
+    state `OPEN` has two actions in its `entry` and two in its `exit`."""
+
+    def test_actions_of_entry_run_in_order(self) -> None:
+        servicer = Servicer(
+            state_machine=STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT,
+        )
+
+        status_after, _ = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(),
+            status=state_machine_pb2.Status(),
+        )
+
+        self.assertEqual(state_machine_pb2.Status(active="OPEN"), status_after)
+        self.assertEqual(
+            [("enter_open",), ("enter_unpaid",)],
+            servicer.called,
+        )
+
+    def test_actions_of_exit_run_in_order(self) -> None:
+        servicer = Servicer(
+            state_machine=STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT,
+        )
+
+        status_after, accepted = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(),
+            status=state_machine_pb2.Status(active="OPEN"),
+            event_or_request=order_pb2.Paid(cents=500),
+        )
+
+        self.assertTrue(accepted)
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            status_after,
+        )
+        self.assertEqual(
+            [("exit_unpaid",), ("exit_open",)],
+            servicer.called,
+        )
 
 
 if __name__ == "__main__":

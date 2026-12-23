@@ -78,20 +78,28 @@ message StateMachine {
     optional google.protobuf.Struct value = 2;
   }
 
-  // What a state does when it is entered: an action.
+  // What a state does when it is entered: its actions, in order.
   message Entry {
-    oneof entry {
-      Call call = 1;
-      Generate generate = 2;
+    message Action {
+      oneof action {
+        Call call = 1;
+        Generate generate = 2;
+      }
     }
+
+    repeated Action actions = 1;
   }
 
-  // What a state does when it is left: an action.
+  // What a state does when it is exited: its actions, in order.
   message Exit {
-    oneof exit {
-      Call call = 1;
-      Generate generate = 2;
+    message Action {
+      oneof action {
+        Call call = 1;
+        Generate generate = 2;
+      }
     }
+
+    repeated Action actions = 1;
   }
 
   // What a transition does when it fires.
@@ -184,8 +192,8 @@ message StateMachine {
     // `states`.
     optional string initial = 2;
     repeated State states = 3;
-    repeated Entry entry = 4;
-    repeated Exit exit = 5;
+    Entry entry = 4;
+    Exit exit = 5;
     repeated Transition transitions = 6;
     // A final state has no transitions, and inherits none.
     bool final = 7;
@@ -202,8 +210,8 @@ message StateMachine {
   //
   // TODO: show these in whatever the dashboard draws of a state
   // machine, beside those of its states.
-  repeated Entry entry = 4;
-  repeated Exit exit = 5;
+  Entry entry = 4;
+  Exit exit = 5;
   // Every event the state machine mentions.
   repeated string events = 6;
 }

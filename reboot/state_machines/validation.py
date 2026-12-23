@@ -471,7 +471,7 @@ def _check_transitions(
 
 
 @overload
-def _check_entries(
+def _check_entry(
     *,
     state_machine: state_machine_pb2.StateMachine,
 ) -> list[str]:
@@ -479,7 +479,7 @@ def _check_entries(
 
 
 @overload
-def _check_entries(
+def _check_entry(
     *,
     state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
@@ -487,45 +487,45 @@ def _check_entries(
     ...
 
 
-def _check_entries(
+def _check_entry(
     *,
     state_machine: Optional[state_machine_pb2.StateMachine] = None,
     state: Optional[state_machine_pb2.StateMachine.State] = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
-    """Returns every problem with the entries of `state_machine`, or of
-    `state`, and of every state within it: each entry is a `call` or a
-    `generate`. `hierarchical_state_name` is that of `state`."""
+    """Returns every problem with the `entry` of `state_machine`, or of
+    `state`, and of every state within it: each action of it is a
+    `call` or a `generate`. `hierarchical_state_name` is that of `state`."""
     # `subject` is what a message calls the state machine or the state.
     if state_machine is not None:
         subject = "the state machine"
-        entries = state_machine.entry
+        entry_actions = state_machine.entry.actions
         substates = state_machine.states
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
-        entries = state.entry
+        entry_actions = state.entry.actions
         substates = state.states
 
     problems: list[str] = []
 
-    for entry in entries:
-        match entry.WhichOneof("entry"):
+    for action in entry_actions:
+        match action.WhichOneof("action"):
             case "call":
-                for problem in _check_call(entry.call):
+                for problem in _check_call(action.call):
                     problems.append(f"in an `entry` of {subject}: {problem}")
             case "generate":
-                for problem in _check_generate(entry.generate):
+                for problem in _check_generate(action.generate):
                     problems.append(f"in an `entry` of {subject}: {problem}")
             case _:
                 problems.append(
-                    f"an `entry` of {subject} is neither a `call` nor a "
-                    "`generate`",
+                    f"an action of the `entry` of {subject} is neither a "
+                    "`call` nor a `generate`",
                 )
 
     for substate in substates:
         problems.extend(
-            _check_entries(
+            _check_entry(
                 state=substate,
                 hierarchical_state_name=make_hierarchical_state_name(
                     substate.name,
@@ -538,7 +538,7 @@ def _check_entries(
 
 
 @overload
-def _check_exits(
+def _check_exit(
     *,
     state_machine: state_machine_pb2.StateMachine,
 ) -> list[str]:
@@ -546,7 +546,7 @@ def _check_exits(
 
 
 @overload
-def _check_exits(
+def _check_exit(
     *,
     state: state_machine_pb2.StateMachine.State,
     hierarchical_state_name: str,
@@ -554,50 +554,51 @@ def _check_exits(
     ...
 
 
-def _check_exits(
+def _check_exit(
     *,
     state_machine: Optional[state_machine_pb2.StateMachine] = None,
     state: Optional[state_machine_pb2.StateMachine.State] = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
-    """Returns every problem with the exits of `state_machine`, or of
-    `state`, and of every state within it: each exit is a `call` or a
-    `generate`, and no exit of the state machine itself generates an event.
+    """Returns every problem with the `exit` of `state_machine`, or of
+    `state`, and of every state within it: each action of it is a
+    `call` or a `generate`, and none of the state machine's own
+    generates an event.
     `hierarchical_state_name` is that of `state`."""
     # `subject` is what a message calls the state machine or the state.
     if state_machine is not None:
         subject = "the state machine"
-        exits = state_machine.exit
+        exit_actions = state_machine.exit.actions
         substates = state_machine.states
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
-        exits = state.exit
+        exit_actions = state.exit.actions
         substates = state.states
 
     problems: list[str] = []
 
-    for exit in exits:
-        match exit.WhichOneof("exit"):
+    for action in exit_actions:
+        match action.WhichOneof("action"):
             case "call":
-                for problem in _check_call(exit.call):
+                for problem in _check_call(action.call):
                     problems.append(f"in an `exit` of {subject}: {problem}")
             case "generate":
-                for problem in _check_generate(exit.generate):
+                for problem in _check_generate(action.generate):
                     problems.append(f"in an `exit` of {subject}: {problem}")
             case _:
                 problems.append(
-                    f"an `exit` of {subject} is neither a `call` nor a "
-                    "`generate`",
+                    f"an action of the `exit` of {subject} is neither a "
+                    "`call` nor a `generate`",
                 )
 
     # The state machine is exited when it has entered a final state of
     # its own, and a final state has no transitions: none would fire
     # for an event that is generated then.
     if state_machine is not None and any(
-        exit.HasField("generate") or
-        (exit.HasField("call") and len(exit.call.inline.generates) > 0)
-        for exit in exits
+        action.HasField("generate") or
+        (action.HasField("call") and len(action.call.inline.generates) > 0)
+        for action in exit_actions
     ):
         problems.append(
             "the state machine cannot generate an event in an `exit`: it is "
@@ -606,7 +607,7 @@ def _check_exits(
 
     for substate in substates:
         problems.extend(
-            _check_exits(
+            _check_exit(
                 state=substate,
                 hierarchical_state_name=make_hierarchical_state_name(
                     substate.name,
@@ -634,17 +635,17 @@ def _check_final(
         # handled in that state, which has no transitions, so it is
         # dropped.
         if any(
-            entry.WhichOneof("entry") == "generate" or (
-                entry.WhichOneof("entry") == "call" and
-                len(entry.call.inline.generates) > 0
-            ) for entry in state.entry
+            action.WhichOneof("action") == "generate" or (
+                action.WhichOneof("action") == "call" and
+                len(action.call.inline.generates) > 0
+            ) for action in state.entry.actions
         ):
             problems.append(
                 f"state `{hierarchical_state_name}` is final and cannot "
                 "generate an event",
             )
         # A final state is never left, so an `exit` of one never runs.
-        if len(state.exit) > 0:
+        if state.HasField("exit"):
             problems.append(
                 f"state `{hierarchical_state_name}` is final and cannot have "
                 "an `exit`",
@@ -717,24 +718,24 @@ def hierarchical_state_name_and_superstate_names(
     return hierarchical_state_names
 
 
-def _entries(
+def _entry_actions(
     state_machine: state_machine_pb2.StateMachine,
-) -> Iterator[state_machine_pb2.StateMachine.Entry]:
-    """Yields every `entry` of `state_machine` and of every state within
-    it."""
-    yield from state_machine.entry
+) -> Iterator[state_machine_pb2.StateMachine.Entry.Action]:
+    """Yields every action of the `entry` of `state_machine` and of
+    every state within it."""
+    yield from state_machine.entry.actions
     for state in _states_and_substates(state_machine.states):
-        yield from state.entry
+        yield from state.entry.actions
 
 
-def _exits(
+def _exit_actions(
     state_machine: state_machine_pb2.StateMachine,
-) -> Iterator[state_machine_pb2.StateMachine.Exit]:
-    """Yields every `exit` of `state_machine` and of every state within
-    it."""
-    yield from state_machine.exit
+) -> Iterator[state_machine_pb2.StateMachine.Exit.Action]:
+    """Yields every action of the `exit` of `state_machine` and of
+    every state within it."""
+    yield from state_machine.exit.actions
     for state in _states_and_substates(state_machine.states):
-        yield from state.exit
+        yield from state.exit.actions
 
 
 def _transitions(
@@ -799,9 +800,9 @@ def _entry_calls(
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
     """Yields every `call` of `state_machine` and of every state within
     it that is an `entry`."""
-    for entry in _entries(state_machine):
-        if entry.WhichOneof("entry") == "call":
-            yield entry.call
+    for action in _entry_actions(state_machine):
+        if action.WhichOneof("action") == "call":
+            yield action.call
 
 
 def _exit_calls(
@@ -809,9 +810,9 @@ def _exit_calls(
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
     """Yields every `call` of `state_machine` and of every state within
     it that is an `exit`."""
-    for exit in _exits(state_machine):
-        if exit.WhichOneof("exit") == "call":
-            yield exit.call
+    for action in _exit_actions(state_machine):
+        if action.WhichOneof("action") == "call":
+            yield action.call
 
 
 def _on_calls(
@@ -854,13 +855,13 @@ def _generates(
     """Yields every `generate` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
     `on` or a `when` transition."""
-    for entry in _entries(state_machine):
-        if entry.WhichOneof("entry") == "generate":
-            yield entry.generate
+    for entry_action in _entry_actions(state_machine):
+        if entry_action.WhichOneof("action") == "generate":
+            yield entry_action.generate
 
-    for exit in _exits(state_machine):
-        if exit.WhichOneof("exit") == "generate":
-            yield exit.generate
+    for exit_action in _exit_actions(state_machine):
+        if exit_action.WhichOneof("action") == "generate":
+            yield exit_action.generate
 
     for on in on_transitions(state_machine):
         for action in accept_of_on(on).actions:
@@ -1101,8 +1102,8 @@ def check_state_machine(
 
     problems.extend(_check_state_names(state_machine=state_machine))
     problems.extend(_check_initial(state_machine=state_machine))
-    problems.extend(_check_entries(state_machine=state_machine))
-    problems.extend(_check_exits(state_machine=state_machine))
+    problems.extend(_check_entry(state_machine=state_machine))
+    problems.extend(_check_exit(state_machine=state_machine))
     problems.extend(
         _check_transitions(
             state_machine=state_machine,

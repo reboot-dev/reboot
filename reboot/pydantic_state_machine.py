@@ -52,17 +52,21 @@ def rename_events(
             state_machine_pb2.StateMachine.State
         ),
     ) -> None:
-        for entry in state.entry:
-            if entry.HasField("call"):
-                rename_call(entry.call)
-            elif entry.HasField("generate"):
-                entry.generate.event = renamed(entry.generate.event)
+        for entry_action in state.entry.actions:
+            if entry_action.HasField("call"):
+                rename_call(entry_action.call)
+            elif entry_action.HasField("generate"):
+                entry_action.generate.event = renamed(
+                    entry_action.generate.event,
+                )
 
-        for exit in state.exit:
-            if exit.HasField("call"):
-                rename_call(exit.call)
-            elif exit.HasField("generate"):
-                exit.generate.event = renamed(exit.generate.event)
+        for exit_action in state.exit.actions:
+            if exit_action.HasField("call"):
+                rename_call(exit_action.call)
+            elif exit_action.HasField("generate"):
+                exit_action.generate.event = renamed(
+                    exit_action.generate.event,
+                )
 
         for transition in state.transitions:
             if transition.HasField("on"):

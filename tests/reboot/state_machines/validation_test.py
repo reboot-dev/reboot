@@ -510,29 +510,61 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             transitions { on { event { name: "shop.v1.Opened" accept {} } } }
             entry {
-              call { description: "Open" inline { method: "open" } }
+              actions {
+                call { description: "Open" inline { method: "open" } }
+              }
             }
             states {
               name: "PENDING"
-              entry { generate { event: "shop.v1.Opened" } }
+              entry { actions { generate { event: "shop.v1.Opened" } } }
             }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
 
+    def test_each_action_of_an_entry_and_of_an_exit_is_checked(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              entry {
+                actions {
+                  call { description: "Open" inline { method: "open" } }
+                }
+                actions { call { description: "Count" inline {} } }
+              }
+              exit {
+                actions {
+                  call { description: "Close" inline { method: "close" } }
+                }
+                actions { generate {} }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "in an `entry` of state `PENDING`: the `call` has no `method`",
+                "in an `exit` of state `PENDING`: the `generate` has no "
+                "`event`",
+            ],
+        )
+
     def test_an_entry_of_a_state_machine_says_what_it_does(self) -> None:
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            entry {}
+            entry { actions {} }
             states { name: "PENDING" }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `entry` of the state machine is neither a `call` nor a "
-                "`generate`"
+                "an action of the `entry` of the state machine is neither a "
+                "`call` nor a `generate`"
             ],
         )
 
@@ -542,15 +574,15 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry {}
+              entry { actions {} }
             }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `entry` of state `PENDING` is neither a `call` nor a "
-                "`generate`"
+                "an action of the `entry` of state `PENDING` is neither a "
+                "`call` nor a `generate`"
             ],
         )
 
@@ -561,11 +593,13 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             transitions { on { event { name: "shop.v1.Left" accept {} } } }
             exit {
-              call { description: "Close" inline { method: "close" } }
+              actions {
+                call { description: "Close" inline { method: "close" } }
+              }
             }
             states {
               name: "PENDING"
-              exit { generate { event: "shop.v1.Left" } }
+              exit { actions { generate { event: "shop.v1.Left" } } }
             }
             """,
         )
@@ -575,15 +609,15 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            exit {}
+            exit { actions {} }
             states { name: "PENDING" }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `exit` of the state machine is neither a `call` nor a "
-                "`generate`"
+                "an action of the `exit` of the state machine is neither a "
+                "`call` nor a `generate`"
             ],
         )
 
@@ -593,15 +627,15 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit {}
+              exit { actions {} }
             }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an `exit` of state `PENDING` is neither a `call` nor a "
-                "`generate`"
+                "an action of the `exit` of state `PENDING` is neither a "
+                "`call` nor a `generate`"
             ],
         )
 
@@ -701,7 +735,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry { call { inline { method: "open" } } }
+              entry { actions { call { inline { method: "open" } } } }
             }
             """,
         )
@@ -717,7 +751,9 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            exit { call { description: " " inline { method: "close" } } }
+            exit {
+              actions { call { description: " " inline { method: "close" } } }
+            }
             states { name: "PENDING" }
             """,
         )
@@ -789,7 +825,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry { call { description: "Open" inline {} } }
+              entry { actions { call { description: "Open" inline {} } } }
             }
             """,
         )
@@ -802,7 +838,7 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            exit { call { description: "Close" } }
+            exit { actions { call { description: "Close" } } }
             states { name: "PENDING" }
             """,
         )
@@ -817,7 +853,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry { generate {} }
+              entry { actions { generate {} } }
             }
             """,
         )
@@ -835,7 +871,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { generate {} }
+              exit { actions { generate {} } }
             }
             """,
         )
@@ -906,7 +942,9 @@ class ValidationTest(unittest.TestCase):
               name: "SHIPPED"
               final: true
               entry {
-                call { description: "Thank" inline { method: "thank" } }
+                actions {
+                  call { description: "Thank" inline { method: "thank" } }
+                }
               }
             }
             """,
@@ -922,7 +960,7 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "CANCELLED"
               final: true
-              entry { generate { event: "shop.v1.Refunded" } }
+              entry { actions { generate { event: "shop.v1.Refunded" } } }
             }
             """,
         )
@@ -941,9 +979,11 @@ class ValidationTest(unittest.TestCase):
               name: "CANCELLED"
               final: true
               entry {
-                call {
-                  description: "Refund"
-                  inline { method: "refund" generates: "shop.v1.Refunded" }
+                actions {
+                  call {
+                    description: "Refund"
+                    inline { method: "refund" generates: "shop.v1.Refunded" }
+                  }
                 }
               }
             }
@@ -965,11 +1005,13 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "CANCELLED"
               final: true
-              entry { generate { event: "shop.v1.Refunded" } }
               entry {
-                call {
-                  description: "Refund"
-                  inline { method: "refund" generates: "shop.v1.Refunded" }
+                actions { generate { event: "shop.v1.Refunded" } }
+                actions {
+                  call {
+                    description: "Refund"
+                    inline { method: "refund" generates: "shop.v1.Refunded" }
+                  }
                 }
               }
             }
@@ -986,7 +1028,7 @@ class ValidationTest(unittest.TestCase):
             events: "shop.v1.Refunded"
             initial: "CANCELLED"
             transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
-            exit { generate { event: "shop.v1.Refunded" } }
+            exit { actions { generate { event: "shop.v1.Refunded" } } }
             states { name: "CANCELLED" }
             """,
         )
@@ -1008,9 +1050,11 @@ class ValidationTest(unittest.TestCase):
             initial: "CANCELLED"
             transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
             exit {
-              call {
-                description: "Refund"
-                inline { method: "refund" generates: "shop.v1.Refunded" }
+              actions {
+                call {
+                  description: "Refund"
+                  inline { method: "refund" generates: "shop.v1.Refunded" }
+                }
               }
             }
             states { name: "CANCELLED" }
@@ -1033,9 +1077,11 @@ class ValidationTest(unittest.TestCase):
               name: "CANCELLED"
               final: true
               exit {
-                call {
-                  description: "Release stock"
-                  inline { method: "release_stock" }
+                actions {
+                  call {
+                    description: "Release stock"
+                    inline { method: "release_stock" }
+                  }
                 }
               }
             }
@@ -1056,12 +1102,14 @@ class ValidationTest(unittest.TestCase):
               name: "CANCELLED"
               final: true
               exit {
-                call {
-                  description: "Release stock"
-                  inline { method: "release_stock" }
+                actions {
+                  call {
+                    description: "Release stock"
+                    inline { method: "release_stock" }
+                  }
                 }
+                actions { generate { event: "shop.v1.Left" } }
               }
-              exit { generate { event: "shop.v1.Left" } }
             }
             """,
         )
@@ -1142,7 +1190,7 @@ class ValidationTest(unittest.TestCase):
             transitions { on { event { name: "shop.v1.Left" accept {} } } }
             states {
               name: "PENDING"
-              exit { generate { event: "shop.v1.Left" } }
+              exit { actions { generate { event: "shop.v1.Left" } } }
             }
             """,
         )
@@ -1432,7 +1480,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { generate { event: "shop.v1.Left" } }
+              exit { actions { generate { event: "shop.v1.Left" } } }
             }
             """,
         )
@@ -1491,7 +1539,7 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { generate { event: "shop.v1.TimedOut" } }
+              exit { actions { generate { event: "shop.v1.TimedOut" } } }
               transitions {
                 on {
                   event { name: "shop.v1.Closed" accept { to: "CLOSING" } }
@@ -1519,11 +1567,11 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              exit { generate { event: "shop.v1.Left" } }
+              exit { actions { generate { event: "shop.v1.Left" } } }
             }
             states {
               name: "SHIPPING"
-              exit { generate { event: "shop.v1.Left" } }
+              exit { actions { generate { event: "shop.v1.Left" } } }
             }
             """,
         )
@@ -1583,7 +1631,9 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "PENDING"
               exit {
-                call { description: "Close" inline { method: "close" } }
+                actions {
+                  call { description: "Close" inline { method: "close" } }
+                }
               }
               transitions {
                 on {
@@ -1615,10 +1665,12 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "PAID"
               entry {
-                call { description: "Record" inline { method: "record" } }
-              }
-              entry {
-                call { description: "Close" inline { method: "close" } }
+                actions {
+                  call { description: "Record" inline { method: "record" } }
+                }
+                actions {
+                  call { description: "Close" inline { method: "close" } }
+                }
               }
             }
             """,
@@ -1820,8 +1872,16 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry { call { description: "Check" inline { method: "check" } } }
-              exit { call { description: "Check" inline { method: "check" } } }
+              entry {
+                actions {
+                  call { description: "Check" inline { method: "check" } }
+                }
+              }
+              exit {
+                actions {
+                  call { description: "Check" inline { method: "check" } }
+                }
+              }
               transitions {
                 on {
                   guard {
@@ -1859,10 +1919,14 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "PENDING"
               entry {
-                call { description: "Notify" inline { method: "notify" } }
+                actions {
+                  call { description: "Notify" inline { method: "notify" } }
+                }
               }
               exit {
-                call { description: "Notify" inline { method: "notify" } }
+                actions {
+                  call { description: "Notify" inline { method: "notify" } }
+                }
               }
             }
             """,
@@ -2177,7 +2241,9 @@ class ValidationTest(unittest.TestCase):
             states {
               name: "PENDING"
               entry {
-                call { description: "Open" inline { method: "2nd_open" } }
+                actions {
+                  call { description: "Open" inline { method: "2nd_open" } }
+                }
               }
             }
             """,
@@ -2197,7 +2263,11 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               name: "PENDING"
-              entry { call { description: "Pass" inline { method: "pass" } } }
+              entry {
+                actions {
+                  call { description: "Pass" inline { method: "pass" } }
+                }
+              }
             }
             """,
         )

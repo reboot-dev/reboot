@@ -30,7 +30,9 @@ STATE_MACHINE = text_format.Parse(
     events: "tests.reboot.state_machines.door_api.Closed"
     events: "tests.reboot.state_machines.door_api.Alarmed"
     initial: "CLOSED"
-    exit { call { description: "Report" inline { method: "report" } } }
+    exit {
+      actions { call { description: "Report" inline { method: "report" } } }
+    }
     states {
       name: "CLOSED"
       transitions {
@@ -61,7 +63,9 @@ STATE_MACHINE = text_format.Parse(
       name: "OPEN"
       initial: "QUIET"
       exit {
-        generate { event: "tests.reboot.state_machines.door_api.Alarmed" }
+        actions {
+          generate { event: "tests.reboot.state_machines.door_api.Alarmed" }
+        }
       }
       transitions {
         on {

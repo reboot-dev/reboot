@@ -315,8 +315,8 @@ def _run_generate(
 
 def _run_action(
     action: (
-        state_machine_pb2.StateMachine.Entry |
-        state_machine_pb2.StateMachine.Exit |
+        state_machine_pb2.StateMachine.Entry.Action |
+        state_machine_pb2.StateMachine.Exit.Action |
         state_machine_pb2.StateMachine.Action
     ),
     *,
@@ -324,8 +324,8 @@ def _run_action(
     state: Any,
     event_or_request: Optional[Message],
 ) -> Optional[Message]:
-    """Runs `action`, which is a `call` or a `generate`: an `entry` or
-    an `exit` of a state that is one, or an action of a transition. A
+    """Runs `action`, which is a `call` or a `generate`: an action of
+    an `entry` or an `exit` of a state, or of a transition. A
     `call` is given `event_or_request` if there is one. Returns the
     event that the action generated, if it generated one."""
     if action.HasField("call"):
@@ -342,8 +342,8 @@ def _run_action(
 
 
 def _run_actions(
-    actions: Iterable[state_machine_pb2.StateMachine.Entry |
-                      state_machine_pb2.StateMachine.Exit |
+    actions: Iterable[state_machine_pb2.StateMachine.Entry.Action |
+                      state_machine_pb2.StateMachine.Exit.Action |
                       state_machine_pb2.StateMachine.Action],
     *,
     servicer: Any,
@@ -375,12 +375,13 @@ def _enter_state(
     state: Any,
 ) -> list[Message]:
     """Enters the state of `state_machine` that has
-    `hierarchical_state_name`: runs each `entry` of it, in order. If it
-    is a final state of the state machine itself, the state machine is
-    then exited. Returns each event that an action generated."""
+    `hierarchical_state_name`: runs each action of its `entry`, in
+    order. If it is a final state of the state machine itself, the
+    state machine is then exited. Returns each event that an action
+    generated."""
     generated_events = _run_actions(
         states_by_hierarchical_state_name(state_machine)
-        [hierarchical_state_name].entry,
+        [hierarchical_state_name].entry.actions,
         servicer=servicer,
         state=state,
         event_or_request=None,
@@ -394,10 +395,10 @@ def _enter_state(
         # nothing left for the state machine to do.
         assert len(generated_events) == 0
 
-        # Exit the state machine: run each `exit` of it, in order. None
-        # of them returns an event.
+        # Exit the state machine: run each action of its `exit`, in
+        # order. None of them returns an event.
         generated_events = _run_actions(
-            state_machine.exit,
+            state_machine.exit.actions,
             servicer=servicer,
             state=state,
             event_or_request=None,
@@ -416,11 +417,11 @@ def _exit_state(
     state: Any,
 ) -> list[Message]:
     """Exits the state of `state_machine` that has
-    `hierarchical_state_name`: runs each `exit` of it, in order.
-    Returns each event that an action generated."""
+    `hierarchical_state_name`: runs each action of its `exit`, in
+    order. Returns each event that an action generated."""
     return _run_actions(
         states_by_hierarchical_state_name(state_machine)
-        [hierarchical_state_name].exit,
+        [hierarchical_state_name].exit.actions,
         servicer=servicer,
         state=state,
         event_or_request=None,
@@ -460,7 +461,7 @@ def _start(
     the state that is active, and each event that an action generated.
     """
     generated_events = _run_actions(
-        state_machine.entry,
+        state_machine.entry.actions,
         servicer=servicer,
         state=state,
         event_or_request=None,
