@@ -20350,9 +20350,9 @@ class Ping:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -20629,9 +20629,9 @@ class Ping:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -20908,9 +20908,9 @@ class Ping:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -21187,9 +21187,9 @@ class Ping:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -23827,9 +23827,9 @@ class Pong:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -24106,9 +24106,9 @@ class Pong:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -25806,9 +25806,9 @@ class User:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -26085,9 +26085,9 @@ class User:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -26364,9 +26364,9 @@ class User:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -26643,9 +26643,9 @@ class User:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -26922,9 +26922,9 @@ class User:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -30004,9 +30004,9 @@ class Counter:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -30284,9 +30284,9 @@ class Counter:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -30563,9 +30563,9 @@ class Counter:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,
@@ -30842,9 +30842,9 @@ class Counter:
             error: MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,

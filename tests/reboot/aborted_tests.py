@@ -6,6 +6,7 @@ from rbt.v1alpha1.errors_pb2 import (
     Aborted,
     AlreadyExists,
     DataLoss,
+    EventNotAccepted,
     FailedPrecondition,
     InvalidArgument,
     NestedTransactionShouldRetry,
@@ -86,6 +87,15 @@ class AbortedClassificationTest(unittest.TestCase):
                 self.assertTrue(
                     DeclaresNothingAborted.is_from_backend(aborted),
                 )
+
+    def test_event_not_accepted_is_recoverable(self):
+        aborted = SystemAborted(EventNotAccepted())
+        self.assertTrue(
+            DeclaresNothingAborted.is_from_backend_and_recoverable(aborted),
+        )
+        # `FailedPrecondition` exactly so that it is considered
+        # recoverable.
+        self.assertEqual(aborted.code, grpc.StatusCode.FAILED_PRECONDITION)
 
     def test_user_code_only_status_codes_are_recoverable(self):
         # The gRPC library never generates these, only user code, so

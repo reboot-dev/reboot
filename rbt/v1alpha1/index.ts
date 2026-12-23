@@ -593,6 +593,9 @@ export const ZOD_ERRORS = z.discriminatedUnion("type", [
     type: z.literal("UnknownTask"),
   }),
   z.object({
+    type: z.literal("EventNotAccepted"),
+  }),
+  z.object({
     type: z.literal("TransactionParticipantFailedToPrepare"),
   }),
   z.object({
@@ -703,6 +706,7 @@ export const REBOOT_ERROR_TYPES = [
   errors_pb.TransactionShouldRetry,
   errors_pb.UnknownService,
   errors_pb.UnknownTask,
+  errors_pb.EventNotAccepted,
 ] as const; // Need `as const` to ensure TypeScript infers this as a tuple!
 
 // Reasons a `TransactionShouldRetry` may carry after which the caller
@@ -795,6 +799,12 @@ export function grpcStatusCodeFromError<ErrorType>(
 
   if (error instanceof errors_pb.Unauthenticated) {
     return StatusCode.UNAUTHENTICATED;
+  }
+
+  // `FailedPrecondition` exactly so that it is considered recoverable:
+  // a caller in a transaction can catch it and still commit.
+  if (error instanceof errors_pb.EventNotAccepted) {
+    return StatusCode.FAILED_PRECONDITION;
   }
 
   return undefined;
@@ -964,6 +974,8 @@ export function errorFromZodError(
       return new errors_pb.InvalidMethod();
     case "UnknownTask":
       return new errors_pb.UnknownTask();
+    case "EventNotAccepted":
+      return new errors_pb.EventNotAccepted();
     case "TransactionParticipantFailedToPrepare":
       return new errors_pb.TransactionParticipantFailedToPrepare();
     case "TransactionParticipantFailedToCommit":
@@ -1024,6 +1036,8 @@ export function zodErrorFromError(
     return { type: "InvalidMethod" };
   } else if (error instanceof errors_pb.UnknownTask) {
     return { type: "UnknownTask" };
+  } else if (error instanceof errors_pb.EventNotAccepted) {
+    return { type: "EventNotAccepted" };
   } else if (error instanceof errors_pb.TransactionParticipantFailedToPrepare) {
     return { type: "TransactionParticipantFailedToPrepare" };
   } else if (error instanceof errors_pb.TransactionParticipantFailedToCommit) {

@@ -78,6 +78,10 @@ message NestedTransactionShouldRetry {
   string transaction_id = 1;
 }
 
+// Raised by a call of an event method of a state machine that no
+// transition accepts where the state machine is.
+message EventNotAccepted {}
+
 ////////////////////////////////////////////////////////////////////////
 // gRPC:
 ////////////////////////////////////////////////////////////////////////
