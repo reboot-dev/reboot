@@ -3465,6 +3465,31 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         ]
     )
 
+    {% if state.state_machine_event_methods %}
+    def __init_subclass__(cls, **kwargs: IMPORT_typing.Any) -> None:
+        super().__init_subclass__(**kwargs)
+
+        # The servicers that are generated here define every method, so
+        # only a servicer that is defined elsewhere is checked.
+        if cls.__module__ == __name__:
+            return
+
+        # The implementation of an event method is provided: a call of
+        # it runs the state machine.
+        for event_method in [
+            {% for event_method in state.state_machine_event_methods %}
+            '{{ event_method | to_snake }}',
+            {% endfor %}
+        ]:
+            if event_method in cls.__dict__:
+                raise TypeError(
+                    f"'{cls.__name__}' implements '{event_method}', which is "
+                    "an event method of the state machine of "
+                    "'{{ state.proto.full_name }}'; the implementation of an "
+                    "event method is provided"
+                )
+
+    {% endif %}
     {% if state.state_machine_event_models or state.state_machine_event_method_request_models %}
     # The model of each event of the state machine, and of the request
     # of each event method of it, that has one, by its message.

@@ -124,5 +124,45 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(0, (await self.turnstile.Get(self.context)).coins)
 
 
+class EventMethodImplementationTest(unittest.TestCase):
+    """Tests that a servicer may not implement an event method, whose
+    implementation is provided."""
+
+    def test_servicer_that_implements_event_method_is_refused(self) -> None:
+        with self.assertRaises(TypeError) as raised:
+
+            class TurnstileServicerWithInsert(TurnstileServicer):
+
+                async def insert(
+                    self,
+                    context: WriterContext,
+                    request: turnstile_pb2.InsertRequest,
+                ) -> turnstile_pb2.InsertResponse:
+                    return turnstile_pb2.InsertResponse()
+
+        self.assertEqual(
+            "'TurnstileServicerWithInsert' implements 'insert', which is an "
+            "event method of the state machine of "
+            "'tests.reboot.state_machines.Turnstile'; the implementation of "
+            "an event method is provided",
+            str(raised.exception),
+        )
+
+    def test_servicer_that_implements_other_method_is_defined(self) -> None:
+
+        class TurnstileServicerWithGet(TurnstileServicer):
+
+            async def get(
+                self,
+                context: ReaderContext,
+                request: Empty,
+            ) -> Turnstile.State:
+                return self.state
+
+        self.assertTrue(
+            issubclass(TurnstileServicerWithGet, Turnstile.Servicer),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
