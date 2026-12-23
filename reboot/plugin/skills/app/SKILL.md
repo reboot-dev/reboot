@@ -49,6 +49,12 @@ for all of them:
   propose without asking ("build it as you propose") takes the first
   option of every question it leaves unanswered.
 
+> **A cloud session is not supported.** If
+> `printenv CLAUDE_CODE_REMOTE` prints `true`, or you have tools named
+> `mcp__remote-devices__Claude_Browser__*`, do what the `dashboard`
+> skill's [In a cloud session](../dashboard/SKILL.md#in-a-cloud-session)
+> says before Step 0.
+
 ## Step 0 — Settle the Front End
 
 **Before anything else, settle which front end the app has.** If the
@@ -575,15 +581,39 @@ also do what your front end adds to it: the table in
    [`agents-md` skill](../agents-md/SKILL.md), naming the API and
    servicer files the design settled on.
 2. `uv sync`.
-3. Start the developer dashboard — load the
-   [`dashboard` skill](../dashboard/SKILL.md) and follow it — so
-   the user can watch the API take shape while you write it. If it
-   fails to come up, say so in one sentence and keep building; do
-   not stop to debug it.
+3. Start the developer dashboard and show it to the user, so they
+   can watch the API take shape while you write it. Load the
+   [`dashboard` skill](../dashboard/SKILL.md) and follow it. Do not
+   start step 4, or write any file it needs, until you have done
+   each of these, in this order:
+
+   1. `rbt dashboard` is serving: you started it in its own
+      background shell, or one was already up, and its URL answers.
+   2. With Claude Desktop's Browser pane: the dashboard's tab is
+      open in the pane, opened or kept as the `dashboard` skill's
+      Step 6 says, and you then called `mcp__ccd_view__show_pane`
+      with `pane` set to `preview`. Call it every time: opening a tab
+      loads the page and can leave the pane hidden.
+   3. Sent the user a message with the dashboard's URL in it.
+
+   In a cloud session, do only the first, and say what the
+   `dashboard` skill says to. If the dashboard fails to come up, say
+   so in one sentence and go on to step 4; do not stop to debug it.
+   The same goes for a pane that refuses the page or has no tool
+   that opens one: say so, and go on once the user has the URL.
+
 4. Write the API definition (`api/<pkg>/v1/<name>.py`). Pydantic
    rules live in `python/references/api-pydantic.md`; method
    marker → context-type rules in
-   `python/references/api-methods.md`.
+   `python/references/api-methods.md`. If the dashboard is up, show
+   the developer the model you wrote, at the dashboard's URL followed
+   by `/#/models`: `https://dashboard-<app>.localhost/#/models`, or
+   `http://127.0.0.1:9871/#/models` without portless. With Claude
+   Desktop's Browser pane, call `navigate` on the dashboard's tab
+   with that URL; without the pane, give the URL in your message; in
+   a cloud session, where the developer cannot see it, skip this.
+   How is in the `dashboard` skill's
+   [Showing a specific part of the dashboard](../dashboard/SKILL.md#showing-a-specific-part-of-the-dashboard).
 5. `uv run rbt generate`. Don't read what it wrote: the signature
    your servicer must match is in `python/references/api-methods.md`
    ("The Servicer Signature Each Declaration Obliges").
@@ -626,21 +656,16 @@ also do what your front end adds to it: the table in
     proceed to the next step until every scenario passes (or is
     `@blocked` with a reason) and mypy is green — together they
     are what catches contract bugs before the user sees them. Point
-    the user at the dashboard's Features page to review the features.
+    the user at the dashboard's Features page to review the features,
+    at the dashboard's URL followed by `/#/features`, the way step 4
+    showed the model: `navigate` on the dashboard's tab with Claude
+    Desktop's Browser pane, the URL in your message without it, and
+    neither in a cloud session.
 13. Run the app — load the [`run` skill](../run/SKILL.md) and
     follow it. It is the single canonical "start the app"
     procedure: it detects the app type, makes sure dependencies
     and secrets are in place, starts the backend and frontend,
     waits for them to come up, and hands the user the URLs.
-    Required final hand-over: if you started the developer
-    dashboard, include the `cloudflared` command and the Claude and
-    ChatGPT connector instructions in your final response. This
-    applies even when the user asked only for a standalone web app and
-    never mentioned MCP. Do not omit them for brevity or perceived
-    relevance. A dashboard URL, or instructions saved in a README, do
-    not satisfy this requirement.
-    The steps are the [`dashboard` skill](../dashboard/SKILL.md)'s
-    [Required final hand-over: the connector](../dashboard/SKILL.md#step-6--required-final-hand-over-the-connector).
     What to hand over for each front end is the run skill's
     [Hand off](../run/SKILL.md#step-6--hand-off).
     Offer the features the build plan left for later, so the user
