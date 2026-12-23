@@ -1123,13 +1123,15 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 event_or_request=request,
             ):
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
-                    IMPORT_rbt_v1alpha1.errors_pb2.FailedPrecondition(),
+                    IMPORT_rbt_v1alpha1.errors_pb2.EventNotAccepted(),
                     message=(
                         "No transition of the state machine of "
                         "'{{ state.proto.full_name }}' fires for a call of "
                         "'{{ method.proto.name | to_snake }}' in the state "
                         f"'{state_machine._status.active}'"
                     ),
+                    # Allow Reboot's own errors too.
+                    error_types={{ state.proto.name }}.{{ method.proto.name }}Aborted.PROTOBUF_ERROR_TYPES,
                 )
 
             response = {{ method.output_type }}()
@@ -5328,9 +5330,9 @@ class {{ client.proto.state_name }}:
             error: {% if method.options.errors|length > 0 %}MethodError | {% endif %}MethodProtobufError,
             *,
             message: IMPORT_typing.Optional[str] = None,
-            # Do not set this value when constructing in order to
-            # raise. This is only used internally when constructing
-            # from aborted calls.
+            # Only generated code sets this value: when constructing
+            # from an aborted call, or to raise one of Reboot's own
+            # errors.
             error_types: IMPORT_typing.Sequence[type[MethodProtobufError]] = (
                 *METHOD_PROTOBUF_ERROR_TYPES,
                 *IMPORT_reboot.aio.aborted.GRPC_ERROR_TYPES,

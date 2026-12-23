@@ -70,6 +70,7 @@ const ERROR_TYPES = [
     reboot_api.errors_pb.TransactionShouldRetry,
     reboot_api.errors_pb.UnknownService,
     reboot_api.errors_pb.UnknownTask,
+    reboot_api.errors_pb.EventNotAccepted,
 ]; // Need `as const` to ensure TypeScript infers this as a tuple!
 // Helper for getting the expected shape of a request, i.e., either a
 // Zod shape or a protobuf instance, from a protobuf shape.

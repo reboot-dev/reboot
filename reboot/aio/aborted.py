@@ -64,6 +64,7 @@ RebootError: TypeAlias = Union[
     rbt.v1alpha1.errors_pb2.UnknownService,
     rbt.v1alpha1.errors_pb2.UnknownTask,
     rbt.v1alpha1.errors_pb2.InvalidMethod,
+    rbt.v1alpha1.errors_pb2.EventNotAccepted,
 ]
 
 GRPC_ERROR_TYPES: list[type[GrpcError]] = [
@@ -95,6 +96,7 @@ REBOOT_ERROR_TYPES: list[type[RebootError]] = [
     rbt.v1alpha1.errors_pb2.UnknownService,
     rbt.v1alpha1.errors_pb2.UnknownTask,
     rbt.v1alpha1.errors_pb2.InvalidMethod,
+    rbt.v1alpha1.errors_pb2.EventNotAccepted,
 ]
 
 # Errors that only Reboot generates, never a proxy or other component,
@@ -107,6 +109,8 @@ REBOOT_ERROR_TYPES: list[type[RebootError]] = [
 FROM_BACKEND_AND_RECOVERABLE_ERROR_TYPES: tuple[type[Message], ...] = (
     rbt.v1alpha1.errors_pb2.StateNotConstructed,
     rbt.v1alpha1.errors_pb2.StateAlreadyConstructed,
+    # A call that no transition accepted changed nothing.
+    rbt.v1alpha1.errors_pb2.EventNotAccepted,
     # Status codes that the gRPC library never generates, only user
     # code: https://grpc.io/docs/guides/status-codes/
     #
@@ -389,6 +393,12 @@ class Aborted(Exception):
             # should it ever reach a transaction's client instead, the
             # whole transaction is retried.
             return grpc.StatusCode.UNAVAILABLE
+
+        elif isinstance(error, rbt.v1alpha1.errors_pb2.EventNotAccepted):
+            # `FailedPrecondition` exactly so that it is considered
+            # recoverable: a caller in a transaction can catch it and
+            # still commit.
+            return grpc.StatusCode.FAILED_PRECONDITION
 
         elif isinstance(error, rbt.v1alpha1.errors_pb2.DataLoss):
             return grpc.StatusCode.DATA_LOSS
