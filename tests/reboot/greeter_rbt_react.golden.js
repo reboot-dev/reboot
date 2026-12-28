@@ -42,6 +42,9 @@ export { CreateRequest, CreateResponse, GreetRequest, GreetResponse, SetAdjectiv
 // see any logs about its initialization.
 export const offlineCacheStorageType = () => reboot_web.offlineCache().offlineCacheStorageType;
 reboot_api.check_bufbuild_protobuf_library(protobuf_es.Message);
+// Close code of a websocket whose peer received a message larger than
+// it accepts (RFC 6455, section 7.4.1).
+const WEBSOCKET_CLOSE_CODE_MESSAGE_TOO_BIG = 1009;
 const ERROR_TYPES = [
     // gRPC errors.
     reboot_api.errors_pb.Cancelled,
@@ -1784,10 +1787,10 @@ class GreeterInstance {
             this.runningMutates = this.queuedMutates;
             this.queuedMutates = [];
             if (((_a = this.websocket) === null || _a === void 0 ? void 0 : _a.readyState) === WebSocket.OPEN) {
-                for (const { request, update } of this.runningMutates) {
+                for (const { serializedRequest, update } of this.runningMutates) {
                     update({ isLoading: true });
                     try {
-                        this.websocket.send(request.toBinary());
+                        this.websocket.send(serializedRequest);
                     }
                     catch (_b) {
                         // We'll retry since we've stored in `*Mutates`.
@@ -1805,10 +1808,10 @@ class GreeterInstance {
             this.websocket.onopen = () => {
                 var _a;
                 if (((_a = this.websocket) === null || _a === void 0 ? void 0 : _a.readyState) === WebSocket.OPEN) {
-                    for (const { request, update } of this.runningMutates) {
+                    for (const { serializedRequest, update } of this.runningMutates) {
                         update({ isLoading: true });
                         try {
-                            this.websocket.send(request.toBinary());
+                            this.websocket.send(serializedRequest);
                         }
                         catch (_b) {
                             // We'll retry since we've stored in `*Mutates`.
@@ -1831,7 +1834,10 @@ class GreeterInstance {
                     }
                 }
             };
-            this.websocket.onclose = async () => {
+            this.websocket.onclose = async (event) => {
+                if (event.code === WEBSOCKET_CLOSE_CODE_MESSAGE_TOO_BIG) {
+                    this.abortLargestRunningMutate();
+                }
                 if (this.websocket !== undefined) {
                     this.websocket = undefined;
                     for (const { update } of this.runningMutates) {
@@ -1855,18 +1861,56 @@ class GreeterInstance {
             };
         }
     }
+    // Aborts the largest running mutation with `ResourceExhausted`.
+    //
+    // The backend closes the websocket, without saying which message
+    // it refused, when a message exceeds the size it accepts. Every
+    // running mutation is sent on the websocket, so the largest is
+    // certain to be one that was refused, and sending it again would
+    // only close the websocket again. If more than one is too large
+    // each reconnect aborts the next largest.
+    abortLargestRunningMutate() {
+        let largest = undefined;
+        let largestBytes = 0;
+        for (const mutate of this.runningMutates) {
+            const bytes = mutate.serializedRequest.length;
+            if (largest === undefined || bytes > largestBytes) {
+                largest = mutate;
+                largestBytes = bytes;
+            }
+        }
+        if (largest === undefined) {
+            return;
+        }
+        this.runningMutates = this.runningMutates.filter(mutate => mutate !== largest);
+        largest.update({ isLoading: false });
+        largest.resolve(new reboot_api.react_pb.MutateResponse({
+            responseOrStatus: {
+                case: "status",
+                value: new reboot_api.Status({
+                    code: reboot_api.StatusCode.RESOURCE_EXHAUSTED,
+                    message: "Message too big",
+                }).toJsonString(),
+            },
+        }));
+        if (this.flushMutates !== undefined &&
+            this.runningMutates.length === 0) {
+            this.flushMutates.set();
+        }
+    }
     async mutate(partialRequest, update) {
         const request = partialRequest instanceof reboot_api.react_pb.MutateRequest
             ? partialRequest
             : new reboot_api.react_pb.MutateRequest(partialRequest);
+        const serializedRequest = request.toBinary();
         return new Promise((resolve, _) => {
             var _a;
             if (this.loadingReaders === 0) {
-                this.runningMutates = this.runningMutates.concat({ request, resolve, update });
+                this.runningMutates = this.runningMutates.concat({ serializedRequest, resolve, update });
                 if (((_a = this.websocket) === null || _a === void 0 ? void 0 : _a.readyState) === WebSocket.OPEN) {
                     update({ isLoading: true });
                     try {
-                        this.websocket.send(request.toBinary());
+                        this.websocket.send(serializedRequest);
                     }
                     catch (_b) {
                         // We'll retry since we've stored in `*Mutates`.
@@ -1874,7 +1918,7 @@ class GreeterInstance {
                 }
             }
             else {
-                this.queuedMutates = this.queuedMutates.concat({ request, resolve, update });
+                this.queuedMutates = this.queuedMutates.concat({ serializedRequest, resolve, update });
             }
         });
     }
