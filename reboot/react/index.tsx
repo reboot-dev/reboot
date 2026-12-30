@@ -882,7 +882,9 @@ export const useRebootClient = () => {
 };
 
 export interface Mutate {
-  request: react_pb.MutateRequest;
+  // The serialized `react_pb.MutateRequest`, exactly as it is sent
+  // on the websocket.
+  serializedRequest: Uint8Array;
   resolve: (response: react_pb.MutateResponse) => void;
   update: (props: { isLoading: boolean; error?: any }) => void;
 }

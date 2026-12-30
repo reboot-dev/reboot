@@ -111,6 +111,10 @@ import { z } from "zod/v4";
 import { api } from "{{ options.proto.zod }}{% if react_extensions %}.js{% endif %}";
 {% endif %}
 
+// Close code of a websocket whose peer received a message larger than
+// it accepts (RFC 6455, section 7.4.1).
+const WEBSOCKET_CLOSE_CODE_MESSAGE_TOO_BIG = 1009;
+
 const ERROR_TYPES = [
   // gRPC errors.
   reboot_api.errors_pb.Cancelled,
@@ -655,10 +659,10 @@ class {{ client.proto.state_name | to_camel }}Instance {
       this.queuedMutates = [];
 
       if (this.websocket?.readyState === WebSocket.OPEN) {
-        for (const { request, update } of this.runningMutates) {
+        for (const { serializedRequest, update } of this.runningMutates) {
           update({ isLoading: true });
           try {
-            this.websocket.send(request.toBinary());
+            this.websocket.send(serializedRequest);
           } catch {
             // We'll retry since we've stored in `*Mutates`.
           }
@@ -678,10 +682,10 @@ class {{ client.proto.state_name | to_camel }}Instance {
 
       this.websocket.onopen = () => {
         if (this.websocket?.readyState === WebSocket.OPEN) {
-          for (const { request, update } of this.runningMutates) {
+          for (const { serializedRequest, update } of this.runningMutates) {
             update({ isLoading: true });
             try {
-              this.websocket.send(request.toBinary());
+              this.websocket.send(serializedRequest);
             } catch {
               // We'll retry since we've stored in `*Mutates`.
             }
@@ -711,7 +715,11 @@ class {{ client.proto.state_name | to_camel }}Instance {
         }
       };
 
-      this.websocket.onclose = async () => {
+      this.websocket.onclose = async (event: CloseEvent) => {
+        if (event.code === WEBSOCKET_CLOSE_CODE_MESSAGE_TOO_BIG) {
+          this.abortLargestRunningMutate();
+        }
+
         if (this.websocket !== undefined) {
           this.websocket = undefined;
 
@@ -747,6 +755,56 @@ class {{ client.proto.state_name | to_camel }}Instance {
     }
   }
 
+  // Aborts the largest running mutation with `ResourceExhausted`.
+  //
+  // The backend closes the websocket, without saying which message it
+  // refused, when a message exceeds the size it accepts. The largest
+  // running mutation is at least as large as the refused one, so it is
+  // too large as well, and sending it again would only close the
+  // websocket again. If more than one is too large, each reconnect
+  // aborts the next largest.
+  private abortLargestRunningMutate() {
+    let largest: reboot_react.Mutate | undefined = undefined;
+    let largestBytes = 0;
+
+    for (const mutate of this.runningMutates) {
+      const bytes = mutate.serializedRequest.length;
+      if (largest === undefined || bytes > largestBytes) {
+        largest = mutate;
+        largestBytes = bytes;
+      }
+    }
+
+    if (largest === undefined) {
+      return;
+    }
+
+    this.runningMutates = this.runningMutates.filter(
+      mutate => mutate !== largest
+    );
+
+    largest.update({ isLoading: false });
+
+    largest.resolve(
+      new reboot_api.react_pb.MutateResponse({
+        responseOrStatus: {
+          case: "status",
+          value: new reboot_api.Status({
+            code: reboot_api.StatusCode.RESOURCE_EXHAUSTED,
+            message: "Message too big",
+          }).toJsonString(),
+        },
+      })
+    );
+
+    if (
+      this.flushMutates !== undefined &&
+      this.runningMutates.length === 0
+    ) {
+      this.flushMutates.set();
+    }
+  }
+
   private async mutate(
     partialRequest: protobuf_es.PartialMessage<reboot_api.react_pb.MutateRequest>,
     update: (props: { isLoading: boolean; error?: any }) => void
@@ -755,19 +813,21 @@ class {{ client.proto.state_name | to_camel }}Instance {
       ? partialRequest
       : new reboot_api.react_pb.MutateRequest(partialRequest);
 
+    const serializedRequest = request.toBinary();
+
     return new Promise((resolve, _) => {
       if (this.loadingReaders === 0) {
-        this.runningMutates = this.runningMutates.concat({ request, resolve, update });
+        this.runningMutates = this.runningMutates.concat({ serializedRequest, resolve, update });
         if (this.websocket?.readyState === WebSocket.OPEN) {
           update({ isLoading: true });
           try {
-            this.websocket.send(request.toBinary());
+            this.websocket.send(serializedRequest);
           } catch {
             // We'll retry since we've stored in `*Mutates`.
           }
         }
       } else {
-        this.queuedMutates = this.queuedMutates.concat({ request, resolve, update });
+        this.queuedMutates = this.queuedMutates.concat({ serializedRequest, resolve, update });
       }
     });
   }
