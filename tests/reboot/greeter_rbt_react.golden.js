@@ -1863,12 +1863,12 @@ class GreeterInstance {
     }
     // Aborts the largest running mutation with `ResourceExhausted`.
     //
-    // The backend closes the websocket, without saying which message
-    // it refused, when a message exceeds the size it accepts. Every
-    // running mutation is sent on the websocket, so the largest is
-    // certain to be one that was refused, and sending it again would
-    // only close the websocket again. If more than one is too large
-    // each reconnect aborts the next largest.
+    // The backend closes the websocket, without saying which message it
+    // refused, when a message exceeds the size it accepts. The largest
+    // running mutation is at least as large as the refused one, so it is
+    // too large as well, and sending it again would only close the
+    // websocket again. If more than one is too large, each reconnect
+    // aborts the next largest.
     abortLargestRunningMutate() {
         let largest = undefined;
         let largestBytes = 0;
