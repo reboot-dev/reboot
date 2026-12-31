@@ -48,12 +48,12 @@ STATE_MACHINE = text_format.Parse(
         }
         transitions {
           on {
-            guard {
-              description: "The coin is at least the fare"
-              inline { method: "is_enough" }
-            }
             event {
               name: "tests.reboot.state_machines.Paid"
+              guard {
+                description: "The coin is at least the fare"
+                inline { method: "is_enough" }
+              }
               accept {
                 actions {
                   call {
@@ -685,12 +685,12 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
       }
       transitions {
         on {
-          guard {
-            description: "The payment is at least what is owed"
-            inline { method: "is_enough" }
-          }
           method {
             name: "pay"
+            guard {
+              description: "The payment is at least what is owed"
+              inline { method: "is_enough" }
+            }
             accept {
               to: "CLOSED"
               actions {

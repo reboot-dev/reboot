@@ -50,12 +50,12 @@ message Order {
       }
       transitions {
         on {
-          guard {
-            description: "The order has been paid in full"
-            inline { method: "is_settled" }
-          }
           method {
             name: "pay"
+            guard {
+              description: "The order has been paid in full"
+              inline { method: "is_settled" }
+            }
             accept { to: "CLOSED" }
           }
         }
@@ -96,12 +96,12 @@ message Order {
       }
       transitions {
         on {
-          guard {
-            description: "The order has been paid in full"
-            inline { method: "is_settled" }
-          }
           method {
             name: "refund"
+            guard {
+              description: "The order has been paid in full"
+              inline { method: "is_settled" }
+            }
             accept { to: "CLOSED" }
           }
         }

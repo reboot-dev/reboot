@@ -229,12 +229,12 @@ class TransitionTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline { method: "is_paid_in_full" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline { method: "is_paid_in_full" }
+                    }
                     accept { to: "SHIPPING" }
                   }
                 }
@@ -285,12 +285,12 @@ class TransitionTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline { method: "is_paid_in_full" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline { method: "is_paid_in_full" }
+                    }
                     accept { to: "SHIPPING" }
                   }
                 }
@@ -337,12 +337,12 @@ class TransitionTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline { method: "is_paid_in_full" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline { method: "is_paid_in_full" }
+                    }
                     accept { to: "SHIPPING" }
                   }
                 }

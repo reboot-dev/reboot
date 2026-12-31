@@ -32,22 +32,6 @@ message StateMachine {
     }
   }
 
-  // What an `On` is guarded by: a fact about the state and the event.
-  message Guard {
-    // A function of the state and the event, returning whether the
-    // transition may fire, that the state type's implementation
-    // provides.
-    message Inline {
-      string method = 1;
-    }
-
-    // What the guard checks. Required.
-    string description = 1;
-    oneof guard {
-      Inline inline = 2;
-    }
-  }
-
   // An action: runs inside the transition's commit.
   message Call {
     // A function of the state, which may change the state, that the
@@ -111,11 +95,28 @@ message StateMachine {
   }
 
   // A transition that fires when its trigger is handled by the state
-  // that carries it and the guard, if any, returns true.
+  // that carries it and the guard of the trigger, if any, returns true.
   message On {
     // An event that triggers an `On`, and what the transition does
     // when it fires.
     message Event {
+      // What the transition is guarded by: a fact about the state and
+      // the event.
+      message Guard {
+        // A function of the state and the event, returning whether
+        // the transition may fire, that the state type's
+        // implementation provides.
+        message Inline {
+          string method = 1;
+        }
+
+        // What the guard checks. Required.
+        string description = 1;
+        oneof guard {
+          Inline inline = 2;
+        }
+      }
+
       // The event is accepted: what the transition then does.
       message Accept {
         // The state to go to, by its hierarchical state name: the
@@ -132,6 +133,7 @@ message StateMachine {
 
       // The event.
       string name = 1;
+      optional Guard guard = 3;
       Accept accept = 2;
     }
 
@@ -143,6 +145,23 @@ message StateMachine {
     // writer that is no constructor, whose body is generated. A call
     // of it that no transition fires for fails, having changed nothing.
     message Method {
+      // What the transition is guarded by: a fact about the state and
+      // the request of the call.
+      message Guard {
+        // A function of the state and the request, returning whether
+        // the transition may fire, that the state type's
+        // implementation provides.
+        message Inline {
+          string method = 1;
+        }
+
+        // What the guard checks. Required.
+        string description = 1;
+        oneof guard {
+          Inline inline = 2;
+        }
+      }
+
       // The call is accepted: what the transition then does.
       message Accept {
         // The state to go to, as for an `Event.Accept`.
@@ -154,12 +173,12 @@ message StateMachine {
 
       // The event method.
       string name = 1;
+      optional Guard guard = 3;
       oneof decision {
         Accept accept = 2;
       }
     }
 
-    optional Guard guard = 1;
     oneof trigger {
       Event event = 2;
       Method method = 3;

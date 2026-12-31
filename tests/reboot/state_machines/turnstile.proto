@@ -30,12 +30,12 @@ message Turnstile {
       name: "LOCKED"
       transitions {
         on {
-          guard {
-            description: "The coin is at least the fare"
-            inline { method: "is_enough" }
-          }
           method {
             name: "insert"
+            guard {
+              description: "The coin is at least the fare"
+              inline { method: "is_enough" }
+            }
             accept {
               to: "UNLOCKED"
               actions {

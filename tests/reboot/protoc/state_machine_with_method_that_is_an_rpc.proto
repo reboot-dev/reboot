@@ -18,12 +18,12 @@ message Echo {
       name: "QUIET"
       transitions {
         on {
-          guard {
-            description: "The greeter has replied"
-            inline { method: "reply" }
-          }
           event {
             name: "tests.reboot.protoc.Text"
+            guard {
+              description: "The greeter has replied"
+              inline { method: "reply" }
+            }
             accept { to: "LOUD" }
           }
         }

@@ -37,12 +37,12 @@ STATE_MACHINE = text_format.Parse(
       name: "CLOSED"
       transitions {
         on {
-          guard {
-            description: "The caller is allowed to open the door"
-            inline { method: "is_allowed" }
-          }
           method {
             name: "open"
+            guard {
+              description: "The caller is allowed to open the door"
+              inline { method: "is_allowed" }
+            }
             accept {
               to: "OPEN"
               actions {

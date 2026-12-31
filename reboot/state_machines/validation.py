@@ -342,13 +342,14 @@ def _check_transitions(
                     )
                 # What the transition does once it has fired.
                 accept = accept_of_on(transition.on)
-                if transition.on.HasField("guard"):
-                    if not transition.on.guard.description.strip():
+                guard = maybe_guard_of_on(transition.on)
+                if guard is not None:
+                    if not guard.description.strip():
                         problems.append(
                             "the `guard` of an `on` transition of "
                             f"{subject} has no `description`",
                         )
-                    guard_method = transition.on.guard.inline.method
+                    guard_method = guard.inline.method
                     if not guard_method:
                         problems.append(
                             "the `guard` of an `on` transition of "
@@ -773,6 +774,26 @@ def accept_of_on(
     return on.event.accept
 
 
+def maybe_guard_of_on(
+    on: state_machine_pb2.StateMachine.On,
+) -> (
+    state_machine_pb2.StateMachine.On.Event.Guard |
+    state_machine_pb2.StateMachine.On.Method.Guard | None
+):
+    """Returns the guard of `on`, or `None` if it has none: that of its
+    `method` if a method triggers it, and that of its `event` if an
+    event does."""
+    if on.WhichOneof("trigger") == "method":
+        if on.method.HasField("guard"):
+            return on.method.guard
+        return None
+
+    if on.event.HasField("guard"):
+        return on.event.guard
+
+    return None
+
+
 def event_methods(
     state_machine: state_machine_pb2.StateMachine,
 ) -> set[str]:
@@ -929,7 +950,9 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         for when in when_transitions(state_machine)
     }
     guard_methods = {
-        on.guard.inline.method for on in on_transitions(state_machine)
+        guard.inline.method
+        for on in on_transitions(state_machine)
+        if (guard := maybe_guard_of_on(on)) is not None
     }
     call_methods = {call.inline.method for call in calls(state_machine)}
 
@@ -940,10 +963,9 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         "call": call_methods,
     }
 
-    # A `condition`, a `guard` or a `call` that has no method, and an
-    # `on` that has no `guard`, has an empty `method` field, which was
-    # collected above as the empty string. That is not a method, so it
-    # is left out.
+    # A `condition`, a `guard` or a `call` that has no method has an
+    # empty `method` field, which was collected above as the empty
+    # string. That is not a method, so it is left out.
     for methods_named_the_same_way in methods.values():
         methods_named_the_same_way.discard("")
 

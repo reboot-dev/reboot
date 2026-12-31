@@ -38,6 +38,7 @@ from reboot.state_machines.validation import (
     accept_of_on,
     calls,
     event_methods,
+    maybe_guard_of_on,
     on_transitions,
     when_transitions,
 )
@@ -294,10 +295,11 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                 state_machine_event_methods.append(rpc.name)
 
             for on in on_transitions(state_machine):
-                if on.HasField("guard"):
+                guard = maybe_guard_of_on(on)
+                if guard is not None:
                     event_or_request_type = event_or_request_type_of_on(on)
                     event_or_request_types = state_machine_guards.setdefault(
-                        on.guard.inline.method,
+                        guard.inline.method,
                         [],
                     )
                     if event_or_request_type not in event_or_request_types:

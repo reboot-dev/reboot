@@ -401,12 +401,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline { method: "paid_in_full" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline { method: "paid_in_full" }
+                    }
                     accept { to: "SHIPPED" }
                   }
                 }
@@ -426,9 +426,9 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard { inline { method: "paid_in_full" } }
                   event {
                     name: "shop.v1.Paid"
+                    guard { inline { method: "paid_in_full" } }
                     accept { to: "SHIPPED" }
                   }
                 }
@@ -454,12 +454,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline {}
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline {}
+                    }
                     accept { to: "SHIPPED" }
                   }
                 }
@@ -485,8 +485,11 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             transitions {
               on {
-                guard {}
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
+                event {
+                  name: "shop.v1.Cancelled"
+                  guard {}
+                  accept { to: "CANCELLED" }
+                }
               }
             }
             states { name: "PENDING" }
@@ -1592,12 +1595,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid"
-                    inline { method: "pay" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid"
+                      inline { method: "pay" }
+                    }
                     accept {
                       actions {
                         call {
@@ -1694,12 +1697,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline { method: "is_paid_in_full" }
-                  }
                   method {
                     name: "pay"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline { method: "is_paid_in_full" }
+                    }
                     accept {
                       to: "PAID"
                       actions {
@@ -1845,11 +1848,14 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid"
-                    inline { method: "pay" }
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "The order has been paid"
+                      inline { method: "pay" }
+                    }
+                    accept {}
                   }
-                  method { name: "pay" accept {} }
                 }
               }
             }
@@ -1884,12 +1890,12 @@ class ValidationTest(unittest.TestCase):
               }
               transitions {
                 on {
-                  guard {
-                    description: "The order is in order"
-                    inline { method: "check" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order is in order"
+                      inline { method: "check" }
+                    }
                     accept {}
                   }
                 }
@@ -1943,24 +1949,24 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The shop is open"
-                    inline { method: "is_open" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The shop is open"
+                      inline { method: "is_open" }
+                    }
                     accept {}
                   }
                 }
               }
               transitions {
                 on {
-                  guard {
-                    description: "The shop is open"
-                    inline { method: "is_open" }
-                  }
                   event {
                     name: "shop.v1.Refunded"
+                    guard {
+                      description: "The shop is open"
+                      inline { method: "is_open" }
+                    }
                     accept {}
                   }
                 }
@@ -2189,12 +2195,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline { method: "IsPaidInFull" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline { method: "IsPaidInFull" }
+                    }
                     accept {}
                   }
                 }
@@ -2294,12 +2300,12 @@ class ValidationTest(unittest.TestCase):
               name: "PENDING"
               transitions {
                 on {
-                  guard {
-                    description: "The order has been paid in full"
-                    inline { method: "is_paid_in_full" }
-                  }
                   event {
                     name: "shop.v1.Paid"
+                    guard {
+                      description: "The order has been paid in full"
+                      inline { method: "is_paid_in_full" }
+                    }
                     accept {
                       actions {
                         call {

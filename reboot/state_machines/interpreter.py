@@ -10,6 +10,7 @@ from reboot.state_machines.validation import (
     accept_of_on,
     hierarchical_state_name_and_superstate_names,
     make_hierarchical_state_name,
+    maybe_guard_of_on,
     states_by_hierarchical_state_name,
 )
 from typing import Any, Iterable, Mapping, Optional
@@ -119,12 +120,13 @@ def maybe_on_transition(
             transition.on.event.name != event_or_request.DESCRIPTOR.full_name
         ):
             continue
-        if not transition.on.HasField("guard"):
+        guard = maybe_guard_of_on(transition.on)
+        if guard is None:
             return transition.on
-        guard = getattr(servicer, transition.on.guard.inline.method)
+        guard_method = getattr(servicer, guard.inline.method)
         # The guard gets the event or the request as its model, if it
         # has one.
-        if guard(
+        if guard_method(
             state,
             _maybe_to_model(event_or_request, servicer=servicer),
         ):
