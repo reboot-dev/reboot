@@ -1116,12 +1116,21 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # method and its request. A call that is rejected, which no
             # transition that the method triggers fires for where the
             # state machine is, fails.
-            if not state_machine._run(
+            rejected = state_machine._run(
                 servicer=self._servicer,
                 state=typed_state,
                 method="{{ method.proto.name | to_snake }}",
                 event_or_request=request,
-            ):
+            )
+
+            # A transition rejects the call, or a guard fails it, with
+            # an error that the method declares.
+            if rejected is not None and rejected.error is not None:
+                raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
+                    IMPORT_typing.cast(IMPORT_typing.Any, rejected.error),
+                )
+
+            if rejected is not None:
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
                     IMPORT_rbt_v1alpha1.errors_pb2.EventRejected(),
                     message=(
@@ -3497,7 +3506,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     # of each event method of it, that has one, by its message.
     __state_machine_models__: dict[type[IMPORT_google_protobuf_message.Message], type[IMPORT_reboot_api.Model]] = {
         {% for name, index in state.state_machine_event_models.items() %}
-        {{ state.pb2_name }}.{{ name }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_reboot_pydantic_state_machine.model_of_event(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ state.proto.name }}.state_machine).events[{{ index }}])),
+        {{ state.pb2_name }}.{{ name }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_reboot_pydantic_state_machine.model_of_name(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ state.proto.name }}.state_machine).events[{{ index }}])),
         {% endfor %}
         {% for method, input_type in state.state_machine_event_method_request_models.items() %}
         {{ input_type }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_typing.cast(IMPORT_reboot_api.MethodModel, IMPORT_api.{{ state.proto.name }}.methods['{{ method }}']).request),
@@ -3550,28 +3559,46 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             state: {{ state.proto.name }}.State,
             method: IMPORT_typing.Optional[str] = None,
             event_or_request: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
-        ) -> bool:
+        ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Rejected]:
             """Runs the state machine of the state, with the methods of
             `servicer`, on `state` as the method has left it, until the
             state machine has nothing left to do: `event_or_request`, if
             there is one, is handled, and every transition that fires is
-            taken. Returns whether `event_or_request` was accepted:
-            whether a transition fired for it. `event_or_request` is an
+            taken. Returns a `Rejected` if `event_or_request` was
+            rejected, and then nothing has changed, and `None`
+            otherwise. `event_or_request` is an
             event, or, if `method` is given, the request of a call of
             that method."""
-            status, accepted = IMPORT_reboot_state_machines_interpreter.run(
-                servicer=servicer,
-                state=state,
-                status=self._status,
-                method=method,
-                event_or_request=event_or_request,
-            )
+            if event_or_request is None:
+                status = IMPORT_reboot_state_machines_interpreter.run(
+                    servicer=servicer,
+                    state=state,
+                    status=self._status,
+                )
+            else:
+                accepted_or_rejected = IMPORT_reboot_state_machines_interpreter.run(
+                    servicer=servicer,
+                    state=state,
+                    status=self._status,
+                    method=method,
+                    event_or_request=event_or_request,
+                )
+
+                if isinstance(accepted_or_rejected, IMPORT_reboot_state_machines_interpreter.Rejected):
+                    return accepted_or_rejected
+
+                accepted = IMPORT_typing.cast(
+                    IMPORT_reboot_state_machines_interpreter.Accepted,
+                    accepted_or_rejected,
+                )
+
+                status = accepted.status
 
             if status is not None:
                 self._status = status
                 self._status_modified = True
 
-            return accepted
+            return None
 
     # The state machine for the method that is being called in the
     # current asyncio context.
@@ -4249,7 +4276,13 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         state: {{ state.proto.name }}.State,
         # Passed by position: name it as you please.
         event_or_request: {{ event_or_request_types | join(' | ') }},
+    {% if method in state.state_machine_guard_errors %}
+    # A guard that has errors returns `True`, or the error that the
+    # call of the event method fails with.
+    ) -> IMPORT_typing.Literal[True] | {{ state.state_machine_guard_errors[method] | join(' | ') }}:
+    {% else %}
     ) -> bool:
+    {% endif %}
         raise NotImplementedError
 
     {% endfor %}
@@ -5105,7 +5138,7 @@ class {{ client.proto.state_name }}:
 
     {% for name, index in client.state.state_machine_event_models.items() %}
     # The model of an event of the state machine.
-    {{ name }}: IMPORT_typing.TypeAlias = IMPORT_typing.cast(type, IMPORT_reboot_pydantic_state_machine.model_of_event(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ client.proto.state_name }}.state_machine).events[{{ index }}]))
+    {{ name }}: IMPORT_typing.TypeAlias = IMPORT_typing.cast(type, IMPORT_reboot_pydantic_state_machine.model_of_name(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ client.proto.state_name }}.state_machine).events[{{ index }}]))
 
     {% endfor %}
     {% endif %}

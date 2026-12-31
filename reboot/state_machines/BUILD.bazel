@@ -20,6 +20,7 @@ py_library(
         ":validation_py",
         "//rbt/v1alpha1/state_machines:state_machine_py_proto",
         "//reboot:api_py",
+        "//reboot:pydantic_state_machine_py",
         requirement("protobuf"),
     ],
 )

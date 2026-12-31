@@ -3,7 +3,7 @@ from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.state_machines import interpreter
 from tests.reboot.state_machines import order_pb2
-from typing import Optional
+from typing import Literal, Optional
 
 # The state machine that the tests run. Its guard, its condition and
 # each of its calls is a method of `Servicer` below.
@@ -153,6 +153,18 @@ class Servicer:
         self.asked.append(("is_enough", event))
         return event.cents >= state.owed_cents
 
+    def pays_in_full(
+        self,
+        state: order_pb2.Order,
+        request: order_pb2.PayRequest,
+    ) -> Literal[True] | order_pb2.Underpaid:
+        self.asked.append(("pays_in_full", request))
+        if request.cents < state.owed_cents:
+            return order_pb2.Underpaid(
+                short_cents=state.owed_cents - request.cents,
+            )
+        return True
+
     def is_cancelled(self, state: order_pb2.Order) -> bool:
         self.asked.append(("is_cancelled",))
         return state.cancelled
@@ -215,7 +227,7 @@ class RunTest(unittest.TestCase):
         servicer = Servicer()
         status = state_machine_pb2.Status()
 
-        status_after, _ = interpreter.run(
+        status_after = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -248,21 +260,23 @@ class RunTest(unittest.TestCase):
         )
         status = state_machine_pb2.Status()
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=Servicer(state_machine=state_machine),
             state=order_pb2.Order(),
             status=status,
             event_or_request=order_pb2.Paid(cents=500),
         )
 
-        self.assertFalse(accepted)
-        self.assertIsNone(status_after)
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
 
     def test_state_machine_with_nothing_to_do_is_left_as_it_is(self) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after, _ = interpreter.run(
+        status_after = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -279,14 +293,15 @@ class RunTest(unittest.TestCase):
         paid = order_pb2.Paid(cents=500)
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=state,
             status=status,
             event_or_request=paid,
         )
 
-        self.assertTrue(accepted)
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
         # Each `exit` of each state that is exited, innermost first, the
         # action of the transition, which is given the event, and each
         # `entry` of each state that is entered. Then the `Settled`
@@ -311,41 +326,43 @@ class RunTest(unittest.TestCase):
                 active="CLOSED",
                 history={"OPEN": "OPEN/UNPAID"},
             ),
-            status_after,
+            accepted.status,
         )
 
-    def test_event_whose_guard_does_not_hold_is_not_accepted(self) -> None:
+    def test_event_whose_guard_does_not_hold_is_rejected(self) -> None:
         servicer = Servicer()
         state = order_pb2.Order(owed_cents=500)
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=state,
             status=status,
             event_or_request=order_pb2.Paid(cents=100),
         )
 
-        self.assertFalse(accepted)
-        self.assertIsNone(status_after)
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
         self.assertEqual([], servicer.called)
         self.assertEqual(500, state.owed_cents)
 
-    def test_event_that_state_has_no_transition_for_is_not_accepted(
-        self,
-    ) -> None:
+    def test_event_that_state_has_no_transition_for_is_rejected(self) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
             event_or_request=order_pb2.Refunded(cents=1),
         )
 
-        self.assertFalse(accepted)
-        self.assertIsNone(status_after)
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
         self.assertEqual([], servicer.called)
 
     def test_generated_events_are_handled_in_order_they_were_generated(
@@ -383,15 +400,13 @@ class RunTest(unittest.TestCase):
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after, accepted = interpreter.run(
+        status_after = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
         )
 
-        # No event was given, so none was accepted: the `Settled` was
-        # generated.
-        self.assertFalse(accepted)
+        # The `Settled` was generated.
         # The action of a `when` transition is given no event.
         self.assertEqual(
             [
@@ -412,7 +427,7 @@ class RunTest(unittest.TestCase):
         servicer = Servicer()
         status = state_machine_pb2.Status()
 
-        status_after, _ = interpreter.run(
+        status_after = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
@@ -475,7 +490,7 @@ class RunTest(unittest.TestCase):
         )
         servicer = Servicer(state_machine=state_machine)
 
-        status_after, _ = interpreter.run(
+        status_after = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(),
@@ -518,7 +533,7 @@ class RunTest(unittest.TestCase):
         servicer = UncancellingServicer(state_machine=state_machine)
         state = order_pb2.Order(cancelled=True)
 
-        status_after, _ = interpreter.run(
+        status_after = interpreter.run(
             servicer=servicer,
             state=state,
             status=state_machine_pb2.Status(active="OPEN"),
@@ -618,16 +633,18 @@ class RunFinalStateTest(unittest.TestCase):
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
-        status_after, _ = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
             event_or_request=order_pb2.Paid(cents=500),
         )
 
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
         self.assertEqual(
             state_machine_pb2.Status(active="CLOSED"),
-            status_after,
+            accepted.status,
         )
         # The `entry` of `CLOSED`, and then the `exit` of the
         # state machine.
@@ -636,15 +653,18 @@ class RunFinalStateTest(unittest.TestCase):
     def test_state_machine_in_final_state_is_not_exited_again(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
-        status_after, _ = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
             event_or_request=order_pb2.Paid(cents=500),
         )
 
-        # The `Paid` is not accepted: a final state has no transitions.
-        self.assertIsNone(status_after)
+        # The `Paid` is rejected: a final state has no transitions.
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
         self.assertEqual([], servicer.called)
 
     def test_final_state_within_state_does_not_exit_state_machine(
@@ -652,16 +672,18 @@ class RunFinalStateTest(unittest.TestCase):
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
-        status_after, _ = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
             event_or_request=order_pb2.Refunded(cents=1),
         )
 
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
         self.assertEqual(
             state_machine_pb2.Status(active="REVIEW/DONE"),
-            status_after,
+            accepted.status,
         )
         self.assertEqual([], servicer.called)
 
@@ -715,7 +737,7 @@ class MethodTest(unittest.TestCase):
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -723,10 +745,11 @@ class MethodTest(unittest.TestCase):
             event_or_request=order_pb2.PayRequest(cents=500),
         )
 
-        self.assertTrue(accepted)
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
         self.assertEqual(
             state_machine_pb2.Status(active="CLOSED"),
-            status_after,
+            accepted.status,
         )
         # The guard and the action were given the request.
         self.assertEqual(
@@ -738,12 +761,12 @@ class MethodTest(unittest.TestCase):
             servicer.called,
         )
 
-    def test_call_of_method_whose_guard_does_not_hold_is_not_accepted(
+    def test_call_of_method_whose_guard_does_not_hold_is_rejected(
         self,
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -751,17 +774,17 @@ class MethodTest(unittest.TestCase):
             event_or_request=order_pb2.PayRequest(cents=100),
         )
 
-        self.assertFalse(accepted)
-        self.assertIsNone(status_after)
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
         self.assertEqual([], servicer.called)
 
-    def test_call_of_method_that_triggers_nothing_is_not_accepted(
-        self,
-    ) -> None:
+    def test_call_of_method_that_triggers_nothing_is_rejected(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
         # `CLOSED` has no transition that `pay` triggers.
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
@@ -769,8 +792,10 @@ class MethodTest(unittest.TestCase):
             event_or_request=order_pb2.PayRequest(cents=500),
         )
 
-        self.assertFalse(accepted)
-        self.assertIsNone(status_after)
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
         self.assertEqual([], servicer.asked)
 
     def test_event_does_not_fire_transition_that_method_triggers(
@@ -778,19 +803,203 @@ class MethodTest(unittest.TestCase):
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             event_or_request=order_pb2.PayRequest(cents=500),
         )
 
-        self.assertTrue(accepted)
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
         self.assertEqual(
             state_machine_pb2.Status(active="VOID"),
-            status_after,
+            accepted.status,
         )
         self.assertEqual([], servicer.asked)
+
+
+# A state machine that fails a call of `pay` with an error: in `OPEN`
+# its guard, which has `errors`, fails a payment of less than what is
+# owed, and in `CLOSED` a `reject` fails every payment.
+STATE_MACHINE_THAT_REJECTS = text_format.Parse(
+    """
+    initial: "OPEN"
+    states {
+      name: "OPEN"
+      transitions {
+        on {
+          method {
+            name: "pay"
+            guard {
+              description: "The payment is at least what is owed"
+              inline {
+                method: "pays_in_full"
+                errors: "tests.reboot.state_machines.Underpaid"
+              }
+            }
+            accept {
+              to: "CLOSED"
+              actions {
+                call { description: "Record" inline { method: "record" } }
+              }
+            }
+          }
+        }
+      }
+    }
+    states {
+      name: "CLOSED"
+      transitions {
+        on {
+          method {
+            name: "pay"
+            reject {
+              error: "tests.reboot.state_machines.AlreadyClosed"
+              value {
+                fields {
+                  key: "reason"
+                  value { string_value: "The order is paid" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class RejectTest(unittest.TestCase):
+    """Tests `run` with `STATE_MACHINE_THAT_REJECTS`."""
+
+    def test_guard_that_has_errors_and_returns_true_fires_transition(
+        self,
+    ) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_THAT_REJECTS)
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="pay",
+            event_or_request=order_pb2.PayRequest(cents=500),
+        )
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            accepted.status,
+        )
+        self.assertEqual(
+            [("record", order_pb2.PayRequest(cents=500))],
+            servicer.called,
+        )
+
+    def test_guard_that_returns_error_rejects_call_with_it(self) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_THAT_REJECTS)
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="pay",
+            event_or_request=order_pb2.PayRequest(cents=100),
+        )
+
+        self.assertEqual(
+            interpreter.Rejected(error=order_pb2.Underpaid(short_cents=400)),
+            accepted_or_rejected,
+        )
+        self.assertEqual([], servicer.called)
+
+    def test_guard_that_has_errors_and_returns_false_is_an_error(
+        self,
+    ) -> None:
+
+        class ServicerWhoseGuardReturnsFalse(Servicer):
+
+            def pays_in_full(  # type: ignore[override]
+                self,
+                state: order_pb2.Order,
+                request: order_pb2.PayRequest,
+            ) -> bool:
+                return False
+
+        servicer = ServicerWhoseGuardReturnsFalse(
+            state_machine=STATE_MACHINE_THAT_REJECTS,
+        )
+
+        with self.assertRaises(TypeError) as raised:
+            interpreter.run(
+                servicer=servicer,
+                state=order_pb2.Order(owed_cents=500),
+                status=state_machine_pb2.Status(active="OPEN"),
+                method="pay",
+                event_or_request=order_pb2.PayRequest(cents=100),
+            )
+
+        self.assertEqual(
+            "The guard `pays_in_full` returned `False`, but it must return "
+            "`True` or one of its errors: "
+            "tests.reboot.state_machines.Underpaid",
+            str(raised.exception),
+        )
+
+    def test_guard_that_returns_undeclared_error_is_an_error(self) -> None:
+
+        class ServicerWhoseGuardReturnsAlreadyClosed(Servicer):
+
+            def pays_in_full(  # type: ignore[override]
+                self,
+                state: order_pb2.Order,
+                request: order_pb2.PayRequest,
+            ) -> order_pb2.AlreadyClosed:
+                return order_pb2.AlreadyClosed()
+
+        servicer = ServicerWhoseGuardReturnsAlreadyClosed(
+            state_machine=STATE_MACHINE_THAT_REJECTS,
+        )
+
+        with self.assertRaises(TypeError) as raised:
+            interpreter.run(
+                servicer=servicer,
+                state=order_pb2.Order(owed_cents=500),
+                status=state_machine_pb2.Status(active="OPEN"),
+                method="pay",
+                event_or_request=order_pb2.PayRequest(cents=100),
+            )
+
+        self.assertEqual(
+            "The guard `pays_in_full` returned "
+            "`tests.reboot.state_machines.AlreadyClosed`, but it must return "
+            "`True` or one of its errors: "
+            "tests.reboot.state_machines.Underpaid",
+            str(raised.exception),
+        )
+
+    def test_reject_rejects_call_with_its_error_and_value(self) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_THAT_REJECTS)
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state=order_pb2.Order(),
+            status=state_machine_pb2.Status(active="CLOSED"),
+            method="pay",
+            event_or_request=order_pb2.PayRequest(cents=500),
+        )
+
+        self.assertEqual(
+            interpreter.Rejected(
+                error=order_pb2.AlreadyClosed(reason="The order is paid"),
+            ),
+            accepted_or_rejected,
+        )
+        self.assertEqual([], servicer.asked)
+        self.assertEqual([], servicer.called)
 
 
 STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
@@ -837,7 +1046,7 @@ class ActionsOfEntryAndExitTest(unittest.TestCase):
             state_machine=STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT,
         )
 
-        status_after, _ = interpreter.run(
+        status_after = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(),
@@ -854,17 +1063,18 @@ class ActionsOfEntryAndExitTest(unittest.TestCase):
             state_machine=STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT,
         )
 
-        status_after, accepted = interpreter.run(
+        accepted_or_rejected = interpreter.run(
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
             event_or_request=order_pb2.Paid(cents=500),
         )
 
-        self.assertTrue(accepted)
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
         self.assertEqual(
             state_machine_pb2.Status(active="CLOSED"),
-            status_after,
+            accepted.status,
         )
         self.assertEqual(
             [("exit_unpaid",), ("exit_open",)],

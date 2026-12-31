@@ -1,21 +1,21 @@
 """What a state machine that a state type of a Pydantic API declares
-needs: an event of it may be a model, which is named as the model is
-imported, where a state machine names an event by the full name of a
-message."""
+needs: an event or an error of it may be a model, which is named as
+the model is imported, where a state machine names an event or an
+error by the full name of a message."""
 
 import importlib
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import Model
-from reboot.state_machines.validation import accept_of_on
+from reboot.state_machines.validation import accept_of_on, on_transitions
 from typing import Callable, Optional
 
 
-def model_of_event(event: str) -> Optional[type[Model]]:
-    """Returns the model that `event` names, as a model is imported,
+def model_of_name(name: str) -> Optional[type[Model]]:
+    """Returns the model that `name` names, as a model is imported,
     e.g. "shop.events.Paid" for the `Paid` of `shop/events.py`, or
     `None` if it names no model, which the full name of a message does
     not."""
-    module_name, _, model_name = event.rpartition(".")
+    module_name, _, model_name = name.rpartition(".")
 
     if not module_name:
         return None
@@ -95,5 +95,30 @@ def rename_events(
     renamed_state_machine.events.extend(events)
 
     rename_entries_exits_and_transitions(renamed_state_machine)
+
+    return renamed_state_machine
+
+
+def rename_errors(
+    state_machine: state_machine_pb2.StateMachine,
+    renamed: Callable[[str], str],
+) -> state_machine_pb2.StateMachine:
+    """Returns `state_machine` with each error `error` that a `guard`
+    or a `reject` names as `renamed(error)`. `state_machine` is left
+    as it is."""
+    renamed_state_machine = state_machine_pb2.StateMachine()
+    renamed_state_machine.CopyFrom(state_machine)
+
+    for on in on_transitions(renamed_state_machine):
+        # Only an `on` that an event method triggers names an error.
+        if on.WhichOneof("trigger") != "method":
+            continue
+        if on.method.HasField("guard"):
+            guard_errors = on.method.guard.inline.errors
+            errors = [renamed(error) for error in guard_errors]
+            del guard_errors[:]
+            guard_errors.extend(errors)
+        if on.method.HasField("reject"):
+            on.method.reject.error = renamed(on.method.reject.error)
 
     return renamed_state_machine

@@ -2,10 +2,12 @@
 transition that fires, takes it, by calling the methods of the
 servicer that the state machine names and changing the state and the
 status."""
+from dataclasses import dataclass
 from google.protobuf import json_format, symbol_database
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import Model, proto_to_pydantic, pydantic_to_proto
+from reboot.pydantic_state_machine import model_of_name
 from reboot.state_machines.validation import (
     accept_of_on,
     hierarchical_state_name_and_superstate_names,
@@ -13,12 +15,28 @@ from reboot.state_machines.validation import (
     maybe_guard_of_on,
     states_by_hierarchical_state_name,
 )
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Iterable, Mapping, Optional, cast, overload
 
 # How many transitions a state machine may take in one `run`. A state
 # machine that takes more has a transition that keeps firing, or events
 # that keep being generated, and would never come to rest.
 TRANSITION_LIMIT = 1000
+
+
+@dataclass(frozen=True)
+class Accepted:
+    """What `run` was given is accepted: a transition fired for it.
+    `status` is the status that the state machine then has, or `None`
+    if that is the one it had."""
+    status: Optional[state_machine_pb2.Status]
+
+
+@dataclass(frozen=True)
+class Rejected:
+    """What `run` was given is rejected, and nothing changes. `error`
+    is the declared error that the call fails with, by a `reject` or
+    by a guard, or `None` if no transition fires for what was given."""
+    error: Optional[Message | Model]
 
 
 def _transitions(
@@ -86,12 +104,15 @@ def maybe_on_transition(
     servicer: Any,
     state: Any,
     method: Optional[str] = None,
-) -> Optional[state_machine_pb2.StateMachine.On]:
+) -> state_machine_pb2.StateMachine.On | Rejected:
     """Returns the `on` transition of `state_machine` that fires for
-    `event_or_request`, or `None` if none does: the first for that
+    `event_or_request`: the first for that
     event that has no `guard`, or whose `guard` holds, of those that
     the innermost active state, which has `hierarchical_state_name`,
-    has or inherits. `state_machine` has no problems.
+    has or inherits. `state_machine` has no problems. Returns a
+    `Rejected` instead if none fires, which then has no error, or, with
+    the error, if that transition rejects the call or its `guard`
+    fails the call.
 
     `event_or_request` is an event, or, if `method` is given, the
     request of a call of that method, and the transition is then the
@@ -99,7 +120,8 @@ def maybe_on_transition(
 
     A `guard` is a method of `servicer` that is called with `state`
     and `event_or_request`, and only if what it returns decides
-    whether a transition fires."""
+    whether a transition fires. A `guard` that has `errors` returns
+    `True` or the error that the call fails with."""
     for transition in _transitions(
         state_machine,
         hierarchical_state_name=hierarchical_state_name,
@@ -122,17 +144,60 @@ def maybe_on_transition(
             continue
         guard = maybe_guard_of_on(transition.on)
         if guard is None:
+            # A transition that rejects the call fails it with its
+            # error.
+            if transition.on.method.HasField("reject"):
+                return Rejected(
+                    error=_error_of_reject(transition.on.method.reject),
+                )
             return transition.on
         guard_method = getattr(servicer, guard.inline.method)
         # The guard gets the event or the request as its model, if it
         # has one.
-        if guard_method(
+        result = guard_method(
             state,
             _maybe_to_model(event_or_request, servicer=servicer),
-        ):
+        )
+        # A guard that has `errors`, which only that of an event
+        # method does, returns `True` or one of them.
+        errors = transition.on.method.guard.inline.errors
+        # A guard that has `errors` never returns `False`.
+        if len(errors) > 0 and result is False:
+            raise TypeError(
+                f"The guard `{guard.inline.method}` returned "
+                "`False`, but it must return `True` or one of its errors: "
+                f"{', '.join(errors)}",
+            )
+        if len(errors) > 0 and result is not True:
+            # The name that `errors` has for what the guard returned:
+            # the full name of a message, or a model as it is
+            # imported.
+            error_name = None
+            if isinstance(result, Message):
+                error_name = result.DESCRIPTOR.full_name
+            elif isinstance(result, Model):
+                error_name = (
+                    f"{type(result).__module__}.{type(result).__name__}"
+                )
+            if error_name not in errors:
+                raise TypeError(
+                    f"The guard `{guard.inline.method}` "
+                    f"returned `{error_name or repr(result)}`, but it must "
+                    "return `True` or one of its errors: "
+                    f"{', '.join(errors)}",
+                )
+            return Rejected(error=result)
+        if result:
+            # A transition that rejects the call fails it with its
+            # error.
+            if transition.on.method.HasField("reject"):
+                return Rejected(
+                    error=_error_of_reject(transition.on.method.reject),
+                )
             return transition.on
 
-    return None
+    # No transition fires.
+    return Rejected(error=None)
 
 
 def _entered_substates(
@@ -313,6 +378,29 @@ def _run_generate(
         )
 
     return event
+
+
+def _error_of_reject(
+    reject: state_machine_pb2.StateMachine.On.Method.Reject,
+) -> Message | Model:
+    """Returns the error of `reject`, which is a model if its name is
+    that of a model, and a message otherwise. The module that the
+    message of the error is generated in has been imported."""
+    # An error of a Pydantic API is named as its model is imported.
+    model = model_of_name(reject.error)
+
+    if model is not None:
+        return model.model_validate(json_format.MessageToDict(reject.value))
+
+    error = symbol_database.Default().GetSymbol(reject.error)()
+
+    if reject.HasField("value"):
+        json_format.ParseDict(
+            json_format.MessageToDict(reject.value),
+            error,
+        )
+
+    return error
 
 
 def _run_action(
@@ -594,6 +682,28 @@ def _take_transition(
     return status, generated_events
 
 
+@overload
+def run(
+    *,
+    servicer: Any,
+    state: Any,
+    status: state_machine_pb2.Status,
+) -> Optional[state_machine_pb2.Status]:
+    ...
+
+
+@overload
+def run(
+    *,
+    servicer: Any,
+    state: Any,
+    status: state_machine_pb2.Status,
+    method: Optional[str] = None,
+    event_or_request: Message,
+) -> Accepted | Rejected:
+    ...
+
+
 def run(
     *,
     servicer: Any,
@@ -601,12 +711,15 @@ def run(
     status: state_machine_pb2.Status,
     method: Optional[str] = None,
     event_or_request: Optional[Message] = None,
-) -> tuple[Optional[state_machine_pb2.Status], bool]:
+) -> Optional[state_machine_pb2.Status] | Accepted | Rejected:
     """Runs the state machine of `servicer`, which is that of `state`
-    and is where `status` says, until it has nothing left to do. Returns
-    the status that the state machine then has, or `None` if that is
-    `status`, which is left as it is, and whether `event_or_request` was
-    accepted: whether a transition fired for it.
+    and is where `status` says, until it has nothing left to do.
+
+    Given no `event_or_request`, returns the status that the state
+    machine then has, or `None` if that is `status`, which is left as
+    it is. Given one, returns an `Accepted` with that status, or a
+    `Rejected` if no transition fires for it or the call fails with an
+    error, and then nothing else is done.
 
     A state machine that has not started starts. Then
     `event_or_request`, if there is one, is handled: the `on`
@@ -632,7 +745,9 @@ def run(
     # A state machine without states has nothing to start, and nothing
     # that could fire.
     if len(state_machine.states) == 0:
-        return None, False
+        if event_or_request is not None:
+            return Rejected(error=None)
+        return None
 
     # The status that we were given, to tell at the end whether the
     # state machine has come to another: nothing changes a status, so
@@ -667,12 +782,10 @@ def run(
             )
 
     # Handle the event or the request we were given first: take the
-    # transition that fires for it, if any. The loop below does
-    # whatever follows.
-    accepted = False
-
+    # transition that fires for it. The loop below does whatever
+    # follows.
     if event_or_request is not None:
-        on = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
             event_or_request=event_or_request,
@@ -681,18 +794,22 @@ def run(
             method=method,
         )
 
-        if on is not None:
-            status, generated_events = _take_transition(
-                state_machine,
-                on,
-                servicer=servicer,
-                state=state,
-                status=status,
-                event_or_request=event_or_request,
-            )
-            queued_events = generated_events + queued_events
-            count_transition_or_fail_if_possible_infinite_loop()
-            accepted = True
+        # No transition fires for it, or the call fails with an error.
+        if isinstance(on_or_rejected, Rejected):
+            return on_or_rejected
+
+        on = cast(state_machine_pb2.StateMachine.On, on_or_rejected)
+
+        status, generated_events = _take_transition(
+            state_machine,
+            on,
+            servicer=servicer,
+            state=state,
+            status=status,
+            event_or_request=event_or_request,
+        )
+        queued_events = generated_events + queued_events
+        count_transition_or_fail_if_possible_infinite_loop()
 
     while True:
         while (
@@ -720,7 +837,7 @@ def run(
         # Take the next queued event.
         next_event = queued_events.pop(0)
 
-        on = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
             event_or_request=next_event,
@@ -728,7 +845,9 @@ def run(
             state=state,
         )
 
-        if on is not None:
+        # An event that no transition fires for is dropped.
+        if not isinstance(on_or_rejected, Rejected):
+            on = cast(state_machine_pb2.StateMachine.On, on_or_rejected)
             status, generated_events = _take_transition(
                 state_machine,
                 on,
@@ -740,4 +859,10 @@ def run(
             queued_events = generated_events + queued_events
             count_transition_or_fail_if_possible_infinite_loop()
 
-    return status if status is not given_status else None, accepted
+    status_if_changed = status if status is not given_status else None
+
+    # What we were given was accepted.
+    if event_or_request is not None:
+        return Accepted(status=status_if_changed)
+
+    return status_if_changed

@@ -12,6 +12,20 @@ class OpenRequest(Model):
     by: str = Field(tag=1)
 
 
+class KnockRequest(Model):
+    times: int = Field(tag=1)
+
+
+# An error: the door is already open.
+class AlreadyOpen(Model):
+    hint: str = Field(tag=1, default="")
+
+
+# An error: the door was knocked on too many times.
+class TooLoud(Model):
+    times: int = Field(tag=1)
+
+
 class Closed(Model):
     by: str = Field(tag=1, default="")
 
@@ -22,9 +36,12 @@ class Alarmed(Model):
 
 # The state machine of a door. It is `CLOSED` until a call of `open`,
 # and then `OPEN` until a `Closed`. A door that is locked while it is
-# `OPEN` is `ALARMED`, which is final.
+# `OPEN` is `ALARMED`, which is final. While it is `OPEN` it rejects
+# an `open` with `AlreadyOpen`, and while it is `CLOSED` its guard
+# fails a `knock` of more than 3 times with `TooLoud`.
 #
-# An event that is a model is named as the model is imported.
+# An event or an error that is a model is named as the model is
+# imported.
 STATE_MACHINE = text_format.Parse(
     """
     events: "tests.reboot.state_machines.door_api.Closed"
@@ -58,6 +75,21 @@ STATE_MACHINE = text_format.Parse(
           }
         }
       }
+      transitions {
+        on {
+          method {
+            name: "knock"
+            guard {
+              description: "The knock is quiet"
+              inline {
+                method: "is_quiet"
+                errors: "tests.reboot.state_machines.door_api.TooLoud"
+              }
+            }
+            accept {}
+          }
+        }
+      }
     }
     states {
       name: "OPEN"
@@ -82,6 +114,22 @@ STATE_MACHINE = text_format.Parse(
             accept {
               actions {
                 call { description: "Sound" inline { method: "sound" } }
+              }
+            }
+          }
+        }
+      }
+      transitions {
+        on {
+          method {
+            name: "open"
+            reject {
+              error: "tests.reboot.state_machines.door_api.AlreadyOpen"
+              value {
+                fields {
+                  key: "hint"
+                  value { string_value: "Walk in" }
+                }
               }
             }
           }
@@ -115,6 +163,13 @@ api = API(
             open=Writer(
                 request=OpenRequest,
                 response=None,
+                errors=[AlreadyOpen],
+                mcp=None,
+            ),
+            knock=Writer(
+                request=KnockRequest,
+                response=None,
+                errors=[TooLoud],
                 mcp=None,
             ),
         ),

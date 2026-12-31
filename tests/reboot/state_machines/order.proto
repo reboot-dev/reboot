@@ -32,6 +32,16 @@ message Refunded {
 
 message Settled {}
 
+// An error: a payment was of less than what is owed.
+message Underpaid {
+  uint32 short_cents = 1;
+}
+
+// An error: the order is closed.
+message AlreadyClosed {
+  string reason = 1;
+}
+
 message Order {
   option (rbt.v1alpha1.state) = {
   };

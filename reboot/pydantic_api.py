@@ -23,7 +23,11 @@ from reboot.api import (
     Transaction,
 )
 from reboot.pydantic_schema import Schemas, reference_name, schema_of
-from reboot.pydantic_state_machine import model_of_event, rename_events
+from reboot.pydantic_state_machine import (
+    model_of_name,
+    rename_errors,
+    rename_events,
+)
 from reboot.settings import AUTO_CONSTRUCT_STATE_TYPE
 from types import MappingProxyType
 
@@ -93,7 +97,7 @@ def api_of(api: API, *, filename: str) -> api_pb2.API:
             model_events: dict[str, str] = {}
 
             for event in type_obj.state_machine.events:
-                model = model_of_event(event)
+                model = model_of_name(event)
                 if model is not None:
                     _, schemas = schema_of(
                         model,
@@ -102,10 +106,20 @@ def api_of(api: API, *, filename: str) -> api_pb2.API:
                     )
                     model_events[event] = reference_name(model)
 
+            # An error that is a model is named as a `Reference` to
+            # the model is too, which is how the method that declares
+            # it names it.
+            def renamed_error(error: str) -> str:
+                model = model_of_name(error)
+                return error if model is None else reference_name(model)
+
             state_type.state_machine.CopyFrom(
-                rename_events(
-                    type_obj.state_machine,
-                    lambda event: model_events.get(event, event),
+                rename_errors(
+                    rename_events(
+                        type_obj.state_machine,
+                        lambda event: model_events.get(event, event),
+                    ),
+                    renamed_error,
                 ),
             )
 

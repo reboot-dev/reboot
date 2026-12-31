@@ -158,6 +158,18 @@ failure_test(
 )
 
 failure_test(
+    name = "state_machine_with_reject_of_undeclared_error",
+    expected_error = """
+        Error processing 'tests/reboot/protoc/state_machine_with_reject_of_undeclared_error.proto':
+        The state machine of 'tests.reboot.protoc.Echo' fails a call of
+        the event method 'reply' with 'tests.reboot.protoc.Text', which
+        the RPC 'Reply' of 'tests.reboot.protoc.EchoMethods' does not
+        declare as one of its `errors`; an error is the full name of its
+        message, or of its model as it is imported.
+    """,
+)
+
+failure_test(
     name = "state_machine_with_event_that_is_not_a_message",
     expected_error = """
         Error processing 'tests/reboot/protoc/state_machine_with_event_that_is_not_a_message.proto':

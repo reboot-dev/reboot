@@ -26,6 +26,7 @@ from pyprotoc_plugin.plugins import ProtocPlugin  # type: ignore[import]
 from rbt.v1alpha1 import options_pb2
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.options import (
+    get_field_options,
     get_file_options,
     get_method_options,
     get_service_options,
@@ -599,6 +600,43 @@ class RebootProtocPlugin(ProtocPlugin):
                             f"RPC '{rpc.name}' of '{service_full_name}' must "
                             "be a writer that is no constructor.",
                         )
+                    # A call of the event method only fails with an
+                    # error that its RPC declares.
+                    declared_errors = {
+                        self.find_error_message(error, rpc).full_name
+                        for error in method_options.errors
+                    }
+                    # A Pydantic API has one message for the errors of
+                    # a method, with a field for each, and an error is
+                    # named as its model is.
+                    if get_file_options(state.file).HasField('pydantic'):
+                        declared_errors = {
+                            get_field_options(field).pydantic_type
+                            for error in method_options.errors
+                            for field in self.find_error_message(
+                                error,
+                                rpc,
+                            ).fields
+                        }
+                    for on in on_transitions(state_machine):
+                        if on.method.name != rpc_method_name:
+                            continue
+                        errors = list(on.method.guard.inline.errors)
+                        if on.method.HasField("reject"):
+                            errors.append(on.method.reject.error)
+                        for error in errors:
+                            if error not in declared_errors:
+                                raise UserProtoError(
+                                    "The state machine of "
+                                    f"'{state.full_name}' fails a call of "
+                                    "the event method "
+                                    f"'{rpc_method_name}' with '{error}', "
+                                    f"which the RPC '{rpc.name}' of "
+                                    f"'{service_full_name}' does not "
+                                    "declare as one of its `errors`; an "
+                                    "error is the full name of its message, "
+                                    "or of its model as it is imported.",
+                                )
 
                 if rpc_method_name in method_names:
                     raise UserProtoError(

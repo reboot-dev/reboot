@@ -5,6 +5,7 @@ from google.protobuf import text_format
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.state_machines.interpreter import (
+    Rejected,
     maybe_on_transition,
     maybe_when_transition,
     states_exited_and_entered_from_transition,
@@ -72,22 +73,22 @@ class TransitionTest(unittest.TestCase):
             states { name: "CANCELLED" final: true }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
             event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            transition=transition,
+            transition=on,
             history={},
         )
-        assert isinstance(transition, state_machine_pb2.StateMachine.On)
-        self.assertEqual(transition.event.accept.to, "OPEN/SHIPPING")
+        self.assertEqual(on.event.accept.to, "OPEN/SHIPPING")
         self.assertEqual(exited, ["OPEN/PAYING"])
         self.assertEqual(entered, ["OPEN/SHIPPING"])
 
@@ -121,14 +122,14 @@ class TransitionTest(unittest.TestCase):
             states { name: "CANCELLED" final: true }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
-        self.assertIsNone(transition)
+        self.assertEqual(Rejected(error=None), on_or_rejected)
 
     def test_a_state_inherits_the_transitions_of_the_state_machine(
         self,
@@ -162,22 +163,22 @@ class TransitionTest(unittest.TestCase):
             states { name: "CANCELLED" final: true }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            transition=transition,
+            transition=on,
             history={},
         )
-        assert isinstance(transition, state_machine_pb2.StateMachine.On)
-        self.assertEqual(transition.event.accept.to, "CANCELLED")
+        self.assertEqual(on.event.accept.to, "CANCELLED")
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
         self.assertEqual(entered, ["CANCELLED"])
 
@@ -211,14 +212,14 @@ class TransitionTest(unittest.TestCase):
             states { name: "CANCELLED" final: true }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="CANCELLED",
             event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
-        self.assertIsNone(transition)
+        self.assertEqual(Rejected(error=None), on_or_rejected)
 
     def test_an_on_whose_guard_holds_fires(self) -> None:
         state_machine = make_state_machine(
@@ -255,18 +256,19 @@ class TransitionTest(unittest.TestCase):
             states { name: "REFUNDING" }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
             event_or_request=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=True),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -311,18 +313,19 @@ class TransitionTest(unittest.TestCase):
             states { name: "REFUNDING" }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
             event_or_request=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -351,14 +354,14 @@ class TransitionTest(unittest.TestCase):
             states { name: "SHIPPING" }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
             event_or_request=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
             state=None,
         )
-        self.assertIsNone(transition)
+        self.assertEqual(Rejected(error=None), on_or_rejected)
 
     def test_the_on_of_the_innermost_state_fires_first(self) -> None:
         state_machine = make_state_machine(
@@ -405,18 +408,19 @@ class TransitionTest(unittest.TestCase):
             states { name: "CANCELLED" final: true }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
             event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(exited, ["OPEN/PAYING", "OPEN"])
@@ -469,18 +473,19 @@ class TransitionTest(unittest.TestCase):
             states { name: "CANCELLED" final: true }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
             event_or_request=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
@@ -511,23 +516,23 @@ class TransitionTest(unittest.TestCase):
             }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
             event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=on,
             history={},
         )
-        assert isinstance(transition, state_machine_pb2.StateMachine.On)
         self.assertEqual(
-            transition.event.accept.actions[0].call.inline.method,
+            on.event.accept.actions[0].call.inline.method,
             "record_payment",
         )
         self.assertEqual(exited, [])
@@ -582,18 +587,19 @@ class TransitionTest(unittest.TestCase):
             }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="CLOSED",
             event_or_request=shop_pb2.Reopened(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="CLOSED",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(exited, ["CLOSED"])
@@ -652,18 +658,19 @@ class TransitionTest(unittest.TestCase):
             }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
             event_or_request=shop_pb2.Retried(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(exited, ["OPEN/PAYING/WAITING"])
@@ -722,18 +729,19 @@ class TransitionTest(unittest.TestCase):
             }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
             event_or_request=shop_pb2.Restarted(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(
@@ -841,18 +849,19 @@ class TransitionTest(unittest.TestCase):
             states { name: "CANCELLED" final: true }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
             event_or_request=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            transition=transition,
+            transition=on,
             history={},
         )
         self.assertEqual(exited, ["PENDING"])
@@ -947,18 +956,19 @@ class TransitionTest(unittest.TestCase):
             }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
             event_or_request=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition,
+            transition=on,
             history={
                 "OPEN": "OPEN/SHIPPING",
                 "OPEN/SHIPPING": "OPEN/SHIPPING/LABELLING",
@@ -1037,18 +1047,19 @@ class TransitionTest(unittest.TestCase):
             }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
             event_or_request=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition,
+            transition=on,
             history={"OPEN": "OPEN/SHIPPING"},
         )
         self.assertEqual(exited, ["PAUSED"])
@@ -1117,18 +1128,19 @@ class TransitionTest(unittest.TestCase):
             }
             """,
         )
-        transition = maybe_on_transition(
+        on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
             event_or_request=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
-        assert transition is not None
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
         exited, entered = states_exited_and_entered_from_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            transition=transition,
+            transition=on,
             history={
                 "OPEN": "OPEN/SHIPPING",
                 "OPEN/SHIPPING": "OPEN/SHIPPING/LABELLING",

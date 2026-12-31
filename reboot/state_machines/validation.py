@@ -329,7 +329,15 @@ def _check_transitions(
                     if method.WhichOneof("decision") is None:
                         problems.append(
                             f"the `method` of an `on` transition of {subject} "
-                            "has no `accept`",
+                            "has neither an `accept` nor a `reject`",
+                        )
+                    elif (
+                        method.WhichOneof("decision") == "reject" and
+                        not method.reject.error
+                    ):
+                        problems.append(
+                            f"the `reject` of an `on` transition of {subject} "
+                            "has no `error`",
                         )
                 elif not transition.on.event.name:
                     problems.append(
@@ -363,6 +371,13 @@ def _check_transitions(
                                 f"{subject} has the method "
                                 f"`{guard_method}`, which {problem}",
                             )
+                    # Only the guard of an event method has `errors`.
+                    if "" in transition.on.method.guard.inline.errors:
+                        problems.append(
+                            "the `guard` of an `on` transition of "
+                            f"{subject} has an error in `errors` that is "
+                            "empty",
+                        )
                 if (
                     accept.HasField("to") and
                     accept.to not in all_hierarchical_state_names
@@ -455,6 +470,29 @@ def _check_transitions(
                     f"a transition of {subject} is neither an `on` nor a "
                     "`when`",
                 )
+
+    # A transition whose guard has `errors`, and a `reject` that has
+    # no guard, always decides the call, so no later transition for
+    # the same event method is ever reached. Each event method that
+    # is decided, with what decides it.
+    decided_by: dict[str, str] = {}
+    for transition in transitions:
+        on = transition.on
+        if on.WhichOneof("trigger") != "method" or not on.method.name:
+            continue
+        if on.method.name in decided_by:
+            problems.append(
+                f"an `on` transition of {subject} for the method "
+                f"`{on.method.name}` is never reached: it comes after "
+                f"{decided_by[on.method.name]}",
+            )
+        elif len(on.method.guard.inline.errors) > 0:
+            decided_by[on.method.name] = "one whose `guard` has `errors`"
+        elif (
+            on.method.WhichOneof("decision") == "reject" and
+            not on.method.HasField("guard")
+        ):
+            decided_by[on.method.name] = "a `reject` that has no `guard`"
 
     for substate in substates:
         problems.extend(
@@ -974,6 +1012,31 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         for method in sorted(methods[one] & methods[other]):
             problems.append(
                 f"the method `{method}` is both a `{one}` and a `{other}`",
+            )
+
+    # A guard returns whether its transition may fire, or, with
+    # `errors`, `True` or an error. A method returns one or the other,
+    # so every `guard` that names it must agree on having `errors`.
+    # Only the guard of an event method has `errors`.
+    guard_methods_with_errors = {
+        on.method.guard.inline.method
+        for on in on_transitions(state_machine)
+        if len(on.method.guard.inline.errors) > 0
+    }
+    guard_methods_without_errors = {
+        guard.inline.method
+        for on in on_transitions(state_machine)
+        if (guard := maybe_guard_of_on(on)) is not None and
+        len(on.method.guard.inline.errors) == 0
+    }
+    for method in sorted(
+        guard_methods_with_errors & guard_methods_without_errors,
+    ):
+        # As above, a `guard` that has no method is left out.
+        if method != "":
+            problems.append(
+                f"the method `{method}` is a `guard` that has `errors` on "
+                "one transition and a `guard` that has none on another",
             )
 
     # An event method is an RPC of the state type, whose body is

@@ -8,13 +8,16 @@ from reboot.aio.contexts import ReaderContext, WriterContext
 from reboot.aio.tests import Reboot
 from tests.reboot.state_machines import turnstile_pb2
 from tests.reboot.state_machines.turnstile_rbt import Turnstile
+from typing import Literal
 
 
 class TurnstileServicer(Turnstile.Servicer):
     """A turnstile whose state machine, which is in `turnstile.proto`,
     starts in `LOCKED`. An `insert` of at least 25 cents, which it
     counts, makes it `UNLOCKED`, and a `push` then makes it `LOCKED`
-    again.
+    again. While it is `UNLOCKED` an `insert` is rejected with
+    `AlreadyUnlocked`, and a `push` of a force of more than 10 fails
+    with `TooHard`.
 
     It has `insert` and `push`, which are the event methods of the
     state machine, and implements neither."""
@@ -49,6 +52,15 @@ class TurnstileServicer(Turnstile.Servicer):
         request: turnstile_pb2.InsertRequest,
     ) -> bool:
         return request.cents >= 25
+
+    def is_gentle(
+        self,
+        state: Turnstile.State,
+        request: turnstile_pb2.PushRequest,
+    ) -> Literal[True] | turnstile_pb2.TooHard:
+        if request.force > 10:
+            return turnstile_pb2.TooHard(force=request.force)
+        return True
 
     def count(
         self,
@@ -122,6 +134,56 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
             await self.turnstile.Status(self.context),
         )
         self.assertEqual(0, (await self.turnstile.Get(self.context)).coins)
+
+    async def test_event_method_fails_with_error_of_reject(self) -> None:
+        await self.turnstile.Insert(self.context, cents=25)
+
+        # `UNLOCKED` rejects an `insert`.
+        with self.assertRaises(Turnstile.InsertAborted) as raised:
+            await self.turnstile.Insert(self.context, cents=25)
+
+        self.assertEqual(
+            turnstile_pb2.AlreadyUnlocked(hint="Push to enter"),
+            raised.exception.error,
+        )
+
+        # Nothing changed.
+        self.assertEqual(
+            state_machine_pb2.Status(active="UNLOCKED"),
+            await self.turnstile.Status(self.context),
+        )
+        self.assertEqual(1, (await self.turnstile.Get(self.context)).coins)
+
+    async def test_event_method_fails_with_error_that_guard_returns(
+        self,
+    ) -> None:
+        await self.turnstile.Insert(self.context, cents=25)
+
+        with self.assertRaises(Turnstile.PushAborted) as raised:
+            await self.turnstile.Push(self.context, force=50)
+
+        self.assertEqual(
+            turnstile_pb2.TooHard(force=50),
+            raised.exception.error,
+        )
+
+        # Nothing changed.
+        self.assertEqual(
+            state_machine_pb2.Status(active="UNLOCKED"),
+            await self.turnstile.Status(self.context),
+        )
+
+    async def test_event_method_fires_if_guard_that_has_errors_returns_true(
+        self,
+    ) -> None:
+        await self.turnstile.Insert(self.context, cents=25)
+
+        await self.turnstile.Push(self.context, force=5)
+
+        self.assertEqual(
+            state_machine_pb2.Status(active="LOCKED"),
+            await self.turnstile.Status(self.context),
+        )
 
 
 class EventMethodImplementationTest(unittest.TestCase):

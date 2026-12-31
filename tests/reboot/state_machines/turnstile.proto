@@ -12,15 +12,29 @@ message InsertRequest {
 
 message InsertResponse {}
 
-message PushRequest {}
+message PushRequest {
+  int32 force = 1;
+}
 
 message PushResponse {}
+
+// An error: the turnstile is unlocked.
+message AlreadyUnlocked {
+  string hint = 1;
+}
+
+// An error: the turnstile was pushed with too much force.
+message TooHard {
+  int32 force = 1;
+}
 
 // A turnstile, whose state machine has transitions that the methods
 // `insert` and `push` trigger.
 //
 // It is `LOCKED` until an `insert` of at least 25 cents, which it
 // counts, and then `UNLOCKED`, where it is rotating, until a `push`.
+// While it is `UNLOCKED` it rejects an `insert` with `AlreadyUnlocked`,
+// and its guard fails a `push` of too much force with `TooHard`.
 message Turnstile {
   option (rbt.v1alpha1.state) = {
   };
@@ -55,7 +69,30 @@ message Turnstile {
         on {
           method {
             name: "push"
+            guard {
+              description: "The push is gentle"
+              inline {
+                method: "is_gentle"
+                errors: "tests.reboot.state_machines.TooHard"
+              }
+            }
             accept { to: "LOCKED" }
+          }
+        }
+      }
+      transitions {
+        on {
+          method {
+            name: "insert"
+            reject {
+              error: "tests.reboot.state_machines.AlreadyUnlocked"
+              value {
+                fields {
+                  key: "hint"
+                  value { string_value: "Push to enter" }
+                }
+              }
+            }
           }
         }
       }
@@ -75,13 +112,17 @@ service TurnstileMethods {
 
   // Triggers a transition of the state machine.
   rpc Insert(InsertRequest) returns (InsertResponse) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method) = {
+      writer: {},
+      errors: [ "AlreadyUnlocked" ],
     };
   }
 
   // Triggers a transition of the state machine.
   rpc Push(PushRequest) returns (PushResponse) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method) = {
+      writer: {},
+      errors: [ "TooHard" ],
     };
   }
 

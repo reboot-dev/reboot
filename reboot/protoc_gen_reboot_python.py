@@ -127,6 +127,10 @@ class PythonState(BaseState):
     # state machine names, with the type of every event and of every
     # request that triggers a transition with that guard.
     state_machine_guards: dict[str, list[PythonType]]
+    # For a state with a state machine, each method that a guard that
+    # has `errors` names, with the type of every error that the guard
+    # may fail a call with.
+    state_machine_guard_errors: dict[str, list[PythonType]]
     # For a state with a state machine, each method that a condition of
     # the state machine names.
     state_machine_conditions: list[str]
@@ -227,6 +231,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
         from_pydantic = file.options.proto.pydantic is not None
 
         state_machine_guards: dict[str, list[PythonType]] = {}
+        state_machine_guard_errors: dict[str, list[PythonType]] = {}
         state_machine_conditions: list[str] = []
         state_machine_calls: dict[str, PythonStateMachineCall] = {}
         state_machine_event_methods: list[str] = []
@@ -304,6 +309,22 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                     )
                     if event_or_request_type not in event_or_request_types:
                         event_or_request_types.append(event_or_request_type)
+                    # Only the guard of an event method has `errors`.
+                    for error in on.method.guard.inline.errors:
+                        # An error of a Pydantic API is named as its
+                        # model is imported, which is its type.
+                        error_type = (
+                            error if from_pydantic else
+                            self._python_type_from_proto_type(
+                                self.pool.FindMessageTypeByName(error),
+                            )
+                        )
+                        error_types = state_machine_guard_errors.setdefault(
+                            guard.inline.method,
+                            [],
+                        )
+                        if error_type not in error_types:
+                            error_types.append(error_type)
 
             for when in when_transitions(state_machine):
                 if when.condition.inline.method not in state_machine_conditions:
@@ -359,6 +380,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
             },
             has_state_machine=state_machine is not None,
             state_machine_guards=state_machine_guards,
+            state_machine_guard_errors=state_machine_guard_errors,
             state_machine_conditions=state_machine_conditions,
             state_machine_calls=state_machine_calls,
             state_machine_event_methods=state_machine_event_methods,

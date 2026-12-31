@@ -1738,7 +1738,209 @@ class ValidationTest(unittest.TestCase):
                 "the `method` of an `on` transition of state `PENDING` has "
                 "no `name`",
                 "the `method` of an `on` transition of state `PENDING` has "
-                "no `accept`",
+                "neither an `accept` nor a `reject`",
+            ],
+        )
+
+    def test_a_reject_and_a_guard_that_has_errors_have_no_problems(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "The order is in stock"
+                      inline {
+                        method: "is_in_stock"
+                        errors: "shop.v1.SoldOut"
+                      }
+                    }
+                    accept { to: "PAID" }
+                  }
+                }
+              }
+            }
+            states {
+              name: "PAID"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "The order has shipped"
+                      inline { method: "has_shipped" }
+                    }
+                    reject {
+                      error: "shop.v1.Shipped"
+                      value {
+                        fields {
+                          key: "carrier"
+                          value { string_value: "post" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              transitions {
+                on { method { name: "pay" reject { error: "shop.v1.Paid" } } }
+              }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_a_reject_has_an_error(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions { on { method { name: "pay" reject {} } } }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `reject` of an `on` transition of state `PENDING` has "
+                "no `error`",
+            ],
+        )
+
+    def test_an_error_of_a_guard_is_not_empty(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "The order is in stock"
+                      inline { method: "is_in_stock" errors: "" }
+                    }
+                    accept {}
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `guard` of an `on` transition of state `PENDING` has "
+                "an error in `errors` that is empty",
+            ],
+        )
+
+    def test_nothing_comes_after_a_guard_that_has_errors(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "The order is in stock"
+                      inline {
+                        method: "is_in_stock"
+                        errors: "shop.v1.SoldOut"
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+              transitions { on { method { name: "refund" accept {} } } }
+              transitions { on { method { name: "pay" accept {} } } }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `on` transition of state `PENDING` for the method `pay` "
+                "is never reached: it comes after one whose `guard` has "
+                "`errors`",
+            ],
+        )
+
+    def test_nothing_comes_after_a_reject_that_has_no_guard(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on { method { name: "pay" reject { error: "shop.v1.Paid" } } }
+              }
+              transitions { on { method { name: "pay" accept {} } } }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `on` transition of state `PENDING` for the method `pay` "
+                "is never reached: it comes after a `reject` that has no "
+                "`guard`",
+            ],
+        )
+
+    def test_a_guard_has_errors_wherever_it_is_named(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "The order is in stock"
+                      inline {
+                        method: "is_in_stock"
+                        errors: "shop.v1.SoldOut"
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+              transitions {
+                on {
+                  method {
+                    name: "reserve"
+                    guard {
+                      description: "The order is in stock"
+                      inline { method: "is_in_stock" }
+                    }
+                    accept {}
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `is_in_stock` is a `guard` that has `errors` on "
+                "one transition and a `guard` that has none on another",
             ],
         )
 

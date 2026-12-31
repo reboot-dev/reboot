@@ -153,6 +153,11 @@ message StateMachine {
         // implementation provides.
         message Inline {
           string method = 1;
+          // The errors that the guard may fail the call with, each
+          // the full name of a message that the event method declares
+          // as an error. A guard that has any holds or fails the call
+          // with one of them: it returns `True` or the error.
+          repeated string errors = 2;
         }
 
         // What the guard checks. Required.
@@ -171,11 +176,23 @@ message StateMachine {
         bool resume = 3;
       }
 
+      // The call is rejected: it fails with this error, having changed
+      // nothing.
+      message Reject {
+        // The full name of a message that the event method declares as
+        // an error.
+        string error = 1;
+        // The error's fields, in the form of the schema the error is
+        // declared in. Left out for an error without any.
+        optional google.protobuf.Struct value = 2;
+      }
+
       // The event method.
       string name = 1;
       optional Guard guard = 3;
       oneof decision {
         Accept accept = 2;
+        Reject reject = 4;
       }
     }
 
