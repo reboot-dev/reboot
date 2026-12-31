@@ -6,7 +6,7 @@ from rbt.v1alpha1.errors_pb2 import (
     Aborted,
     AlreadyExists,
     DataLoss,
-    EventNotAccepted,
+    EventRejected,
     FailedPrecondition,
     InvalidArgument,
     NestedTransactionShouldRetry,
@@ -88,8 +88,8 @@ class AbortedClassificationTest(unittest.TestCase):
                     DeclaresNothingAborted.is_from_backend(aborted),
                 )
 
-    def test_event_not_accepted_is_recoverable(self):
-        aborted = SystemAborted(EventNotAccepted())
+    def test_event_rejected_is_recoverable(self):
+        aborted = SystemAborted(EventRejected())
         self.assertTrue(
             DeclaresNothingAborted.is_from_backend_and_recoverable(aborted),
         )

@@ -94,7 +94,7 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsInstance(
             raised.exception.error,
-            errors_pb2.EventNotAccepted,
+            errors_pb2.EventRejected,
         )
         self.assertIn(
             "No transition of the state machine of "
@@ -115,7 +115,7 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsInstance(
             raised.exception.error,
-            errors_pb2.EventNotAccepted,
+            errors_pb2.EventRejected,
         )
         self.assertEqual(
             state_machine_pb2.Status(active="LOCKED"),

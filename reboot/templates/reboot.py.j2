@@ -1113,9 +1113,9 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             {% if state.has_state_machine and method.proto.name in state.state_machine_event_methods %}
             # An event method of the state machine, which is what is
             # generated for it: the state machine is run with the
-            # method and its request. A call that is not accepted,
-            # which no transition that the method triggers fires for
-            # where the state machine is, fails.
+            # method and its request. A call that is rejected, which no
+            # transition that the method triggers fires for where the
+            # state machine is, fails.
             if not state_machine._run(
                 servicer=self._servicer,
                 state=typed_state,
@@ -1123,7 +1123,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 event_or_request=request,
             ):
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
-                    IMPORT_rbt_v1alpha1.errors_pb2.EventNotAccepted(),
+                    IMPORT_rbt_v1alpha1.errors_pb2.EventRejected(),
                     message=(
                         "No transition of the state machine of "
                         "'{{ state.proto.full_name }}' fires for a call of "

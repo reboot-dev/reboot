@@ -135,7 +135,7 @@ message StateMachine {
       Accept accept = 2;
     }
 
-    // An event method that triggers an `On`, and the outcome of a
+    // An event method that triggers an `On`, and the decision on a
     // call of it when the transition fires. An event method is a
     // method of the state type that, when called, acts as an event,
     // with its request in place of the event. It is named in snake
@@ -154,7 +154,7 @@ message StateMachine {
 
       // The event method.
       string name = 1;
-      oneof outcome {
+      oneof decision {
         Accept accept = 2;
       }
     }

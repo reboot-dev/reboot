@@ -593,7 +593,7 @@ export const ZOD_ERRORS = z.discriminatedUnion("type", [
     type: z.literal("UnknownTask"),
   }),
   z.object({
-    type: z.literal("EventNotAccepted"),
+    type: z.literal("EventRejected"),
   }),
   z.object({
     type: z.literal("TransactionParticipantFailedToPrepare"),
@@ -706,7 +706,7 @@ export const REBOOT_ERROR_TYPES = [
   errors_pb.TransactionShouldRetry,
   errors_pb.UnknownService,
   errors_pb.UnknownTask,
-  errors_pb.EventNotAccepted,
+  errors_pb.EventRejected,
 ] as const; // Need `as const` to ensure TypeScript infers this as a tuple!
 
 // Reasons a `TransactionShouldRetry` may carry after which the caller
@@ -803,7 +803,7 @@ export function grpcStatusCodeFromError<ErrorType>(
 
   // `FailedPrecondition` exactly so that it is considered recoverable:
   // a caller in a transaction can catch it and still commit.
-  if (error instanceof errors_pb.EventNotAccepted) {
+  if (error instanceof errors_pb.EventRejected) {
     return StatusCode.FAILED_PRECONDITION;
   }
 
@@ -974,8 +974,8 @@ export function errorFromZodError(
       return new errors_pb.InvalidMethod();
     case "UnknownTask":
       return new errors_pb.UnknownTask();
-    case "EventNotAccepted":
-      return new errors_pb.EventNotAccepted();
+    case "EventRejected":
+      return new errors_pb.EventRejected();
     case "TransactionParticipantFailedToPrepare":
       return new errors_pb.TransactionParticipantFailedToPrepare();
     case "TransactionParticipantFailedToCommit":
@@ -1036,8 +1036,8 @@ export function zodErrorFromError(
     return { type: "InvalidMethod" };
   } else if (error instanceof errors_pb.UnknownTask) {
     return { type: "UnknownTask" };
-  } else if (error instanceof errors_pb.EventNotAccepted) {
-    return { type: "EventNotAccepted" };
+  } else if (error instanceof errors_pb.EventRejected) {
+    return { type: "EventRejected" };
   } else if (error instanceof errors_pb.TransactionParticipantFailedToPrepare) {
     return { type: "TransactionParticipantFailedToPrepare" };
   } else if (error instanceof errors_pb.TransactionParticipantFailedToCommit) {

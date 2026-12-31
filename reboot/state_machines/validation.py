@@ -326,7 +326,7 @@ def _check_transitions(
                                 f"an `on` transition of {subject} has the "
                                 f"method `{method.name}`, which {problem}",
                             )
-                    if method.WhichOneof("outcome") is None:
+                    if method.WhichOneof("decision") is None:
                         problems.append(
                             f"the `method` of an `on` transition of {subject} "
                             "has no `accept`",
