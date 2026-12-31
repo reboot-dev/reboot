@@ -1118,6 +1118,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # state machine is, fails.
             rejected = state_machine._run(
                 servicer=self._servicer,
+                state_id=context.state_id,
                 state=typed_state,
                 method="{{ method.proto.name | to_snake }}",
                 request=request,
@@ -1159,6 +1160,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             {% if state.has_state_machine and method.options.proto.kind in ['writer', 'transaction'] and method.proto.name not in state.state_machine_event_methods %}
             state_machine._run(
                 servicer=self._servicer,
+                state_id=context.state_id,
                 state=typed_state,
             )
 
@@ -3476,7 +3478,6 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         ]
     )
 
-    {% if state.state_machine_event_methods %}
     def __init_subclass__(cls, **kwargs: IMPORT_typing.Any) -> None:
         super().__init_subclass__(**kwargs)
 
@@ -3500,7 +3501,15 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                     "event method is provided"
                 )
 
-    {% endif %}
+        # Each guard, condition and call of the state machine is called
+        # through this method, which is generated.
+        if "_call_state_machine_method" in cls.__dict__:
+            raise TypeError(
+                f"'{cls.__name__}' defines '_call_state_machine_method', "
+                "which is generated for the state machine of "
+                "'{{ state.proto.full_name }}'; rename your method"
+            )
+
     {% if state.state_machine_event_models or state.state_machine_event_method_request_models %}
     # The model of each event of the state machine, and of the request
     # of each event method of it, that has one, by its message.
@@ -3556,11 +3565,13 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             self,
             *,
             servicer: {{ state.proto.name }}BaseServicer,
+            state_id: str,
             state: {{ state.proto.name }}.State,
             method: IMPORT_typing.Optional[str] = None,
             request: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
         ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Rejected]:
-            """Runs the state machine of the state, with the methods of
+            """Runs the state machine of the state that has `state_id`,
+            with the methods of
             `servicer`, on `state` as the method has left it, until the
             state machine has nothing left to do: the call of `method`
             with `request`, if
@@ -3571,12 +3582,14 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             if method is None or request is None:
                 status = IMPORT_reboot_state_machines_interpreter.run(
                     servicer=servicer,
+                    state_id=state_id,
                     state=state,
                     status=self._status,
                 )
             else:
                 accepted_or_rejected = IMPORT_reboot_state_machines_interpreter.run(
                     servicer=servicer,
+                    state_id=state_id,
                     state=state,
                     status=self._status,
                     method=method,
@@ -4089,6 +4102,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
                                 state_machine._run(
                                     servicer=servicer,
+                                    state_id=writer_context.state_id,
                                     state=typed_state,
                                 )
                                 {% else %}
@@ -4265,78 +4279,23 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
     {% endfor %}
     {% endfor %}
-    {% for method, guard in state.state_machine_guards.items() %}
-    # Whether a transition of the state machine that has this guard may
-    # fire, given the state and what triggers the transition: its event,
-    # or the request of its method.
+    {% if state.has_state_machine %}
+    # Calls `method`, a guard, a condition or a call of the state
+    # machine, for the state that has `state_id`, with `state` and
+    # with `keywords`: what triggers the transition, if the method is
+    # given it.
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    def _call_state_machine_method(
         self,
+        method: str,
+        *,
+        state_id: str,
         state: {{ state.proto.name }}.State,
-        {% if guard.event_types and guard.request_types %}
-        *,
-        event: IMPORT_typing.Optional[{{ guard.event_types | join(' | ') }}] = None,
-        request: IMPORT_typing.Optional[{{ guard.request_types | join(' | ') }}] = None,
-        {% elif guard.event_types %}
-        *,
-        event: {{ guard.event_types | join(' | ') }},
-        {% elif guard.request_types %}
-        *,
-        request: {{ guard.request_types | join(' | ') }},
-        {% endif %}
-    {% if method in state.state_machine_guard_errors %}
-    # A guard that has errors returns `True`, or the error that the
-    # call of the event method fails with.
-    ) -> IMPORT_typing.Literal[True] | {{ state.state_machine_guard_errors[method] | join(' | ') }}:
-    {% else %}
-    ) -> bool:
-    {% endif %}
+        **keywords: IMPORT_typing.Any,
+    ) -> IMPORT_typing.Any:
         raise NotImplementedError
 
-    {% endfor %}
-    {% for method in state.state_machine_conditions %}
-    # Whether this condition of the state machine holds, given the
-    # state.
-    @IMPORT_abc_abstractmethod
-    def {{ method }}(
-        self,
-        state: {{ state.proto.name }}.State,
-    ) -> bool:
-        raise NotImplementedError
-
-    {% endfor %}
-    {% for method, call in state.state_machine_calls.items() %}
-    # A call of the state machine, which may change the state.
-    {% if call.event_types or call.request_types %}
-    # It is given what triggers the transition that it is an action of:
-    # its event, or the request of its method.
     {% endif %}
-    {% if call.generated_event_types %}
-    # It generates an event by returning it.
-    {% endif %}
-    @IMPORT_abc_abstractmethod
-    def {{ method }}(
-        self,
-        state: {{ state.proto.name }}.State,
-        {% if call.event_types and call.request_types %}
-        *,
-        event: IMPORT_typing.Optional[{{ call.event_types | join(' | ') }}] = None,
-        request: IMPORT_typing.Optional[{{ call.request_types | join(' | ') }}] = None,
-        {% elif call.event_types %}
-        *,
-        event: {{ call.event_types | join(' | ') }},
-        {% elif call.request_types %}
-        *,
-        request: {{ call.request_types | join(' | ') }},
-        {% endif %}
-    {% if call.generated_event_types %}
-    ) -> IMPORT_typing.Optional[{{ call.generated_event_types | join(' | ') }}]:
-    {% else %}
-    ) -> None:
-    {% endif %}
-        raise NotImplementedError
-
-    {% endfor %}
 
 
 class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer):
@@ -4744,6 +4703,94 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
 
     {% endfor %}
     {% endfor %}
+    {% if state.has_state_machine %}
+    {% for method, guard in state.state_machine_guards.items() %}
+    # Whether a transition of the state machine that has this guard may
+    # fire, given what triggers the transition: its event, or the
+    # request of its method. A change that it makes to the state is
+    # lost.
+    {% if method in state.state_machine_guard_errors %}
+    # A guard that has errors returns `True`, or the error that the
+    # call of the event method fails with.
+    {% endif %}
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+        state: {{ state.proto.name }}.State,
+        {% if guard.event_types and guard.request_types %}
+        *,
+        event: IMPORT_typing.Optional[{{ guard.event_types | join(' | ') }}] = None,
+        request: IMPORT_typing.Optional[{{ guard.request_types | join(' | ') }}] = None,
+        {% elif guard.event_types %}
+        *,
+        event: {{ guard.event_types | join(' | ') }},
+        {% elif guard.request_types %}
+        *,
+        request: {{ guard.request_types | join(' | ') }},
+        {% endif %}
+    {% if method in state.state_machine_guard_errors %}
+    ) -> IMPORT_typing.Literal[True] | {{ state.state_machine_guard_errors[method] | join(' | ') }}:
+    {% else %}
+    ) -> bool:
+    {% endif %}
+        raise NotImplementedError
+
+    {% endfor %}
+    {% for method in state.state_machine_conditions %}
+    # Whether this condition of the state machine holds. A change that
+    # it makes to the state is lost.
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+        state: {{ state.proto.name }}.State,
+    ) -> bool:
+        raise NotImplementedError
+
+    {% endfor %}
+    {% for method, call in state.state_machine_calls.items() %}
+    # A call of the state machine, which may change the state.
+    {% if call.event_types or call.request_types %}
+    # It is given what triggers the transition that it is an action of:
+    # its event, or the request of its method.
+    {% endif %}
+    {% if call.generated_event_types %}
+    # It generates an event by returning it.
+    {% endif %}
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+        state: {{ state.proto.name }}.State,
+        {% if call.event_types and call.request_types %}
+        *,
+        event: IMPORT_typing.Optional[{{ call.event_types | join(' | ') }}] = None,
+        request: IMPORT_typing.Optional[{{ call.request_types | join(' | ') }}] = None,
+        {% elif call.event_types %}
+        *,
+        event: {{ call.event_types | join(' | ') }},
+        {% elif call.request_types %}
+        *,
+        request: {{ call.request_types | join(' | ') }},
+        {% endif %}
+    {% if call.generated_event_types %}
+    ) -> IMPORT_typing.Optional[{{ call.generated_event_types | join(' | ') }}]:
+    {% else %}
+    ) -> None:
+    {% endif %}
+        raise NotImplementedError
+
+    {% endfor %}
+    # A method of a singleton servicer takes the state.
+    def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        state_id: str,
+        state: {{ state.proto.name }}.State,
+        **keywords: IMPORT_typing.Any,
+    ) -> IMPORT_typing.Any:
+        return getattr(self, method)(state, **keywords)
+
+    {% endif %}
 
 
 class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
@@ -5099,6 +5146,100 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
 
     {% endfor %}
     {% endfor %}
+    {% if state.has_state_machine %}
+    {% for method, guard in state.state_machine_guards.items() %}
+    # Whether a transition of the state machine that has this guard may
+    # fire, given what triggers the transition: its event, or the
+    # request of its method. A change that it makes to the state is
+    # lost.
+    {% if method in state.state_machine_guard_errors %}
+    # A guard that has errors returns `True`, or the error that the
+    # call of the event method fails with.
+    {% endif %}
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+        {% if guard.event_types and guard.request_types %}
+        *,
+        event: IMPORT_typing.Optional[{{ guard.event_types | join(' | ') }}] = None,
+        request: IMPORT_typing.Optional[{{ guard.request_types | join(' | ') }}] = None,
+        {% elif guard.event_types %}
+        *,
+        event: {{ guard.event_types | join(' | ') }},
+        {% elif guard.request_types %}
+        *,
+        request: {{ guard.request_types | join(' | ') }},
+        {% endif %}
+    {% if method in state.state_machine_guard_errors %}
+    ) -> IMPORT_typing.Literal[True] | {{ state.state_machine_guard_errors[method] | join(' | ') }}:
+    {% else %}
+    ) -> bool:
+    {% endif %}
+        raise NotImplementedError
+
+    {% endfor %}
+    {% for method in state.state_machine_conditions %}
+    # Whether this condition of the state machine holds. A change that
+    # it makes to the state is lost.
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+    ) -> bool:
+        raise NotImplementedError
+
+    {% endfor %}
+    {% for method, call in state.state_machine_calls.items() %}
+    # A call of the state machine, which may change the state.
+    {% if call.event_types or call.request_types %}
+    # It is given what triggers the transition that it is an action of:
+    # its event, or the request of its method.
+    {% endif %}
+    {% if call.generated_event_types %}
+    # It generates an event by returning it.
+    {% endif %}
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+        {% if call.event_types and call.request_types %}
+        *,
+        event: IMPORT_typing.Optional[{{ call.event_types | join(' | ') }}] = None,
+        request: IMPORT_typing.Optional[{{ call.request_types | join(' | ') }}] = None,
+        {% elif call.event_types %}
+        *,
+        event: {{ call.event_types | join(' | ') }},
+        {% elif call.request_types %}
+        *,
+        request: {{ call.request_types | join(' | ') }},
+        {% endif %}
+    {% if call.generated_event_types %}
+    ) -> IMPORT_typing.Optional[{{ call.generated_event_types | join(' | ') }}]:
+    {% else %}
+    ) -> None:
+    {% endif %}
+        raise NotImplementedError
+
+    {% endfor %}
+    # A method is called on the instance for the state, and reads the
+    # state as `self.state`.
+    def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        state_id: str,
+        state: {{ state.proto.name }}.State,
+        **keywords: IMPORT_typing.Any,
+    ) -> IMPORT_typing.Any:
+        # We should have an asyncio task and thus context per request,
+        # let's confirm this assumption by making sure that
+        # `_state is None`.
+        assert {{ state.proto.name }}Servicer._state.get() is None
+        {{ state.proto.name }}Servicer._state.set(state)
+        try:
+            return getattr(self._instance(state_id), method)(**keywords)
+        finally:
+            {{ state.proto.name }}Servicer._state.set(None)
+
+    {% endif %}
 
 {% endfor %}
 

@@ -10,6 +10,40 @@ class OrderServicer(Order.Servicer):
 
     def is_settled(
         self,
+        *,
+        request: order_pb2.PayRequest | order_pb2.RefundRequest,
+    ) -> bool:
+        return request.cents >= self.state.owed_cents
+
+    def is_cancelled(self) -> bool:
+        return self.state.cancelled
+
+    def record_payment(
+        self,
+        *,
+        request: order_pb2.PayRequest,
+    ) -> Optional[order_pb2.Settled]:
+        self.state.owed_cents -= request.cents
+        if self.state.owed_cents == 0:
+            return order_pb2.Settled()
+        return None
+
+    def void(self) -> None:
+        self.state.owed_cents = 0
+
+    def send_receipt(self) -> None:
+        self.state.receipt_sent = True
+
+    def stop_reminders(self) -> None:
+        pass
+
+
+class OrderSingletonServicer(Order.singleton.Servicer):
+    """As `OrderServicer`, but each method takes the state, as every
+    method of a singleton servicer does."""
+
+    def is_settled(
+        self,
         state: Order.State,
         *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
@@ -50,19 +84,21 @@ class ServicerTest(unittest.TestCase):
     `when` transition,
     `send_receipt` is an `entry` and `stop_reminders` is an `exit`."""
 
-    def test_servicer_implements_methods_of_state_machine(self) -> None:
-        servicer = OrderServicer()
+    def test_singleton_servicer_implements_methods_of_state_machine(
+        self,
+    ) -> None:
+        servicer = OrderSingletonServicer()
 
         self.assertTrue(
             servicer.is_settled(
                 Order.State(owed_cents=500),
-                order_pb2.PayRequest(cents=500),
+                request=order_pb2.PayRequest(cents=500),
             ),
         )
         self.assertFalse(
             servicer.is_settled(
                 Order.State(owed_cents=500),
-                order_pb2.RefundRequest(cents=200),
+                request=order_pb2.RefundRequest(cents=200),
             ),
         )
         self.assertTrue(servicer.is_cancelled(Order.State(cancelled=True)))
@@ -70,41 +106,78 @@ class ServicerTest(unittest.TestCase):
 
         state = Order.State(owed_cents=500)
         self.assertIsNone(
-            servicer.record_payment(state, order_pb2.PayRequest(cents=200)),
+            servicer.record_payment(
+                state,
+                request=order_pb2.PayRequest(cents=200),
+            ),
         )
         self.assertEqual(300, state.owed_cents)
         self.assertEqual(
             order_pb2.Settled(),
-            servicer.record_payment(state, order_pb2.PayRequest(cents=300)),
+            servicer.record_payment(
+                state,
+                request=order_pb2.PayRequest(cents=300),
+            ),
         )
         self.assertEqual(0, state.owed_cents)
 
         servicer.send_receipt(state)
         self.assertTrue(state.receipt_sent)
 
+    def test_singleton_servicer_calls_method_with_state(self) -> None:
+        servicer = OrderSingletonServicer()
+        state = Order.State(owed_cents=500)
+
+        # The generated method that the state machine is run with.
+        self.assertIsNone(
+            servicer._call_state_machine_method(
+                "record_payment",
+                state_id="order",
+                state=state,
+                request=order_pb2.PayRequest(cents=200),
+            ),
+        )
+
+        self.assertEqual(300, state.owed_cents)
+
     def test_guard_takes_each_request_it_is_for_as_keyword(self) -> None:
         # The generated code defers the evaluation of its annotations,
         # so each is the string that was generated.
         parameters = inspect.signature(Order.Servicer.is_settled).parameters
 
+        self.assertEqual(["self", "request"], list(parameters))
         self.assertEqual(
-            ["self", "state", "request"],
-            list(parameters),
+            inspect.Parameter.KEYWORD_ONLY,
+            parameters["request"].kind,
         )
-        self.assertEqual("Order.State", parameters["state"].annotation)
         self.assertEqual(
             "tests.reboot.state_machines.order_pb2.PayRequest | "
             "tests.reboot.state_machines.order_pb2.RefundRequest",
             parameters["request"].annotation,
         )
+
+    def test_guard_of_singleton_servicer_takes_state_first(self) -> None:
+        parameters = inspect.signature(
+            Order.singleton.Servicer.is_settled,
+        ).parameters
+
+        self.assertEqual(["self", "state", "request"], list(parameters))
+        self.assertEqual("Order.State", parameters["state"].annotation)
         self.assertEqual(
             inspect.Parameter.KEYWORD_ONLY,
             parameters["request"].kind,
         )
 
-    def test_condition_takes_state(self) -> None:
+    def test_condition_takes_nothing(self) -> None:
         parameters = inspect.signature(
             Order.Servicer.is_cancelled,
+        ).parameters
+
+        self.assertEqual(["self"], list(parameters))
+
+    def test_condition_of_singleton_servicer_takes_state(self) -> None:
+        parameters = inspect.signature(
+            Order.singleton.Servicer.is_cancelled,
         ).parameters
 
         self.assertEqual(["self", "state"], list(parameters))
@@ -113,17 +186,14 @@ class ServicerTest(unittest.TestCase):
     def test_call_of_on_transition_takes_request_as_keyword(self) -> None:
         signature = inspect.signature(Order.Servicer.record_payment)
 
+        self.assertEqual(["self", "request"], list(signature.parameters))
         self.assertEqual(
-            ["self", "state", "request"],
-            list(signature.parameters),
+            inspect.Parameter.KEYWORD_ONLY,
+            signature.parameters["request"].kind,
         )
         self.assertEqual(
             "tests.reboot.state_machines.order_pb2.PayRequest",
             signature.parameters["request"].annotation,
-        )
-        self.assertEqual(
-            inspect.Parameter.KEYWORD_ONLY,
-            signature.parameters["request"].kind,
         )
         self.assertEqual(
             "IMPORT_typing.Optional[tests.reboot.state_machines.order_pb2."
@@ -131,7 +201,7 @@ class ServicerTest(unittest.TestCase):
             signature.return_annotation,
         )
 
-    def test_call_that_is_not_of_on_transition_takes_state(self) -> None:
+    def test_call_that_is_not_of_on_transition_takes_nothing(self) -> None:
         # An action of a `when` transition, an `entry` and an `exit`.
         for call in [
             Order.Servicer.void,
@@ -140,8 +210,26 @@ class ServicerTest(unittest.TestCase):
         ]:
             signature = inspect.signature(call)
 
-            self.assertEqual(["self", "state"], list(signature.parameters))
+            self.assertEqual(["self"], list(signature.parameters))
             self.assertEqual("None", signature.return_annotation)
+
+    def test_servicer_that_defines_generated_method_is_refused(self) -> None:
+        with self.assertRaises(TypeError) as raised:
+
+            class OrderServicerWithGeneratedMethod(OrderServicer):
+
+                def _call_state_machine_method(  # type: ignore[override]
+                    self,
+                ) -> None:
+                    pass
+
+        self.assertEqual(
+            "'OrderServicerWithGeneratedMethod' defines "
+            "'_call_state_machine_method', which is generated for the state "
+            "machine of 'tests.reboot.state_machines.Order'; rename your "
+            "method",
+            str(raised.exception),
+        )
 
     def test_servicer_has_state_machine_only_within_method(self) -> None:
         # The context of a reader, which a servicer is only given by

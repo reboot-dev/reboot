@@ -3,7 +3,7 @@ from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.state_machines import interpreter
 from tests.reboot.state_machines import order_pb2
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 # The state machine that the tests run. Its guard, its condition and
 # each of its calls is a method of `Servicer` below.
@@ -144,6 +144,18 @@ class Servicer:
         self.__state_machine__ = state_machine
         self.called: list[tuple] = []
         self.asked: list[tuple] = []
+        self.state_ids: list[str] = []
+
+    def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        state_id: str,
+        state: order_pb2.Order,
+        **keywords: Any,
+    ) -> Any:
+        self.state_ids.append(state_id)
+        return getattr(self, method)(state, **keywords)
 
     def is_enough(
         self,
@@ -249,6 +261,7 @@ class RunTest(unittest.TestCase):
 
         status_after = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=status,
         )
@@ -282,6 +295,7 @@ class RunTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=Servicer(state_machine=state_machine),
+            state_id="order",
             state=order_pb2.Order(),
             status=status,
             event=order_pb2.Paid(cents=500),
@@ -298,6 +312,7 @@ class RunTest(unittest.TestCase):
 
         status_after = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=status,
         )
@@ -315,6 +330,7 @@ class RunTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=state,
             status=status,
             event=paid,
@@ -356,6 +372,7 @@ class RunTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=state,
             status=status,
             event=order_pb2.Paid(cents=100),
@@ -368,12 +385,84 @@ class RunTest(unittest.TestCase):
         self.assertEqual([], servicer.called)
         self.assertEqual(500, state.owed_cents)
 
+    def test_change_that_guard_makes_to_state_is_lost(self) -> None:
+
+        class ServicerWhoseGuardChangesState(Servicer):
+
+            def is_enough(
+                self,
+                state: order_pb2.Order,
+                *,
+                event: Optional[order_pb2.Paid] = None,
+                request: Optional[order_pb2.PayRequest] = None,
+            ) -> bool:
+                state.owed_cents = 0
+                return False
+
+        state = order_pb2.Order(owed_cents=500)
+
+        accepted_or_rejected = interpreter.run(
+            servicer=ServicerWhoseGuardChangesState(),
+            state_id="order",
+            state=state,
+            status=state_machine_pb2.Status(active="OPEN/UNPAID"),
+            event=order_pb2.Paid(cents=100),
+        )
+
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
+        # The guard was given a copy of the state.
+        self.assertEqual(500, state.owed_cents)
+
+    def test_change_that_condition_makes_to_state_is_lost(self) -> None:
+
+        class ServicerWhoseConditionChangesState(Servicer):
+
+            def is_cancelled(
+                self,
+                state: order_pb2.Order,
+            ) -> bool:
+                state.owed_cents = 0
+                return False
+
+        state = order_pb2.Order(owed_cents=500)
+        status = state_machine_pb2.Status(active="OPEN/UNPAID")
+
+        status_after = interpreter.run(
+            servicer=ServicerWhoseConditionChangesState(),
+            state_id="order",
+            state=state,
+            status=status,
+        )
+
+        self.assertIsNone(status_after)
+        # The condition was given a copy of the state.
+        self.assertEqual(500, state.owed_cents)
+
+    def test_each_method_is_called_with_state_id(self) -> None:
+        servicer = Servicer()
+
+        # Starts the state machine, which runs its `entry` actions, and
+        # then asks `is_enough` for the event.
+        interpreter.run(
+            servicer=servicer,
+            state_id="order-1",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(),
+            event=order_pb2.Paid(cents=100),
+        )
+
+        self.assertEqual(["order-1"] * 4, servicer.state_ids)
+
     def test_event_that_state_has_no_transition_for_is_rejected(self) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=status,
             event=order_pb2.Refunded(cents=1),
@@ -394,6 +483,7 @@ class RunTest(unittest.TestCase):
 
         interpreter.run(
             servicer=servicer,
+            state_id="order",
             # Less is owed than the `Paid` is of, so `record` returns a
             # `Refunded` of the rest.
             state=order_pb2.Order(owed_cents=300),
@@ -422,6 +512,7 @@ class RunTest(unittest.TestCase):
 
         status_after = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
         )
@@ -449,6 +540,7 @@ class RunTest(unittest.TestCase):
 
         status_after = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
         )
@@ -512,6 +604,7 @@ class RunTest(unittest.TestCase):
 
         status_after = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(),
         )
@@ -555,6 +648,7 @@ class RunTest(unittest.TestCase):
 
         status_after = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=state,
             status=state_machine_pb2.Status(active="OPEN"),
         )
@@ -585,6 +679,7 @@ class RunTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as raised:
             interpreter.run(
                 servicer=Servicer(state_machine=state_machine),
+                state_id="order",
                 state=order_pb2.Order(cancelled=True),
                 status=state_machine_pb2.Status(active="OPEN"),
             )
@@ -655,6 +750,7 @@ class RunFinalStateTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
             event=order_pb2.Paid(cents=500),
@@ -675,6 +771,7 @@ class RunFinalStateTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
             event=order_pb2.Paid(cents=500),
@@ -694,6 +791,7 @@ class RunFinalStateTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
             event=order_pb2.Refunded(cents=1),
@@ -759,6 +857,7 @@ class MethodTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
@@ -788,6 +887,7 @@ class MethodTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
@@ -806,6 +906,7 @@ class MethodTest(unittest.TestCase):
         # `CLOSED` has no transition that `pay` triggers.
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
             method="pay",
@@ -825,6 +926,7 @@ class MethodTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             event=order_pb2.PayRequest(cents=500),
@@ -902,6 +1004,7 @@ class RejectTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
@@ -924,6 +1027,7 @@ class RejectTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
@@ -957,6 +1061,7 @@ class RejectTest(unittest.TestCase):
         with self.assertRaises(TypeError) as raised:
             interpreter.run(
                 servicer=servicer,
+                state_id="order",
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(active="OPEN"),
                 method="pay",
@@ -989,6 +1094,7 @@ class RejectTest(unittest.TestCase):
         with self.assertRaises(TypeError) as raised:
             interpreter.run(
                 servicer=servicer,
+                state_id="order",
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(active="OPEN"),
                 method="pay",
@@ -1008,6 +1114,7 @@ class RejectTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
             method="pay",
@@ -1070,6 +1177,7 @@ class ActionsOfEntryAndExitTest(unittest.TestCase):
 
         status_after = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(),
         )
@@ -1087,6 +1195,7 @@ class ActionsOfEntryAndExitTest(unittest.TestCase):
 
         accepted_or_rejected = interpreter.run(
             servicer=servicer,
+            state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
             event=order_pb2.Paid(cents=500),

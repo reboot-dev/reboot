@@ -48,15 +48,15 @@ class TurnstileServicer(Turnstile.Servicer):
 
     def is_enough(
         self,
-        state: Turnstile.State,
         *,
         request: turnstile_pb2.InsertRequest,
     ) -> bool:
+        # A change that a guard makes to the state is lost.
+        self.state.coins += 100
         return request.cents >= 25
 
     def is_gentle(
         self,
-        state: Turnstile.State,
         *,
         request: turnstile_pb2.PushRequest,
     ) -> Literal[True] | turnstile_pb2.TooHard:
@@ -66,11 +66,10 @@ class TurnstileServicer(Turnstile.Servicer):
 
     def count(
         self,
-        state: Turnstile.State,
         *,
         request: turnstile_pb2.InsertRequest,
     ) -> None:
-        state.coins += 1
+        self.state.coins += 1
 
 
 class EventMethodTest(unittest.IsolatedAsyncioTestCase):
@@ -97,7 +96,8 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
         status = await self.turnstile.Status(self.context)
 
         self.assertEqual("UNLOCKED", status.active)
-        # The action of the transition was given the request.
+        # The action of the transition changed the state, and what the
+        # guard changed is lost.
         self.assertEqual(1, (await self.turnstile.Get(self.context)).coins)
 
     async def test_event_method_fails_if_it_triggers_no_transition(

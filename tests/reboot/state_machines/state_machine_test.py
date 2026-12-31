@@ -110,35 +110,33 @@ class OrderServicer(Order.Servicer):
 
     def is_settled(
         self,
-        state: Order.State,
         *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
-        return request.cents >= state.owed_cents
+        return request.cents >= self.state.owed_cents
 
-    def is_cancelled(self, state: Order.State) -> bool:
-        return state.cancelled
+    def is_cancelled(self) -> bool:
+        return self.state.cancelled
 
     def record_payment(
         self,
-        state: Order.State,
         *,
         request: order_pb2.PayRequest,
     ) -> Optional[order_pb2.Settled]:
-        state.calls.append("record_payment")
-        state.owed_cents -= request.cents
+        self.state.calls.append("record_payment")
+        self.state.owed_cents -= request.cents
         return None
 
-    def void(self, state: Order.State) -> None:
-        state.calls.append("void")
-        state.owed_cents = 0
+    def void(self) -> None:
+        self.state.calls.append("void")
+        self.state.owed_cents = 0
 
-    def send_receipt(self, state: Order.State) -> None:
-        state.calls.append("send_receipt")
-        state.receipt_sent = True
+    def send_receipt(self) -> None:
+        self.state.calls.append("send_receipt")
+        self.state.receipt_sent = True
 
-    def stop_reminders(self, state: Order.State) -> None:
-        state.calls.append("stop_reminders")
+    def stop_reminders(self) -> None:
+        self.state.calls.append("stop_reminders")
 
 
 OPEN = state_machine_pb2.Status(active="OPEN")

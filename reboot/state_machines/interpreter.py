@@ -2,6 +2,7 @@
 transition that fires, takes it, by calling the methods of the
 servicer that the state machine names and changing the state and the
 status."""
+import copy
 from dataclasses import dataclass
 from google.protobuf import json_format, symbol_database
 from google.protobuf.message import Message
@@ -72,6 +73,7 @@ def maybe_when_transition(
     *,
     hierarchical_state_name: str,
     servicer: Any,
+    state_id: str,
     state: Any,
 ) -> Optional[state_machine_pb2.StateMachine.When]:
     """Returns the `when` transition of `state_machine` that fires, or
@@ -80,17 +82,21 @@ def maybe_when_transition(
     `hierarchical_state_name`, has or inherits. `state_machine` has no
     problems.
 
-    A `condition` is a method of `servicer` that is called with
-    `state`, and only if what it returns decides whether a transition
-    fires."""
+    A `condition` is a method of `servicer` that is called for the
+    state that has `state_id` with a copy of `state`, so that a change
+    it makes is lost, and only if what it returns decides whether a
+    transition fires."""
     for transition in _transitions(
         state_machine,
         hierarchical_state_name=hierarchical_state_name,
     ):
         if not transition.HasField("when"):
             continue
-        condition = getattr(servicer, transition.when.condition.inline.method)
-        if condition(state):
+        if servicer._call_state_machine_method(
+            transition.when.condition.inline.method,
+            state_id=state_id,
+            state=copy.deepcopy(state),
+        ):
             return transition.when
 
     return None
@@ -101,6 +107,7 @@ def maybe_on_transition(
     *,
     hierarchical_state_name: str,
     servicer: Any,
+    state_id: str,
     state: Any,
     event: Optional[Message] = None,
     method: Optional[str] = None,
@@ -119,10 +126,11 @@ def maybe_on_transition(
     of that method with that request, and the transition is then the
     first that the method triggers instead.
 
-    A `guard` is a method of `servicer` that is called with `state`
-    and with `event` or `request`, and only if what it returns decides
-    whether a transition fires. A `guard` that has `errors` returns
-    `True` or the error that the call fails with."""
+    A `guard` is a method of `servicer` that is called for the state
+    that has `state_id` with a copy of `state`, so that a change it
+    makes is lost, and with `event` or `request`, and only if what it
+    returns decides whether a transition fires. A `guard` that has
+    `errors` returns `True` or the error that the call fails with."""
     for transition in _transitions(
         state_machine,
         hierarchical_state_name=hierarchical_state_name,
@@ -151,7 +159,6 @@ def maybe_on_transition(
                     error=_error_of_reject(transition.on.method.reject),
                 )
             return transition.on
-        guard_method = getattr(servicer, guard.inline.method)
         # The guard is given the event or the request, as its model if
         # it has one.
         keywords: dict[str, Message | Model] = {}
@@ -159,7 +166,12 @@ def maybe_on_transition(
             keywords["event"] = _maybe_to_model(event, servicer=servicer)
         if request is not None:
             keywords["request"] = _maybe_to_model(request, servicer=servicer)
-        result = guard_method(state, **keywords)
+        result = servicer._call_state_machine_method(
+            guard.inline.method,
+            state_id=state_id,
+            state=copy.deepcopy(state),
+            **keywords,
+        )
         # A guard that has `errors`, which only that of an event
         # method does, returns `True` or one of them.
         errors = transition.on.method.guard.inline.errors
@@ -340,16 +352,16 @@ def _run_call(
     call: state_machine_pb2.StateMachine.Call,
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     event: Optional[Message] = None,
     request: Optional[Message] = None,
 ) -> Optional[Message]:
-    """Calls the method of `servicer` that `call` names with `state`,
+    """Calls the method of `servicer` that `call` names for the state
+    that has `state_id` with `state`,
     and with `event` or `request` if the call is given one. Returns the
     event that the method generates by returning it, if it returns
     one."""
-    call_method = getattr(servicer, call.inline.method)
-
     # The call is given the event or the request, as its model if it
     # has one.
     keywords: dict[str, Message | Model] = {}
@@ -358,7 +370,12 @@ def _run_call(
     if request is not None:
         keywords["request"] = _maybe_to_model(request, servicer=servicer)
 
-    generated_event = call_method(state, **keywords)
+    generated_event = servicer._call_state_machine_method(
+        call.inline.method,
+        state_id=state_id,
+        state=state,
+        **keywords,
+    )
 
     if generated_event is None:
         return None
@@ -414,6 +431,7 @@ def _run_action(
     ),
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     event: Optional[Message] = None,
     request: Optional[Message] = None,
@@ -426,6 +444,7 @@ def _run_action(
         return _run_call(
             action.call,
             servicer=servicer,
+            state_id=state_id,
             state=state,
             event=event,
             request=request,
@@ -442,6 +461,7 @@ def _run_actions(
                       state_machine_pb2.StateMachine.Action],
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     event: Optional[Message] = None,
     request: Optional[Message] = None,
@@ -454,6 +474,7 @@ def _run_actions(
         generated_event = _run_action(
             action,
             servicer=servicer,
+            state_id=state_id,
             state=state,
             event=event,
             request=request,
@@ -469,6 +490,7 @@ def _enter_state(
     hierarchical_state_name: str,
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
 ) -> list[Message]:
     """Enters the state of `state_machine` that has
@@ -480,6 +502,7 @@ def _enter_state(
         states_by_hierarchical_state_name(state_machine)
         [hierarchical_state_name].entry.actions,
         servicer=servicer,
+        state_id=state_id,
         state=state,
     )
 
@@ -496,6 +519,7 @@ def _enter_state(
         generated_events = _run_actions(
             state_machine.exit.actions,
             servicer=servicer,
+            state_id=state_id,
             state=state,
         )
 
@@ -509,6 +533,7 @@ def _exit_state(
     hierarchical_state_name: str,
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
 ) -> list[Message]:
     """Exits the state of `state_machine` that has
@@ -518,6 +543,7 @@ def _exit_state(
         states_by_hierarchical_state_name(state_machine)
         [hierarchical_state_name].exit.actions,
         servicer=servicer,
+        state_id=state_id,
         state=state,
     )
 
@@ -542,6 +568,7 @@ def _start(
     state_machine: state_machine_pb2.StateMachine,
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
 ) -> tuple[state_machine_pb2.Status, list[Message]]:
@@ -557,6 +584,7 @@ def _start(
     generated_events = _run_actions(
         state_machine.entry.actions,
         servicer=servicer,
+        state_id=state_id,
         state=state,
     )
 
@@ -573,6 +601,7 @@ def _start(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
+                state_id=state_id,
                 state=state,
             ),
         )
@@ -593,6 +622,7 @@ def _take_transition(
     ),
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
     event: Optional[Message] = None,
@@ -635,6 +665,7 @@ def _take_transition(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
+                state_id=state_id,
                 state=state,
             ),
         )
@@ -643,6 +674,7 @@ def _take_transition(
         _run_actions(
             actions,
             servicer=servicer,
+            state_id=state_id,
             state=state,
             event=event,
             request=request,
@@ -655,6 +687,7 @@ def _take_transition(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
+                state_id=state_id,
                 state=state,
             ),
         )
@@ -691,6 +724,7 @@ def _take_transition(
 def run(
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
 ) -> Optional[state_machine_pb2.Status]:
@@ -701,6 +735,7 @@ def run(
 def run(
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
     event: Message,
@@ -712,6 +747,7 @@ def run(
 def run(
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
     method: str,
@@ -723,6 +759,7 @@ def run(
 def run(
     *,
     servicer: Any,
+    state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
     event: Optional[Message] = None,
@@ -752,8 +789,9 @@ def run(
     fires.
 
     `servicer` has the state machine as its `__state_machine__`, and
-    the methods that the state machine names, each of which is called
-    with `state`, which it may change. The state machine has no
+    a `_call_state_machine_method`, which calls a method that the
+    state machine names for the state that has `state_id` with
+    `state`, which a call may change. The state machine has no
     problems."""
     state_machine: state_machine_pb2.StateMachine = (
         servicer.__state_machine__
@@ -780,6 +818,7 @@ def run(
         status, generated_events = _start(
             state_machine,
             servicer=servicer,
+            state_id=state_id,
             state=state,
             status=status,
         )
@@ -806,6 +845,7 @@ def run(
             state_machine,
             hierarchical_state_name=status.active,
             servicer=servicer,
+            state_id=state_id,
             state=state,
             event=event,
             method=method,
@@ -822,6 +862,7 @@ def run(
             state_machine,
             on,
             servicer=servicer,
+            state_id=state_id,
             state=state,
             status=status,
             event=event,
@@ -836,6 +877,7 @@ def run(
                 state_machine,
                 hierarchical_state_name=status.active,
                 servicer=servicer,
+                state_id=state_id,
                 state=state,
             )
         ) is not None:
@@ -843,6 +885,7 @@ def run(
                 state_machine,
                 when,
                 servicer=servicer,
+                state_id=state_id,
                 state=state,
                 status=status,
             )
@@ -860,6 +903,7 @@ def run(
             hierarchical_state_name=status.active,
             event=next_event,
             servicer=servicer,
+            state_id=state_id,
             state=state,
         )
 
@@ -870,6 +914,7 @@ def run(
                 state_machine,
                 on,
                 servicer=servicer,
+                state_id=state_id,
                 state=state,
                 status=status,
                 event=next_event,

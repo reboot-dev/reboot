@@ -1,6 +1,7 @@
 """Which transition of a state machine fires, and which states taking it
 exits and enters."""
 import unittest
+from typing import Any
 from google.protobuf import text_format
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
@@ -23,8 +24,18 @@ class Servicer:
         is_paid_in_full: bool = False,
         is_cancelled: bool = False,
     ) -> None:
-        self._is_paid_in_full = is_paid_in_full
-        self._is_cancelled = is_cancelled
+        self._paid_in_full = is_paid_in_full
+        self._cancelled = is_cancelled
+
+    def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        state_id: str,
+        state: None,
+        **keywords: Any,
+    ) -> Any:
+        return getattr(self, method)(state, **keywords)
 
     def is_paid_in_full(
         self,
@@ -32,10 +43,10 @@ class Servicer:
         *,
         event: Message,
     ) -> bool:
-        return self._is_paid_in_full
+        return self._paid_in_full
 
     def is_cancelled(self, state: None) -> bool:
-        return self._is_cancelled
+        return self._cancelled
 
 
 def make_state_machine(text: str) -> state_machine_pb2.StateMachine:
@@ -83,6 +94,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="OPEN/PAYING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -132,6 +144,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         self.assertEqual(Rejected(error=None), on_or_rejected)
@@ -173,6 +186,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -222,6 +236,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="CANCELLED",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         self.assertEqual(Rejected(error=None), on_or_rejected)
@@ -266,6 +281,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=True),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -323,6 +339,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -364,6 +381,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
+            state_id="order",
             state=None,
         )
         self.assertEqual(Rejected(error=None), on_or_rejected)
@@ -418,6 +436,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="OPEN/PAYING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -483,6 +502,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -526,6 +546,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -597,6 +618,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="CLOSED",
             event=shop_pb2.Reopened(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -668,6 +690,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="OPEN/PAYING/WAITING",
             event=shop_pb2.Retried(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -739,6 +762,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="OPEN/PAYING/CHARGING",
             event=shop_pb2.Restarted(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -784,6 +808,7 @@ class TransitionTest(unittest.TestCase):
             state_machine,
             hierarchical_state_name="PENDING",
             servicer=Servicer(is_cancelled=True),
+            state_id="order",
             state=None,
         )
         assert transition is not None
@@ -826,6 +851,7 @@ class TransitionTest(unittest.TestCase):
             state_machine,
             hierarchical_state_name="PENDING",
             servicer=Servicer(is_cancelled=False),
+            state_id="order",
             state=None,
         )
         self.assertIsNone(transition)
@@ -859,6 +885,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -890,6 +917,7 @@ class TransitionTest(unittest.TestCase):
             state_machine,
             hierarchical_state_name="PENDING",
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         self.assertIsNone(transition)
@@ -966,6 +994,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -1057,6 +1086,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
@@ -1138,6 +1168,7 @@ class TransitionTest(unittest.TestCase):
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
+            state_id="order",
             state=None,
         )
         assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)

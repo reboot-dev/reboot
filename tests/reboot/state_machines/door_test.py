@@ -21,10 +21,11 @@ from tests.reboot.state_machines.door_api_rbt import Door
 from typing import Literal, Optional
 
 
-class DoorServicer(Door.Servicer):
+class DoorServicer(Door.singleton.Servicer):
     """A door that anyone but "nobody" is allowed to open. It keeps
     the name of each guard and call of the state machine that is given
-    an event or a request, with what it is given.
+    an event or a request, with what it is given. It is a singleton
+    servicer, so each of those takes the state.
 
     It has `open`, which is an event method of the state machine, and
     does not implement it."""
@@ -326,10 +327,7 @@ class DoorTest(unittest.TestCase):
     def test_guard_takes_request_as_model(self) -> None:
         parameters = inspect.signature(Door.Servicer.is_allowed).parameters
 
-        self.assertEqual(
-            "Door.OpenRequest",
-            parameters["request"].annotation,
-        )
+        self.assertEqual("Door.OpenRequest", parameters["request"].annotation)
 
     def test_guard_that_has_errors_returns_true_or_error_as_model(
         self,
@@ -360,10 +358,15 @@ class DoorTest(unittest.TestCase):
         state_machine = Door.StateMachine(status=None)
 
         # Starts the state machine, which is `CLOSED` then.
-        state_machine._run(servicer=servicer, state=state)
+        state_machine._run(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+        )
 
         rejected = state_machine._run(
             servicer=servicer,
+            state_id="door",
             state=state,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="ada"),
@@ -388,10 +391,15 @@ class DoorTest(unittest.TestCase):
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(servicer=servicer, state=state)
+        state_machine._run(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+        )
 
         rejected = state_machine._run(
             servicer=servicer,
+            state_id="door",
             state=state,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="nobody"),
@@ -408,9 +416,14 @@ class DoorTest(unittest.TestCase):
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(servicer=servicer, state=state)
         state_machine._run(
             servicer=servicer,
+            state_id="door",
+            state=state,
+        )
+        state_machine._run(
+            servicer=servicer,
+            state_id="door",
             state=state,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="ada"),
@@ -419,6 +432,7 @@ class DoorTest(unittest.TestCase):
         # `OPEN` rejects an `open`.
         rejected = state_machine._run(
             servicer=servicer,
+            state_id="door",
             state=state,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="bob"),
@@ -436,10 +450,15 @@ class DoorTest(unittest.TestCase):
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(servicer=servicer, state=state)
+        state_machine._run(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+        )
 
         rejected = state_machine._run(
             servicer=servicer,
+            state_id="door",
             state=state,
             method="knock",
             request=door_api_pb2.DoorKnockRequest(times=9),
@@ -454,10 +473,15 @@ class DoorTest(unittest.TestCase):
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(servicer=servicer, state=state)
+        state_machine._run(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+        )
 
         rejected = state_machine._run(
             servicer=servicer,
+            state_id="door",
             state=state,
             method="knock",
             request=door_api_pb2.DoorKnockRequest(times=2),
