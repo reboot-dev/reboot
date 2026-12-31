@@ -13,28 +13,30 @@ message Echo {
     //        returns one type of response, so theirs must be the same.
     initial: "QUIET"
     states {
-      name: "QUIET"
-      transitions {
-        on {
-          method {
-            name: "reply"
-            accept {
-              response {
-                description: "The last message"
-                inline { method: "last" }
+      idle {
+        name: "QUIET"
+        transitions {
+          on {
+            method {
+              name: "reply"
+              accept {
+                response {
+                  description: "The last message"
+                  inline { method: "last" }
+                }
               }
             }
           }
         }
-      }
-      transitions {
-        on {
-          method {
-            name: "clear"
-            accept {
-              response {
-                description: "The last message"
-                inline { method: "last" }
+        transitions {
+          on {
+            method {
+              name: "clear"
+              accept {
+                response {
+                  description: "The last message"
+                  inline { method: "last" }
+                }
               }
             }
           }

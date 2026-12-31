@@ -51,94 +51,98 @@ message Order {
     events: "tests.reboot.state_machines.Settled"
     initial: "OPEN"
     states {
-      name: "OPEN"
-      exit {
-        actions {
-          call {
-            description: "Stop the reminders"
-            inline { method: "stop_reminders" }
-          }
-        }
-      }
-      transitions {
-        on {
-          method {
-            name: "pay"
-            guard {
-              description: "The order has been paid in full"
-              inline { method: "is_settled" }
+      idle {
+        name: "OPEN"
+        exit {
+          actions {
+            call {
+              description: "Stop the reminders"
+              inline { method: "stop_reminders" }
             }
-            accept { to: "CLOSED" }
           }
         }
-      }
-      transitions {
-        on {
-          method {
-            name: "pay"
-            accept {
-              actions {
-                call {
-                  description: "Record the payment"
-                  inline {
-                    method: "record_payment"
-                    generates: "tests.reboot.state_machines.Settled"
+        transitions {
+          on {
+            method {
+              name: "pay"
+              guard {
+                description: "The order has been paid in full"
+                inline { method: "is_settled" }
+              }
+              accept { to: "CLOSED" }
+            }
+          }
+        }
+        transitions {
+          on {
+            method {
+              name: "pay"
+              accept {
+                actions {
+                  call {
+                    description: "Record the payment"
+                    inline {
+                      method: "record_payment"
+                      generates: "tests.reboot.state_machines.Settled"
+                    }
                   }
                 }
               }
             }
           }
         }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Settled"
-            accept { to: "CLOSED" }
-          }
-        }
-      }
-      transitions {
-        on {
-          method {
-            name: "settle"
-            accept { to: "CLOSED" }
-          }
-        }
-      }
-      transitions {
-        on {
-          method {
-            name: "refund"
-            guard {
-              description: "The order has been paid in full"
-              inline { method: "is_settled" }
-            }
-            accept { to: "CLOSED" }
-          }
-        }
-      }
-      transitions {
-        when {
-          description: "cancelled"
-          condition { inline { method: "is_cancelled" } }
-          actions {
-            call {
-              description: "Void the order"
-              inline { method: "void" }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Settled"
+              accept { to: "CLOSED" }
             }
           }
-          to: "CLOSED"
+        }
+        transitions {
+          on {
+            method {
+              name: "settle"
+              accept { to: "CLOSED" }
+            }
+          }
+        }
+        transitions {
+          on {
+            method {
+              name: "refund"
+              guard {
+                description: "The order has been paid in full"
+                inline { method: "is_settled" }
+              }
+              accept { to: "CLOSED" }
+            }
+          }
+        }
+        transitions {
+          when {
+            description: "cancelled"
+            condition { inline { method: "is_cancelled" } }
+            actions {
+              call {
+                description: "Void the order"
+                inline { method: "void" }
+              }
+            }
+            to: "CLOSED"
+          }
         }
       }
     }
     states {
-      name: "CLOSED"
-      entry {
-        actions {
-          call {
-            description: "Send the receipt"
-            inline { method: "send_receipt" }
+      idle {
+        name: "CLOSED"
+        entry {
+          actions {
+            call {
+              description: "Send the receipt"
+              inline { method: "send_receipt" }
+            }
           }
         }
       }

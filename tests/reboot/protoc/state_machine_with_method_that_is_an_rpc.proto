@@ -15,21 +15,23 @@ message Echo {
     events: "tests.reboot.protoc.Text"
     initial: "QUIET"
     states {
-      name: "QUIET"
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.protoc.Text"
-            guard {
-              description: "The greeter has replied"
-              inline { method: "reply" }
+      idle {
+        name: "QUIET"
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.protoc.Text"
+              guard {
+                description: "The greeter has replied"
+                inline { method: "reply" }
+              }
+              accept { to: "LOUD" }
             }
-            accept { to: "LOUD" }
           }
         }
       }
     }
-    states { name: "LOUD" }
+    states { idle { name: "LOUD" } }
   };
   Text last_message = 1;
 }

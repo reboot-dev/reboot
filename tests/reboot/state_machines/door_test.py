@@ -196,17 +196,19 @@ class DoorTest(unittest.TestCase):
             events: "google.protobuf.Empty"
             initial: "CLOSED"
             states {
-              name: "CLOSED"
-              transitions {
-                on {
-                  event {
-                    name: "tests.reboot.state_machines.door_test.Closed"
-                    accept {}
+              idle {
+                name: "CLOSED"
+                transitions {
+                  on {
+                    event {
+                      name: "tests.reboot.state_machines.door_test.Closed"
+                      accept {}
+                    }
                   }
                 }
-              }
-              transitions {
-                on { event { name: "google.protobuf.Empty" accept {} } }
+                transitions {
+                  on { event { name: "google.protobuf.Empty" accept {} } }
+                }
               }
             }
             """,
@@ -260,29 +262,31 @@ class DoorTest(unittest.TestCase):
             """
             initial: "OPEN"
             states {
-              name: "OPEN"
-              transitions {
-                on {
-                  method {
-                    name: "knock"
-                    guard {
-                      description: "The knock is quiet"
-                      inline {
-                        method: "is_quiet"
-                        errors: "tests.reboot.state_machines.door_test.TooLoud"
+              idle {
+                name: "OPEN"
+                transitions {
+                  on {
+                    method {
+                      name: "knock"
+                      guard {
+                        description: "The knock is quiet"
+                        inline {
+                          method: "is_quiet"
+                          errors: "tests.reboot.state_machines.door_test.TooLoud"
+                        }
                       }
+                      accept {}
                     }
-                    accept {}
                   }
                 }
-              }
-              transitions {
-                on {
-                  method {
-                    name: "open"
-                    reject {
-                      error:
-                        "tests.reboot.state_machines.door_test.AlreadyOpen"
+                transitions {
+                  on {
+                    method {
+                      name: "open"
+                      reject {
+                        error:
+                          "tests.reboot.state_machines.door_test.AlreadyOpen"
+                      }
                     }
                   }
                 }
@@ -318,7 +322,7 @@ class DoorTest(unittest.TestCase):
 
         # Each model is named by the module that it is declared in, as
         # the method that declares it names it.
-        (knock, open_) = state_type.state_machine.states[0].transitions
+        (knock, open_) = state_type.state_machine.states[0].idle.transitions
         self.assertEqual(
             ["tests.reboot.state_machines.door_api.TooLoud"],
             list(knock.on.method.guard.inline.errors),

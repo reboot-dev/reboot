@@ -59,45 +59,47 @@ STATE_MACHINE = text_format.Parse(
       actions { call { description: "Report" inline { method: "report" } } }
     }
     states {
-      name: "CLOSED"
-      transitions {
-        on {
-          method {
-            name: "open"
-            guard {
-              description: "The caller is allowed to open the door"
-              inline { method: "is_allowed" }
-            }
-            accept {
-              to: "OPEN"
-              actions {
-                call {
-                  description: "Count"
-                  inline {
-                    method: "count"
-                    generates: "tests.reboot.state_machines.door_api.Alarmed"
+      idle {
+        name: "CLOSED"
+        transitions {
+          on {
+            method {
+              name: "open"
+              guard {
+                description: "The caller is allowed to open the door"
+                inline { method: "is_allowed" }
+              }
+              accept {
+                to: "OPEN"
+                actions {
+                  call {
+                    description: "Count"
+                    inline {
+                      method: "count"
+                      generates: "tests.reboot.state_machines.door_api.Alarmed"
+                    }
                   }
                 }
               }
             }
           }
         }
-      }
-      transitions {
-        on {
-          method {
-            name: "knock"
-            guard {
-              description: "The knock is quiet"
-              inline {
-                method: "is_quiet"
-                errors: "tests.reboot.state_machines.door_api.TooLoud"
+        transitions {
+          on {
+            method {
+              name: "knock"
+              guard {
+                description: "The knock is quiet"
+                inline {
+                  method: "is_quiet"
+                  errors: "tests.reboot.state_machines.door_api.TooLoud"
+                }
               }
-            }
-            accept {
-              response {
-                description: "How many times it heard"
-                inline { method: "heard" }
+              accept {
+                response {
+                  description: "How many times it heard"
+                  inline { method: "heard" }
+                }
               }
             }
           }
@@ -105,59 +107,61 @@ STATE_MACHINE = text_format.Parse(
       }
     }
     states {
-      name: "OPEN"
-      initial: "QUIET"
-      exit {
-        actions {
-          generate { event: "tests.reboot.state_machines.door_api.Alarmed" }
-        }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.door_api.Closed"
-            accept { to: "CLOSED" }
+      interruptible {
+        name: "OPEN"
+        initial: "QUIET"
+        exit {
+          actions {
+            generate { event: "tests.reboot.state_machines.door_api.Alarmed" }
           }
         }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.door_api.Alarmed"
-            accept {
-              actions {
-                call { description: "Sound" inline { method: "sound" } }
-              }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.door_api.Closed"
+              accept { to: "CLOSED" }
             }
           }
         }
-      }
-      transitions {
-        on {
-          method {
-            name: "open"
-            reject {
-              error: "tests.reboot.state_machines.door_api.AlreadyOpen"
-              value {
-                fields {
-                  key: "hint"
-                  value { string_value: "Walk in" }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.door_api.Alarmed"
+              accept {
+                actions {
+                  call { description: "Sound" inline { method: "sound" } }
                 }
               }
             }
           }
         }
-      }
-      transitions {
-        when {
-          description: "Locked"
-          condition { inline { method: "is_locked" } }
-          to: "ALARMED"
+        transitions {
+          on {
+            method {
+              name: "open"
+              reject {
+                error: "tests.reboot.state_machines.door_api.AlreadyOpen"
+                value {
+                  fields {
+                    key: "hint"
+                    value { string_value: "Walk in" }
+                  }
+                }
+              }
+            }
+          }
         }
+        transitions {
+          when {
+            description: "Locked"
+            condition { inline { method: "is_locked" } }
+            to: "ALARMED"
+          }
+        }
+        states { idle { name: "QUIET" } }
       }
-      states { name: "QUIET" }
     }
-    states { name: "ALARMED" final: true }
+    states { idle { name: "ALARMED" final: true } }
     """,
     state_machine_pb2.StateMachine(),
 )

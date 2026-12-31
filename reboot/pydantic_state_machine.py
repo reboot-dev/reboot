@@ -8,8 +8,12 @@ from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import Model
 from reboot.state_machines.validation import (
     accept_of_on,
+    entry_of,
+    exit_of,
     inline_guards,
     on_transitions,
+    substates_of,
+    transitions_of,
 )
 from typing import Callable, Optional
 
@@ -53,10 +57,23 @@ def rename_events(
     def rename_entries_exits_and_transitions(
         state: (
             state_machine_pb2.StateMachine |
-            state_machine_pb2.StateMachine.State
+            state_machine_pb2.StateMachine.Interruptible.State |
+            state_machine_pb2.StateMachine.Uninterruptible.State
         ),
     ) -> None:
-        for entry_action in state.entry.actions:
+        # The state machine holds these itself, and a state in its kind.
+        if isinstance(state, state_machine_pb2.StateMachine):
+            entry_actions = state.entry.actions
+            exit_actions = state.exit.actions
+            transitions = state.transitions
+            substates = state.states
+        else:
+            entry_actions = entry_of(state).actions
+            exit_actions = exit_of(state).actions
+            transitions = transitions_of(state)
+            substates = substates_of(state)
+
+        for entry_action in entry_actions:
             if entry_action.HasField("call"):
                 rename_call(entry_action.call)
             elif entry_action.HasField("generate"):
@@ -64,7 +81,7 @@ def rename_events(
                     entry_action.generate.event,
                 )
 
-        for exit_action in state.exit.actions:
+        for exit_action in exit_actions:
             if exit_action.HasField("call"):
                 rename_call(exit_action.call)
             elif exit_action.HasField("generate"):
@@ -72,7 +89,7 @@ def rename_events(
                     exit_action.generate.event,
                 )
 
-        for transition in state.transitions:
+        for transition in transitions:
             if transition.HasField("on"):
                 on = transition.on
                 # Only an `on` that an event triggers names an event.
@@ -88,7 +105,7 @@ def rename_events(
                 elif action.HasField("generate"):
                     action.generate.event = renamed(action.generate.event)
 
-        for substate in state.states:
+        for substate in substates:
             rename_entries_exits_and_transitions(substate)
 
     renamed_state_machine = state_machine_pb2.StateMachine()

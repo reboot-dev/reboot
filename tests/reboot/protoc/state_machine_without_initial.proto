@@ -12,8 +12,8 @@ message Echo {
     // TESTS: a state machine with states must say which one it is
     // entered
     //        at.
-    states { name: "QUIET" }
-    states { name: "LOUD" }
+    states { idle { name: "QUIET" } }
+    states { idle { name: "LOUD" } }
   };
   Text last_message = 1;
 }

@@ -13,17 +13,19 @@ message Echo {
     //        writer that is no constructor.
     initial: "QUIET"
     states {
-      name: "QUIET"
-      transitions {
-        on {
-          method {
-            name: "reply"
-            accept { to: "LOUD" }
+      idle {
+        name: "QUIET"
+        transitions {
+          on {
+            method {
+              name: "reply"
+              accept { to: "LOUD" }
+            }
           }
         }
       }
     }
-    states { name: "LOUD" }
+    states { idle { name: "LOUD" } }
   };
   Text last_message = 1;
 }

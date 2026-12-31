@@ -13,12 +13,14 @@ message Echo {
     //        method with must be one that the RPC declares.
     initial: "QUIET"
     states {
-      name: "QUIET"
-      transitions {
-        on {
-          method {
-            name: "reply"
-            reject { error: "tests.reboot.protoc.Text" }
+      idle {
+        name: "QUIET"
+        transitions {
+          on {
+            method {
+              name: "reply"
+              reject { error: "tests.reboot.protoc.Text" }
+            }
           }
         }
       }

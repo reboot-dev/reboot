@@ -71,22 +71,26 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              states {
-                name: "PAYING"
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                states {
+                  idle {
+                    name: "PAYING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
                   }
                 }
+                states { idle { name: "SHIPPING" } }
               }
-              states { name: "SHIPPING" }
             }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -121,22 +125,26 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              states {
-                name: "PAYING"
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                states {
+                  idle {
+                    name: "PAYING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
                   }
                 }
+                states { idle { name: "SHIPPING" } }
               }
-              states { name: "SHIPPING" }
             }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -163,22 +171,26 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              states {
-                name: "PAYING"
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                states {
+                  idle {
+                    name: "PAYING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
                   }
                 }
+                states { idle { name: "SHIPPING" } }
               }
-              states { name: "SHIPPING" }
             }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -201,6 +213,65 @@ class TransitionTest(unittest.TestCase):
         self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
         self.assertEqual(entered, ["CANCELLED"])
 
+    def test_only_a_state_within_an_interruptible_inherits_its_transitions(
+        self,
+    ) -> None:
+        # `CHARGING` is beside `OPEN`, so it inherits nothing from it.
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Cancelled"
+            initial: "OPEN"
+            states {
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
+                states { idle { name: "PAYING" } }
+              }
+            }
+            states { idle { name: "CHARGING" } }
+            states { idle { name: "CANCELLED" final: true } }
+            """,
+        )
+
+        on_or_rejected = maybe_on_transition(
+            state_machine,
+            hierarchical_state_name="OPEN/PAYING",
+            event=shop_pb2.Cancelled(),
+            servicer=Servicer(),
+            state_id="order",
+            state=None,
+        )
+        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
+        on = on_or_rejected
+        exited, entered = states_exited_and_entered_from_transition(
+            state_machine,
+            hierarchical_state_name="OPEN/PAYING",
+            transition=on,
+            history={},
+        )
+        self.assertEqual(exited, ["OPEN/PAYING", "OPEN"])
+        self.assertEqual(entered, ["CANCELLED"])
+
+        self.assertEqual(
+            Rejected(error=None),
+            maybe_on_transition(
+                state_machine,
+                hierarchical_state_name="CHARGING",
+                event=shop_pb2.Cancelled(),
+                servicer=Servicer(),
+                state_id="order",
+                state=None,
+            ),
+        )
+
     def test_a_final_state_inherits_no_transition(self) -> None:
         state_machine = make_state_machine(
             """
@@ -213,22 +284,26 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              states {
-                name: "PAYING"
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                states {
+                  idle {
+                    name: "PAYING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
                   }
                 }
+                states { idle { name: "SHIPPING" } }
               }
-              states { name: "SHIPPING" }
             }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -247,33 +322,35 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             initial: "PENDING"
             states {
-              name: "PENDING"
-              transitions {
-                on {
-                  event {
-                    name: "shop.v1.Paid"
-                    guard {
-                      description: "The order has been paid in full"
-                      inline { method: "is_paid_in_full" }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      guard {
+                        description: "The order has been paid in full"
+                        inline { method: "is_paid_in_full" }
+                      }
+                      accept { to: "SHIPPING" }
                     }
-                    accept { to: "SHIPPING" }
+                  }
+                }
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "PARTLY_PAID" } }
+                  }
+                }
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "REFUNDING" } }
                   }
                 }
               }
-              transitions {
-                on {
-                  event { name: "shop.v1.Paid" accept { to: "PARTLY_PAID" } }
-                }
-              }
-              transitions {
-                on {
-                  event { name: "shop.v1.Paid" accept { to: "REFUNDING" } }
-                }
-              }
             }
-            states { name: "SHIPPING" }
-            states { name: "PARTLY_PAID" }
-            states { name: "REFUNDING" }
+            states { idle { name: "SHIPPING" } }
+            states { idle { name: "PARTLY_PAID" } }
+            states { idle { name: "REFUNDING" } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -305,33 +382,35 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             initial: "PENDING"
             states {
-              name: "PENDING"
-              transitions {
-                on {
-                  event {
-                    name: "shop.v1.Paid"
-                    guard {
-                      description: "The order has been paid in full"
-                      inline { method: "is_paid_in_full" }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      guard {
+                        description: "The order has been paid in full"
+                        inline { method: "is_paid_in_full" }
+                      }
+                      accept { to: "SHIPPING" }
                     }
-                    accept { to: "SHIPPING" }
+                  }
+                }
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "PARTLY_PAID" } }
+                  }
+                }
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "REFUNDING" } }
                   }
                 }
               }
-              transitions {
-                on {
-                  event { name: "shop.v1.Paid" accept { to: "PARTLY_PAID" } }
-                }
-              }
-              transitions {
-                on {
-                  event { name: "shop.v1.Paid" accept { to: "REFUNDING" } }
-                }
-              }
             }
-            states { name: "SHIPPING" }
-            states { name: "PARTLY_PAID" }
-            states { name: "REFUNDING" }
+            states { idle { name: "SHIPPING" } }
+            states { idle { name: "PARTLY_PAID" } }
+            states { idle { name: "REFUNDING" } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -359,21 +438,23 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             initial: "PENDING"
             states {
-              name: "PENDING"
-              transitions {
-                on {
-                  event {
-                    name: "shop.v1.Paid"
-                    guard {
-                      description: "The order has been paid in full"
-                      inline { method: "is_paid_in_full" }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      guard {
+                        description: "The order has been paid in full"
+                        inline { method: "is_paid_in_full" }
+                      }
+                      accept { to: "SHIPPING" }
                     }
-                    accept { to: "SHIPPING" }
                   }
                 }
               }
             }
-            states { name: "SHIPPING" }
+            states { idle { name: "SHIPPING" } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -398,37 +479,41 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              transitions {
-                on {
-                  event { name: "shop.v1.Cancelled" accept { to: "CLOSED" } }
-                }
-              }
-              states {
-                name: "PAYING"
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
                 transitions {
                   on {
-                    event {
-                      name: "shop.v1.Cancelled"
-                      accept { to: "REFUNDING" }
+                    event { name: "shop.v1.Cancelled" accept { to: "CLOSED" } }
+                  }
+                }
+                states {
+                  idle {
+                    name: "PAYING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Cancelled"
+                          accept { to: "REFUNDING" }
+                        }
+                      }
+                    }
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
                   }
                 }
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
-                    }
-                  }
-                }
+                states { idle { name: "SHIPPING" } }
               }
-              states { name: "SHIPPING" }
             }
-            states { name: "REFUNDING" }
-            states { name: "CLOSED" }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "REFUNDING" } }
+            states { idle { name: "CLOSED" } }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -464,37 +549,41 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              transitions {
-                on {
-                  event { name: "shop.v1.Cancelled" accept { to: "CLOSED" } }
-                }
-              }
-              states {
-                name: "PAYING"
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
                 transitions {
                   on {
-                    event {
-                      name: "shop.v1.Cancelled"
-                      accept { to: "REFUNDING" }
+                    event { name: "shop.v1.Cancelled" accept { to: "CLOSED" } }
+                  }
+                }
+                states {
+                  idle {
+                    name: "PAYING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Cancelled"
+                          accept { to: "REFUNDING" }
+                        }
+                      }
+                    }
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
                   }
                 }
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
-                    }
-                  }
-                }
+                states { idle { name: "SHIPPING" } }
               }
-              states { name: "SHIPPING" }
             }
-            states { name: "REFUNDING" }
-            states { name: "CLOSED" }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "REFUNDING" } }
+            states { idle { name: "CLOSED" } }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -522,16 +611,18 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             initial: "PENDING"
             states {
-              name: "PENDING"
-              transitions {
-                on {
-                  event {
-                    name: "shop.v1.Paid"
-                    accept {
-                      actions {
-                        call {
-                          description: "Record the payment"
-                          inline { method: "record_payment" }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept {
+                        actions {
+                          call {
+                            description: "Record the payment"
+                            inline { method: "record_payment" }
+                          }
                         }
                       }
                     }
@@ -573,42 +664,52 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Charging"
             initial: "CLOSED"
             states {
-              name: "CLOSED"
-              transitions {
-                on { event { name: "shop.v1.Reopened" accept { to: "OPEN" } } }
+              idle {
+                name: "CLOSED"
+                transitions {
+                  on {
+                    event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
+                  }
+                }
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              transitions {
-                on {
-                  event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
-                }
-              }
-              states {
-                name: "PAYING"
-                initial: "WAITING"
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
                 transitions {
                   on {
-                    event {
-                      name: "shop.v1.Retried"
-                      accept { to: "OPEN/PAYING/WAITING" }
-                    }
+                    event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
                   }
                 }
                 states {
-                  name: "WAITING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Charging"
-                        accept { to: "OPEN/PAYING/CHARGING" }
+                  interruptible {
+                    name: "PAYING"
+                    initial: "WAITING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Retried"
+                          accept { to: "OPEN/PAYING/WAITING" }
+                        }
                       }
                     }
+                    states {
+                      idle {
+                        name: "WAITING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Charging"
+                              accept { to: "OPEN/PAYING/CHARGING" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    states { idle { name: "CHARGING" } }
                   }
                 }
-                states { name: "CHARGING" }
               }
             }
             """,
@@ -645,42 +746,52 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Charging"
             initial: "CLOSED"
             states {
-              name: "CLOSED"
-              transitions {
-                on { event { name: "shop.v1.Reopened" accept { to: "OPEN" } } }
+              idle {
+                name: "CLOSED"
+                transitions {
+                  on {
+                    event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
+                  }
+                }
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              transitions {
-                on {
-                  event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
-                }
-              }
-              states {
-                name: "PAYING"
-                initial: "WAITING"
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
                 transitions {
                   on {
-                    event {
-                      name: "shop.v1.Retried"
-                      accept { to: "OPEN/PAYING/WAITING" }
-                    }
+                    event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
                   }
                 }
                 states {
-                  name: "WAITING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Charging"
-                        accept { to: "OPEN/PAYING/CHARGING" }
+                  interruptible {
+                    name: "PAYING"
+                    initial: "WAITING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Retried"
+                          accept { to: "OPEN/PAYING/WAITING" }
+                        }
                       }
                     }
+                    states {
+                      idle {
+                        name: "WAITING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Charging"
+                              accept { to: "OPEN/PAYING/CHARGING" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    states { idle { name: "CHARGING" } }
                   }
                 }
-                states { name: "CHARGING" }
               }
             }
             """,
@@ -717,42 +828,52 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Charging"
             initial: "CLOSED"
             states {
-              name: "CLOSED"
-              transitions {
-                on { event { name: "shop.v1.Reopened" accept { to: "OPEN" } } }
+              idle {
+                name: "CLOSED"
+                transitions {
+                  on {
+                    event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
+                  }
+                }
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              transitions {
-                on {
-                  event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
-                }
-              }
-              states {
-                name: "PAYING"
-                initial: "WAITING"
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
                 transitions {
                   on {
-                    event {
-                      name: "shop.v1.Retried"
-                      accept { to: "OPEN/PAYING/WAITING" }
-                    }
+                    event { name: "shop.v1.Restarted" accept { to: "OPEN" } }
                   }
                 }
                 states {
-                  name: "WAITING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Charging"
-                        accept { to: "OPEN/PAYING/CHARGING" }
+                  interruptible {
+                    name: "PAYING"
+                    initial: "WAITING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Retried"
+                          accept { to: "OPEN/PAYING/WAITING" }
+                        }
                       }
                     }
+                    states {
+                      idle {
+                        name: "WAITING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Charging"
+                              accept { to: "OPEN/PAYING/CHARGING" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    states { idle { name: "CHARGING" } }
                   }
                 }
-                states { name: "CHARGING" }
               }
             }
             """,
@@ -795,13 +916,17 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "PENDING"
-              transitions {
-                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
+                  }
+                }
               }
             }
-            states { name: "SHIPPING" }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "SHIPPING" } }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         transition = maybe_when_transition(
@@ -838,13 +963,17 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "PENDING"
-              transitions {
-                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
+                  }
+                }
               }
             }
-            states { name: "SHIPPING" }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "SHIPPING" } }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         transition = maybe_when_transition(
@@ -871,13 +1000,17 @@ class TransitionTest(unittest.TestCase):
               }
             }
             states {
-              name: "PENDING"
-              transitions {
-                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
+                  }
+                }
               }
             }
-            states { name: "SHIPPING" }
-            states { name: "CANCELLED" final: true }
+            states { idle { name: "SHIPPING" } }
+            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -905,12 +1038,16 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             initial: "PENDING"
             states {
-              name: "PENDING"
-              transitions {
-                on { event { name: "shop.v1.Paid" accept { to: "SHIPPING" } } }
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
+                  }
+                }
               }
             }
-            states { name: "SHIPPING" }
+            states { idle { name: "SHIPPING" } }
             """,
         )
         transition = maybe_when_transition(
@@ -933,58 +1070,70 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Packed"
             initial: "PAUSED"
             states {
-              name: "PAUSED"
-              transitions {
-                on {
-                  event {
-                    name: "shop.v1.Resumed"
-                    accept { to: "OPEN" resume: true }
+              idle {
+                name: "PAUSED"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Resumed"
+                      accept { to: "OPEN" resume: true }
+                    }
                   }
                 }
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              states {
-                name: "PAYING"
-                initial: "WAITING"
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                states {
+                  interruptible {
+                    name: "PAYING"
+                    initial: "WAITING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
+                    states {
+                      idle {
+                        name: "WAITING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Charging"
+                              accept { to: "OPEN/PAYING/CHARGING" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    states { idle { name: "CHARGING" } }
                   }
                 }
                 states {
-                  name: "WAITING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Charging"
-                        accept { to: "OPEN/PAYING/CHARGING" }
+                  interruptible {
+                    name: "SHIPPING"
+                    initial: "PACKING"
+                    states {
+                      idle {
+                        name: "PACKING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Packed"
+                              accept { to: "OPEN/SHIPPING/LABELLING" }
+                            }
+                          }
+                        }
                       }
                     }
+                    states { idle { name: "LABELLING" } }
                   }
                 }
-                states { name: "CHARGING" }
-              }
-              states {
-                name: "SHIPPING"
-                initial: "PACKING"
-                states {
-                  name: "PACKING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Packed"
-                        accept { to: "OPEN/SHIPPING/LABELLING" }
-                      }
-                    }
-                  }
-                }
-                states { name: "LABELLING" }
               }
             }
             """,
@@ -1025,58 +1174,70 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Packed"
             initial: "PAUSED"
             states {
-              name: "PAUSED"
-              transitions {
-                on {
-                  event {
-                    name: "shop.v1.Resumed"
-                    accept { to: "OPEN" resume: true }
+              idle {
+                name: "PAUSED"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Resumed"
+                      accept { to: "OPEN" resume: true }
+                    }
                   }
                 }
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              states {
-                name: "PAYING"
-                initial: "WAITING"
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                states {
+                  interruptible {
+                    name: "PAYING"
+                    initial: "WAITING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
+                    states {
+                      idle {
+                        name: "WAITING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Charging"
+                              accept { to: "OPEN/PAYING/CHARGING" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    states { idle { name: "CHARGING" } }
                   }
                 }
                 states {
-                  name: "WAITING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Charging"
-                        accept { to: "OPEN/PAYING/CHARGING" }
+                  interruptible {
+                    name: "SHIPPING"
+                    initial: "PACKING"
+                    states {
+                      idle {
+                        name: "PACKING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Packed"
+                              accept { to: "OPEN/SHIPPING/LABELLING" }
+                            }
+                          }
+                        }
                       }
                     }
+                    states { idle { name: "LABELLING" } }
                   }
                 }
-                states { name: "CHARGING" }
-              }
-              states {
-                name: "SHIPPING"
-                initial: "PACKING"
-                states {
-                  name: "PACKING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Packed"
-                        accept { to: "OPEN/SHIPPING/LABELLING" }
-                      }
-                    }
-                  }
-                }
-                states { name: "LABELLING" }
               }
             }
             """,
@@ -1112,53 +1273,65 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Packed"
             initial: "PAUSED"
             states {
-              name: "PAUSED"
-              transitions {
-                on { event { name: "shop.v1.Resumed" accept { to: "OPEN" } } }
+              idle {
+                name: "PAUSED"
+                transitions {
+                  on { event { name: "shop.v1.Resumed" accept { to: "OPEN" } } }
+                }
               }
             }
             states {
-              name: "OPEN"
-              initial: "PAYING"
-              states {
-                name: "PAYING"
-                initial: "WAITING"
-                transitions {
-                  on {
-                    event {
-                      name: "shop.v1.Paid"
-                      accept { to: "OPEN/SHIPPING" }
+              interruptible {
+                name: "OPEN"
+                initial: "PAYING"
+                states {
+                  interruptible {
+                    name: "PAYING"
+                    initial: "WAITING"
+                    transitions {
+                      on {
+                        event {
+                          name: "shop.v1.Paid"
+                          accept { to: "OPEN/SHIPPING" }
+                        }
+                      }
                     }
+                    states {
+                      idle {
+                        name: "WAITING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Charging"
+                              accept { to: "OPEN/PAYING/CHARGING" }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    states { idle { name: "CHARGING" } }
                   }
                 }
                 states {
-                  name: "WAITING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Charging"
-                        accept { to: "OPEN/PAYING/CHARGING" }
+                  interruptible {
+                    name: "SHIPPING"
+                    initial: "PACKING"
+                    states {
+                      idle {
+                        name: "PACKING"
+                        transitions {
+                          on {
+                            event {
+                              name: "shop.v1.Packed"
+                              accept { to: "OPEN/SHIPPING/LABELLING" }
+                            }
+                          }
+                        }
                       }
                     }
+                    states { idle { name: "LABELLING" } }
                   }
                 }
-                states { name: "CHARGING" }
-              }
-              states {
-                name: "SHIPPING"
-                initial: "PACKING"
-                states {
-                  name: "PACKING"
-                  transitions {
-                    on {
-                      event {
-                        name: "shop.v1.Packed"
-                        accept { to: "OPEN/SHIPPING/LABELLING" }
-                      }
-                    }
-                  }
-                }
-                states { name: "LABELLING" }
               }
             }
             """,

@@ -11,11 +11,17 @@ from reboot.api import Model, proto_to_pydantic, pydantic_to_proto
 from reboot.pydantic_state_machine import model_of_name
 from reboot.state_machines.validation import (
     accept_of_on,
+    entry_of,
     errors_of_inline_guard,
+    exit_of,
     hierarchical_state_name_and_superstate_names,
+    initial_of,
+    is_final,
     make_hierarchical_state_name,
     maybe_guard_of_on,
     states_by_hierarchical_state_name,
+    substates_of,
+    transitions_of,
 )
 from typing import Any, Iterable, Mapping, Optional, cast, overload
 
@@ -59,14 +65,16 @@ def _transitions(
     has none and inherits none."""
     states = states_by_hierarchical_state_name(state_machine)
 
-    if states[hierarchical_state_name].final:
+    if is_final(states[hierarchical_state_name]):
         return []
 
     transitions: list[state_machine_pb2.StateMachine.Transition] = []
     for active_hierarchical_state_name in (
         hierarchical_state_name_and_superstate_names(hierarchical_state_name)
     ):
-        transitions.extend(states[active_hierarchical_state_name].transitions)
+        transitions.extend(
+            transitions_of(states[active_hierarchical_state_name]),
+        )
     transitions.extend(state_machine.transitions)
 
     return transitions
@@ -292,9 +300,9 @@ def _entered_substates(
 
     entered: list[str] = []
     state = states[hierarchical_state_name]
-    while len(state.states) > 0:
+    while len(substates_of(state)) > 0:
         substate = make_hierarchical_state_name(
-            state.initial,
+            initial_of(state),
             hierarchical_superstate_name=hierarchical_state_name,
         )
         if resume:
@@ -589,8 +597,10 @@ def _enter_state(
     state machine is then exited. Returns each event that an action
     generated."""
     generated_events = _run_actions(
-        states_by_hierarchical_state_name(state_machine)
-        [hierarchical_state_name].entry.actions,
+        entry_of(
+            states_by_hierarchical_state_name(state_machine)
+            [hierarchical_state_name],
+        ).actions,
         servicer=servicer,
         state_id=state_id,
         state=state,
@@ -630,8 +640,10 @@ def _exit_state(
     `hierarchical_state_name`: runs each action of its `exit`, in
     order. Returns each event that an action generated."""
     return _run_actions(
-        states_by_hierarchical_state_name(state_machine)
-        [hierarchical_state_name].exit.actions,
+        exit_of(
+            states_by_hierarchical_state_name(state_machine)
+            [hierarchical_state_name],
+        ).actions,
         servicer=servicer,
         state_id=state_id,
         state=state,
@@ -651,7 +663,10 @@ def _is_final_state_of_state_machine(
 
     states = states_by_hierarchical_state_name(state_machine)
 
-    return len(superstate_names) == 0 and states[hierarchical_state_name].final
+    return (
+        len(superstate_names) == 0 and
+        is_final(states[hierarchical_state_name])
+    )
 
 
 def _start(

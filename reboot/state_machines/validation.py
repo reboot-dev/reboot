@@ -36,8 +36,99 @@ def make_hierarchical_state_name(
     )
 
 
+def name_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> str:
+    """Returns the name of `state`, which its kind holds."""
+    kind = state.WhichOneof("kind")
+    return getattr(state, kind).name if kind is not None else ""
+
+
+def entry_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> state_machine_pb2.StateMachine.Entry:
+    """Returns the `entry` of `state`, which its kind holds."""
+    kind = state.WhichOneof("kind")
+    if kind is None:
+        return state_machine_pb2.StateMachine.Entry()
+    return getattr(state, kind).entry
+
+
+def exit_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> state_machine_pb2.StateMachine.Exit:
+    """Returns the `exit` of `state`, which its kind holds."""
+    kind = state.WhichOneof("kind")
+    if kind is None:
+        return state_machine_pb2.StateMachine.Exit()
+    return getattr(state, kind).exit
+
+
+def substates_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> Sequence[state_machine_pb2.StateMachine.Interruptible.State |
+              state_machine_pb2.StateMachine.Uninterruptible.State]:
+    """Returns the states within `state`. An `idle` state has none."""
+    kind = state.WhichOneof("kind")
+    if kind in ("interruptible", "uninterruptible"):
+        return getattr(state, kind).states
+    return []
+
+
+def initial_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> str:
+    """Returns the name of the state within `state` that it is entered
+    at. An `idle` state has none."""
+    kind = state.WhichOneof("kind")
+    if kind in ("interruptible", "uninterruptible"):
+        return getattr(state, kind).initial
+    return ""
+
+
+def transitions_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> Sequence[state_machine_pb2.StateMachine.Transition]:
+    """Returns the transitions of `state` itself. An `uninterruptible`
+    state has none."""
+    kind = state.WhichOneof("kind")
+    if kind in ("idle", "interruptible"):
+        return getattr(state, kind).transitions
+    return []
+
+
+def is_final(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> bool:
+    """Returns whether `state` is final, which only an `idle` state can
+    be."""
+    return state.idle.final
+
+
 def _hierarchical_state_names(
-    states: Iterable[state_machine_pb2.StateMachine.State],
+    states: Iterable[state_machine_pb2.StateMachine.Interruptible.State |
+                     state_machine_pb2.StateMachine.Uninterruptible.State],
     *,
     hierarchical_superstate_name: Optional[str],
 ) -> list[str]:
@@ -50,13 +141,13 @@ def _hierarchical_state_names(
 
     for state in states:
         hierarchical_state_name = make_hierarchical_state_name(
-            state.name,
+            name_of(state),
             hierarchical_superstate_name=hierarchical_superstate_name,
         )
         hierarchical_state_names.append(hierarchical_state_name)
         hierarchical_state_names.extend(
             _hierarchical_state_names(
-                state.states,
+                substates_of(state),
                 hierarchical_superstate_name=hierarchical_state_name,
             ),
         )
@@ -126,7 +217,10 @@ def _check_initial(
 @overload
 def _check_initial(
     *,
-    state: state_machine_pb2.StateMachine.State,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -135,13 +229,18 @@ def _check_initial(
 def _check_initial(
     *,
     state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: Optional[state_machine_pb2.StateMachine.State] = None,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State | None
+    ) = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
     """Returns every problem with where `state_machine`, or `state`, and
-    every state within it, is entered: one that has substates has an
-    `initial` that names one of them, and one without has none.
-    `hierarchical_state_name` is that of `state`."""
+    every state within it, is entered: a state says what kind of state
+    it is, an `interruptible` or an `uninterruptible` state has
+    substates, one that has substates has an `initial` that names one
+    of them, and one without has none. `hierarchical_state_name` is
+    that of `state`."""
     # `subject` is what a message calls the state machine or the state.
     if state_machine is not None:
         subject = "the state machine"
@@ -150,17 +249,40 @@ def _check_initial(
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
-        initial = state.initial
-        substates = state.states
+        initial = initial_of(state)
+        substates = substates_of(state)
 
     problems: list[str] = []
 
-    substate_names = [substate.name for substate in substates]
+    kind = state.WhichOneof("kind") if state is not None else None
+
+    # A substate says what kind it is. The kinds that it can be depend
+    # on what it is within. However many substates have no kind, that
+    # is one problem.
+    for substate in substates:
+        if substate.WhichOneof("kind") is None:
+            kinds = [
+                f"an `{field.name}`"
+                for field in substate.DESCRIPTOR.oneofs_by_name["kind"].fields
+            ]
+            problems.append(
+                f"{subject} has a state with no kind: it must be "
+                f"{', '.join(kinds[:-1])} or {kinds[-1]}",
+            )
+            break
+
+    substate_names = [
+        name_of(substate)
+        for substate in substates
+        if substate.WhichOneof("kind") is not None
+    ]
     if len(substate_names) == 0:
         if initial:
             problems.append(
                 f"{subject} has `initial: \"{initial}\"` but no states",
             )
+        elif kind in ("interruptible", "uninterruptible"):
+            problems.append(f"{subject} is an `{kind}` but has no states")
     elif not initial:
         problems.append(f"{subject} has states but no `initial`")
     elif initial not in substate_names:
@@ -173,7 +295,7 @@ def _check_initial(
             _check_initial(
                 state=substate,
                 hierarchical_state_name=make_hierarchical_state_name(
-                    substate.name,
+                    name_of(substate),
                     hierarchical_superstate_name=hierarchical_state_name,
                 ),
             ),
@@ -193,7 +315,10 @@ def _check_state_names(
 @overload
 def _check_state_names(
     *,
-    state: state_machine_pb2.StateMachine.State,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -202,7 +327,10 @@ def _check_state_names(
 def _check_state_names(
     *,
     state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: Optional[state_machine_pb2.StateMachine.State] = None,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State | None
+    ) = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
     """Returns every problem with the names of the substates of
@@ -217,15 +345,18 @@ def _check_state_names(
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
-        substates = state.states
+        substates = substates_of(state)
 
     problems: list[str] = []
 
     # How many substates have each name.
     count_by_name: dict[str, int] = {}
     for substate in substates:
-        count_by_name[substate.name
-                     ] = (count_by_name.get(substate.name, 0) + 1)
+        # A substate with no kind has no name to check.
+        if substate.WhichOneof("kind") is None:
+            continue
+        name = name_of(substate)
+        count_by_name[name] = count_by_name.get(name, 0) + 1
 
     for name, count in count_by_name.items():
         if name == "":
@@ -250,7 +381,7 @@ def _check_state_names(
             _check_state_names(
                 state=substate,
                 hierarchical_state_name=make_hierarchical_state_name(
-                    substate.name,
+                    name_of(substate),
                     hierarchical_superstate_name=hierarchical_state_name,
                 ),
             ),
@@ -271,7 +402,10 @@ def _check_transitions(
 @overload
 def _check_transitions(
     *,
-    state: state_machine_pb2.StateMachine.State,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
     hierarchical_state_name: str,
     all_hierarchical_state_names: frozenset[str],
 ) -> list[str]:
@@ -281,7 +415,10 @@ def _check_transitions(
 def _check_transitions(
     *,
     state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: Optional[state_machine_pb2.StateMachine.State] = None,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State | None
+    ) = None,
     hierarchical_state_name: Optional[str] = None,
     all_hierarchical_state_names: frozenset[str],
 ) -> list[str]:
@@ -303,8 +440,8 @@ def _check_transitions(
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
-        transitions = state.transitions
-        substates = state.states
+        transitions = transitions_of(state)
+        substates = substates_of(state)
 
     problems: list[str] = []
 
@@ -499,7 +636,7 @@ def _check_transitions(
             _check_transitions(
                 state=substate,
                 hierarchical_state_name=make_hierarchical_state_name(
-                    substate.name,
+                    name_of(substate),
                     hierarchical_superstate_name=hierarchical_state_name,
                 ),
                 all_hierarchical_state_names=all_hierarchical_state_names,
@@ -520,7 +657,10 @@ def _check_entry(
 @overload
 def _check_entry(
     *,
-    state: state_machine_pb2.StateMachine.State,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -529,7 +669,10 @@ def _check_entry(
 def _check_entry(
     *,
     state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: Optional[state_machine_pb2.StateMachine.State] = None,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State | None
+    ) = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
     """Returns every problem with the `entry` of `state_machine`, or of
@@ -543,8 +686,8 @@ def _check_entry(
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
-        entry_actions = state.entry.actions
-        substates = state.states
+        entry_actions = entry_of(state).actions
+        substates = substates_of(state)
 
     problems: list[str] = []
 
@@ -567,7 +710,7 @@ def _check_entry(
             _check_entry(
                 state=substate,
                 hierarchical_state_name=make_hierarchical_state_name(
-                    substate.name,
+                    name_of(substate),
                     hierarchical_superstate_name=hierarchical_state_name,
                 ),
             ),
@@ -587,7 +730,10 @@ def _check_exit(
 @overload
 def _check_exit(
     *,
-    state: state_machine_pb2.StateMachine.State,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
     hierarchical_state_name: str,
 ) -> list[str]:
     ...
@@ -596,7 +742,10 @@ def _check_exit(
 def _check_exit(
     *,
     state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: Optional[state_machine_pb2.StateMachine.State] = None,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State | None
+    ) = None,
     hierarchical_state_name: Optional[str] = None,
 ) -> list[str]:
     """Returns every problem with the `exit` of `state_machine`, or of
@@ -612,8 +761,8 @@ def _check_exit(
     else:
         assert state is not None and hierarchical_state_name is not None
         subject = f"state `{hierarchical_state_name}`"
-        exit_actions = state.exit.actions
-        substates = state.states
+        exit_actions = exit_of(state).actions
+        substates = substates_of(state)
 
     problems: list[str] = []
 
@@ -649,7 +798,7 @@ def _check_exit(
             _check_exit(
                 state=substate,
                 hierarchical_state_name=make_hierarchical_state_name(
-                    substate.name,
+                    name_of(substate),
                     hierarchical_superstate_name=hierarchical_state_name,
                 ),
             ),
@@ -659,17 +808,20 @@ def _check_exit(
 
 
 def _check_final(
-    state: state_machine_pb2.StateMachine.State,
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
     *,
     hierarchical_state_name: str,
 ) -> list[str]:
     """Returns every problem with `state`, and with every state within
     it, being final: a final state has no `generate`, no `call` that may
-    generate, no `exit`, no transitions and no substates.
+    generate, no `exit` and no transitions.
     `hierarchical_state_name` is that of `state`."""
     problems: list[str] = []
 
-    if state.final:
+    if is_final(state):
         # An event that is generated on entering a final state is
         # handled in that state, which has no transitions, so it is
         # dropped.
@@ -677,35 +829,30 @@ def _check_final(
             action.WhichOneof("action") == "generate" or (
                 action.WhichOneof("action") == "call" and
                 len(action.call.inline.generates) > 0
-            ) for action in state.entry.actions
+            ) for action in entry_of(state).actions
         ):
             problems.append(
                 f"state `{hierarchical_state_name}` is final and cannot "
                 "generate an event",
             )
         # A final state is never left, so an `exit` of one never runs.
-        if state.HasField("exit"):
+        if state.idle.HasField("exit"):
             problems.append(
                 f"state `{hierarchical_state_name}` is final and cannot have "
                 "an `exit`",
             )
-        if len(state.transitions) > 0:
+        if len(transitions_of(state)) > 0:
             problems.append(
                 f"state `{hierarchical_state_name}` is final and cannot have "
                 "transitions",
             )
-        if len(state.states) > 0:
-            problems.append(
-                f"state `{hierarchical_state_name}` is final and cannot "
-                "have states",
-            )
 
-    for substate in state.states:
+    for substate in substates_of(state):
         problems.extend(
             _check_final(
                 substate,
                 hierarchical_state_name=make_hierarchical_state_name(
-                    substate.name,
+                    name_of(substate),
                     hierarchical_superstate_name=hierarchical_state_name,
                 ),
             ),
@@ -715,17 +862,23 @@ def _check_final(
 
 
 def _states_and_substates(
-    states: Iterable[state_machine_pb2.StateMachine.State],
-) -> Iterator[state_machine_pb2.StateMachine.State]:
+    states: Iterable[state_machine_pb2.StateMachine.Interruptible.State |
+                     state_machine_pb2.StateMachine.Uninterruptible.State],
+) -> Iterator[state_machine_pb2.StateMachine.Interruptible.State |
+              state_machine_pb2.StateMachine.Uninterruptible.State]:
     """Yields each of `states`, and every state within them."""
     for state in states:
         yield state
-        yield from _states_and_substates(state.states)
+        yield from _states_and_substates(substates_of(state))
 
 
 def states_by_hierarchical_state_name(
     state_machine: state_machine_pb2.StateMachine,
-) -> dict[str, state_machine_pb2.StateMachine.State]:
+) -> dict[
+    str,
+    state_machine_pb2.StateMachine.Interruptible.State |
+    state_machine_pb2.StateMachine.Uninterruptible.State,
+]:
     """Returns each state of `state_machine`, and every state within
     them, by its hierarchical state name."""
     # `_hierarchical_state_names` and `_states_and_substates` both go
@@ -764,7 +917,7 @@ def _entry_actions(
     every state within it."""
     yield from state_machine.entry.actions
     for state in _states_and_substates(state_machine.states):
-        yield from state.entry.actions
+        yield from entry_of(state).actions
 
 
 def _exit_actions(
@@ -774,7 +927,7 @@ def _exit_actions(
     every state within it."""
     yield from state_machine.exit.actions
     for state in _states_and_substates(state_machine.states):
-        yield from state.exit.actions
+        yield from exit_of(state).actions
 
 
 def _transitions(
@@ -784,7 +937,7 @@ def _transitions(
     within it."""
     yield from state_machine.transitions
     for state in _states_and_substates(state_machine.states):
-        yield from state.transitions
+        yield from transitions_of(state)
 
 
 def on_transitions(
@@ -1268,16 +1421,16 @@ def _check_states_are_reachable(
 
         state = states[hierarchical_state_name]
 
-        if len(state.states) > 0:
+        if len(substates_of(state)) > 0:
             # A state that has states within it is entered at its
             # `initial`.
             to_follow.append(
                 make_hierarchical_state_name(
-                    state.initial,
+                    initial_of(state),
                     hierarchical_superstate_name=hierarchical_state_name,
                 ),
             )
-        elif not state.final:
+        elif not is_final(state):
             # The hierarchical state name of each state that this one
             # is within, outermost first: "FOO" and "FOO/BAR" for
             # "FOO/BAR/BAZ".
@@ -1300,10 +1453,10 @@ def _check_states_are_reachable(
             # inherits those of every state it is within, and of the
             # state machine, so each of them can fire.
             transitions = list(state_machine.transitions)
-            transitions.extend(state.transitions)
+            transitions.extend(transitions_of(state))
             for hierarchical_superstate_name in hierarchical_superstate_names:
                 transitions.extend(
-                    states[hierarchical_superstate_name].transitions,
+                    transitions_of(states[hierarchical_superstate_name]),
                 )
 
             for transition in transitions:
@@ -1365,7 +1518,7 @@ def check_state_machine(
             _check_final(
                 state,
                 hierarchical_state_name=make_hierarchical_state_name(
-                    state.name,
+                    name_of(state),
                     hierarchical_superstate_name=None,
                 ),
             ),

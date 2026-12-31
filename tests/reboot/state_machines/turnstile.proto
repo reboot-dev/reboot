@@ -43,26 +43,28 @@ message Turnstile {
   option (rbt.v1alpha1.state_machine) = {
     initial: "LOCKED"
     states {
-      name: "LOCKED"
-      transitions {
-        on {
-          method {
-            name: "insert"
-            guard {
-              description: "The coin is at least the fare"
-              inline { method: "is_enough" }
-            }
-            accept {
-              to: "UNLOCKED"
-              actions {
-                call {
-                  description: "Count"
-                  inline { method: "count" }
-                }
+      idle {
+        name: "LOCKED"
+        transitions {
+          on {
+            method {
+              name: "insert"
+              guard {
+                description: "The coin is at least the fare"
+                inline { method: "is_enough" }
               }
-              response {
-                description: "How many coins it has counted"
-                inline { method: "counted" }
+              accept {
+                to: "UNLOCKED"
+                actions {
+                  call {
+                    description: "Count"
+                    inline { method: "count" }
+                  }
+                }
+                response {
+                  description: "How many coins it has counted"
+                  inline { method: "counted" }
+                }
               }
             }
           }
@@ -70,32 +72,34 @@ message Turnstile {
       }
     }
     states {
-      name: "UNLOCKED"
-      transitions {
-        on {
-          method {
-            name: "push"
-            guard {
-              description: "The push is gentle"
-              inline {
-                method: "is_gentle"
-                errors: "tests.reboot.state_machines.TooHard"
+      idle {
+        name: "UNLOCKED"
+        transitions {
+          on {
+            method {
+              name: "push"
+              guard {
+                description: "The push is gentle"
+                inline {
+                  method: "is_gentle"
+                  errors: "tests.reboot.state_machines.TooHard"
+                }
               }
+              accept { to: "LOCKED" }
             }
-            accept { to: "LOCKED" }
           }
         }
-      }
-      transitions {
-        on {
-          method {
-            name: "insert"
-            reject {
-              error: "tests.reboot.state_machines.AlreadyUnlocked"
-              value {
-                fields {
-                  key: "hint"
-                  value { string_value: "Push to enter" }
+        transitions {
+          on {
+            method {
+              name: "insert"
+              reject {
+                error: "tests.reboot.state_machines.AlreadyUnlocked"
+                value {
+                  fields {
+                    key: "hint"
+                    value { string_value: "Push to enter" }
+                  }
                 }
               }
             }

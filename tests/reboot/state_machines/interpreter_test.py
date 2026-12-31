@@ -24,102 +24,112 @@ STATE_MACHINE = text_format.Parse(
       actions { call { description: "Open" inline { method: "open" } } }
     }
     states {
-      name: "OPEN"
-      initial: "UNPAID"
-      entry {
-        actions {
-          call { description: "Enter" inline { method: "enter_open" } }
-        }
-      }
-      exit {
-        actions { call { description: "Exit" inline { method: "exit_open" } } }
-      }
-      states {
-        name: "UNPAID"
+      interruptible {
+        name: "OPEN"
+        initial: "UNPAID"
         entry {
           actions {
-            call { description: "Enter" inline { method: "enter_unpaid" } }
+            call { description: "Enter" inline { method: "enter_open" } }
           }
         }
         exit {
           actions {
-            call { description: "Exit" inline { method: "exit_unpaid" } }
+            call { description: "Exit" inline { method: "exit_open" } }
           }
-          actions { generate { event: "tests.reboot.state_machines.Settled" } }
         }
-        transitions {
-          on {
-            event {
-              name: "tests.reboot.state_machines.Paid"
-              guard {
-                description: "The coin is at least the fare"
-                inline { method: "is_enough" }
+        states {
+          idle {
+            name: "UNPAID"
+            entry {
+              actions {
+                call { description: "Enter" inline { method: "enter_unpaid" } }
               }
-              accept {
-                actions {
-                  call {
-                    description: "Record"
-                    inline {
-                      method: "record"
-                      generates: "tests.reboot.state_machines.Refunded"
-                    }
+            }
+            exit {
+              actions {
+                call { description: "Exit" inline { method: "exit_unpaid" } }
+              }
+              actions {
+                generate { event: "tests.reboot.state_machines.Settled" }
+              }
+            }
+            transitions {
+              on {
+                event {
+                  name: "tests.reboot.state_machines.Paid"
+                  guard {
+                    description: "The coin is at least the fare"
+                    inline { method: "is_enough" }
                   }
+                  accept {
+                    actions {
+                      call {
+                        description: "Record"
+                        inline {
+                          method: "record"
+                          generates: "tests.reboot.state_machines.Refunded"
+                        }
+                      }
+                    }
+                    to: "CLOSED"
+                  }
+                }
+              }
+            }
+            transitions {
+              when {
+                description: "Cancelled"
+                condition { inline { method: "is_cancelled" } }
+                actions {
+                  call { description: "Void" inline { method: "void" } }
                 }
                 to: "CLOSED"
               }
             }
           }
         }
-        transitions {
-          when {
-            description: "Cancelled"
-            condition { inline { method: "is_cancelled" } }
-            actions {
-              call { description: "Void" inline { method: "void" } }
-            }
-            to: "CLOSED"
-          }
-        }
       }
     }
     states {
-      name: "CLOSED"
-      entry {
-        actions {
-          call { description: "Enter" inline { method: "enter_closed" } }
+      idle {
+        name: "CLOSED"
+        entry {
+          actions {
+            call { description: "Enter" inline { method: "enter_closed" } }
+          }
         }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Paid"
-            accept {
-              actions {
-                call { description: "Late" inline { method: "pay_late" } }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Paid"
+              accept {
+                actions {
+                  call { description: "Late" inline { method: "pay_late" } }
+                }
               }
             }
           }
         }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Refunded"
-            accept {
-              actions {
-                call { description: "Refund" inline { method: "refund" } }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Refunded"
+              accept {
+                actions {
+                  call { description: "Refund" inline { method: "refund" } }
+                }
               }
             }
           }
         }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Settled"
-            accept {
-              actions {
-                call { description: "Settle" inline { method: "settle" } }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Settled"
+              accept {
+                actions {
+                  call { description: "Settle" inline { method: "settle" } }
+                }
               }
             }
           }
@@ -568,29 +578,31 @@ class RunTest(unittest.TestCase):
             events: "tests.reboot.state_machines.Paid"
             initial: "OPEN"
             states {
-              name: "OPEN"
-              entry {
-                actions {
-                  generate {
-                    event: "tests.reboot.state_machines.Paid"
-                    value {
-                      fields {
-                        key: "cents"
-                        value { number_value: 500 }
+              idle {
+                name: "OPEN"
+                entry {
+                  actions {
+                    generate {
+                      event: "tests.reboot.state_machines.Paid"
+                      value {
+                        fields {
+                          key: "cents"
+                          value { number_value: 500 }
+                        }
                       }
                     }
                   }
                 }
-              }
-              transitions {
-                on {
-                  event {
-                    name: "tests.reboot.state_machines.Paid"
-                    accept {
-                      actions {
-                        call {
-                          description: "Late"
-                          inline { method: "pay_late" }
+                transitions {
+                  on {
+                    event {
+                      name: "tests.reboot.state_machines.Paid"
+                      accept {
+                        actions {
+                          call {
+                            description: "Late"
+                            inline { method: "pay_late" }
+                          }
                         }
                       }
                     }
@@ -623,13 +635,15 @@ class RunTest(unittest.TestCase):
             """
             initial: "OPEN"
             states {
-              name: "OPEN"
-              transitions {
-                when {
-                  description: "Cancelled"
-                  condition { inline { method: "is_cancelled" } }
-                  actions {
-                    call { description: "Void" inline { method: "void" } }
+              idle {
+                name: "OPEN"
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    actions {
+                      call { description: "Void" inline { method: "void" } }
+                    }
                   }
                 }
               }
@@ -665,11 +679,13 @@ class RunTest(unittest.TestCase):
             """
             initial: "OPEN"
             states {
-              name: "OPEN"
-              transitions {
-                when {
-                  description: "Cancelled"
-                  condition { inline { method: "is_cancelled" } }
+              idle {
+                name: "OPEN"
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                  }
                 }
               }
             }
@@ -704,37 +720,43 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     initial: "OPEN"
     exit { actions { call { description: "Void" inline { method: "void" } } } }
     states {
-      name: "OPEN"
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Paid"
-            accept { to: "CLOSED" }
+      idle {
+        name: "OPEN"
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Paid"
+              accept { to: "CLOSED" }
+            }
           }
         }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Refunded"
-            accept { to: "REVIEW" }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Refunded"
+              accept { to: "REVIEW" }
+            }
           }
         }
       }
     }
     states {
-      name: "CLOSED"
-      final: true
-      entry {
-        actions {
-          call { description: "Enter" inline { method: "enter_closed" } }
+      idle {
+        name: "CLOSED"
+        final: true
+        entry {
+          actions {
+            call { description: "Enter" inline { method: "enter_closed" } }
+          }
         }
       }
     }
     states {
-      name: "REVIEW"
-      initial: "DONE"
-      states { name: "DONE" final: true }
+      interruptible {
+        name: "REVIEW"
+        initial: "DONE"
+        states { idle { name: "DONE" final: true } }
+      }
     }
     """,
     state_machine_pb2.StateMachine(),
@@ -815,35 +837,37 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
     events: "tests.reboot.state_machines.PayRequest"
     initial: "OPEN"
     states {
-      name: "OPEN"
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.PayRequest"
-            accept { to: "VOID" }
+      idle {
+        name: "OPEN"
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.PayRequest"
+              accept { to: "VOID" }
+            }
           }
         }
-      }
-      transitions {
-        on {
-          method {
-            name: "pay"
-            guard {
-              description: "The payment is at least what is owed"
-              inline { method: "is_enough" }
-            }
-            accept {
-              to: "CLOSED"
-              actions {
-                call { description: "Record" inline { method: "record" } }
+        transitions {
+          on {
+            method {
+              name: "pay"
+              guard {
+                description: "The payment is at least what is owed"
+                inline { method: "is_enough" }
+              }
+              accept {
+                to: "CLOSED"
+                actions {
+                  call { description: "Record" inline { method: "record" } }
+                }
               }
             }
           }
         }
       }
     }
-    states { name: "CLOSED" }
-    states { name: "VOID" }
+    states { idle { name: "CLOSED" } }
+    states { idle { name: "VOID" } }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -950,44 +974,48 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
     events: "tests.reboot.state_machines.Paid"
     initial: "OPEN"
     states {
-      name: "OPEN"
-      transitions {
-        on {
-          method {
-            name: "pay"
-            accept {
-              to: "CLOSED"
-              actions {
-                call {
-                  description: "Note"
-                  inline {
-                    method: "note"
-                    generates: "tests.reboot.state_machines.Paid"
+      idle {
+        name: "OPEN"
+        transitions {
+          on {
+            method {
+              name: "pay"
+              accept {
+                to: "CLOSED"
+                actions {
+                  call {
+                    description: "Note"
+                    inline {
+                      method: "note"
+                      generates: "tests.reboot.state_machines.Paid"
+                    }
                   }
                 }
-              }
-              response {
-                description: "What is still owed"
-                inline { method: "still_owed" }
+                response {
+                  description: "What is still owed"
+                  inline { method: "still_owed" }
+                }
               }
             }
           }
         }
+        transitions { on { method { name: "refund" accept {} } } }
       }
-      transitions { on { method { name: "refund" accept {} } } }
     }
     states {
-      name: "CLOSED"
-      entry {
-        actions { call { description: "Close" inline { method: "close" } } }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Paid"
-            accept {
-              actions {
-                call { description: "Thank" inline { method: "thank" } }
+      idle {
+        name: "CLOSED"
+        entry {
+          actions { call { description: "Close" inline { method: "close" } } }
+        }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Paid"
+              accept {
+                actions {
+                  call { description: "Thank" inline { method: "thank" } }
+                }
               }
             }
           }
@@ -1083,52 +1111,54 @@ STATE_MACHINE_THAT_COMBINES_GUARDS = text_format.Parse(
     events: "tests.reboot.state_machines.Paid"
     initial: "OPEN"
     states {
-      name: "OPEN"
-      transitions {
-        on {
-          method {
-            name: "pay"
-            guard {
-              description: "All of them"
-              all {
-                guards { description: "A" inline { method: "a" } }
-                guards {
-                  description: "B or C"
-                  any {
-                    guards { description: "B" inline { method: "b" } }
-                    guards { description: "C" inline { method: "c" } }
+      idle {
+        name: "OPEN"
+        transitions {
+          on {
+            method {
+              name: "pay"
+              guard {
+                description: "All of them"
+                all {
+                  guards { description: "A" inline { method: "a" } }
+                  guards {
+                    description: "B or C"
+                    any {
+                      guards { description: "B" inline { method: "b" } }
+                      guards { description: "C" inline { method: "c" } }
+                    }
                   }
-                }
-                guards {
-                  description: "D"
-                  inline {
-                    method: "d"
-                    errors: "tests.reboot.state_machines.Underpaid"
+                  guards {
+                    description: "D"
+                    inline {
+                      method: "d"
+                      errors: "tests.reboot.state_machines.Underpaid"
+                    }
                   }
                 }
               }
+              accept { to: "CLOSED" }
             }
-            accept { to: "CLOSED" }
           }
         }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Paid"
-            guard {
-              description: "A or B"
-              any {
-                guards { description: "A" inline { method: "a" } }
-                guards { description: "B" inline { method: "b" } }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Paid"
+              guard {
+                description: "A or B"
+                any {
+                  guards { description: "A" inline { method: "a" } }
+                  guards { description: "B" inline { method: "b" } }
+                }
               }
+              accept { to: "CLOSED" }
             }
-            accept { to: "CLOSED" }
           }
         }
       }
     }
-    states { name: "CLOSED" }
+    states { idle { name: "CLOSED" } }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -1244,22 +1274,24 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
     """
     initial: "OPEN"
     states {
-      name: "OPEN"
-      transitions {
-        on {
-          method {
-            name: "pay"
-            guard {
-              description: "The payment is at least what is owed"
-              inline {
-                method: "pays_in_full"
-                errors: "tests.reboot.state_machines.Underpaid"
+      idle {
+        name: "OPEN"
+        transitions {
+          on {
+            method {
+              name: "pay"
+              guard {
+                description: "The payment is at least what is owed"
+                inline {
+                  method: "pays_in_full"
+                  errors: "tests.reboot.state_machines.Underpaid"
+                }
               }
-            }
-            accept {
-              to: "CLOSED"
-              actions {
-                call { description: "Record" inline { method: "record" } }
+              accept {
+                to: "CLOSED"
+                actions {
+                  call { description: "Record" inline { method: "record" } }
+                }
               }
             }
           }
@@ -1267,17 +1299,19 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
       }
     }
     states {
-      name: "CLOSED"
-      transitions {
-        on {
-          method {
-            name: "pay"
-            reject {
-              error: "tests.reboot.state_machines.AlreadyClosed"
-              value {
-                fields {
-                  key: "reason"
-                  value { string_value: "The order is paid" }
+      idle {
+        name: "CLOSED"
+        transitions {
+          on {
+            method {
+              name: "pay"
+              reject {
+                error: "tests.reboot.state_machines.AlreadyClosed"
+                value {
+                  fields {
+                    key: "reason"
+                    value { string_value: "The order is paid" }
+                  }
                 }
               }
             }
@@ -1432,31 +1466,35 @@ STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
     events: "tests.reboot.state_machines.Paid"
     initial: "OPEN"
     states {
-      name: "OPEN"
-      entry {
-        actions {
-          call { description: "Enter" inline { method: "enter_open" } }
+      idle {
+        name: "OPEN"
+        entry {
+          actions {
+            call { description: "Enter" inline { method: "enter_open" } }
+          }
+          actions {
+            call { description: "Enter" inline { method: "enter_unpaid" } }
+          }
         }
-        actions {
-          call { description: "Enter" inline { method: "enter_unpaid" } }
+        exit {
+          actions {
+            call { description: "Exit" inline { method: "exit_unpaid" } }
+          }
+          actions {
+            call { description: "Exit" inline { method: "exit_open" } }
+          }
         }
-      }
-      exit {
-        actions {
-          call { description: "Exit" inline { method: "exit_unpaid" } }
-        }
-        actions { call { description: "Exit" inline { method: "exit_open" } } }
-      }
-      transitions {
-        on {
-          event {
-            name: "tests.reboot.state_machines.Paid"
-            accept { to: "CLOSED" }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Paid"
+              accept { to: "CLOSED" }
+            }
           }
         }
       }
     }
-    states { name: "CLOSED" }
+    states { idle { name: "CLOSED" } }
     """,
     state_machine_pb2.StateMachine(),
 )

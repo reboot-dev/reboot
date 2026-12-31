@@ -15,9 +15,10 @@ import "google/protobuf/struct.proto";
 //     implementation provides, named in snake case ("lamp_green"),
 //     which is what the method is called there.
 //
-// The state machine is itself a composite state: `initial` names the
-// state it is entered at, and its `transitions` are inherited by
-// every state.
+// The state machine has states, each of a kind: an `Idle`, an
+// `Interruptible` or an `Uninterruptible`. `initial` names the state
+// it is entered at, and its `transitions` are inherited by every
+// state.
 message StateMachine {
   // What a `When` waits on: a fact about the state.
   message Condition {
@@ -273,23 +274,69 @@ message StateMachine {
     }
   }
 
-  message State {
+  // A state in which the state machine does nothing itself: it waits
+  // for one of its transitions, or one that it inherits, to fire.
+  message Idle {
     // Unique among its siblings.
     string name = 1;
-    // The state this one is entered at. Required of a state that has
-    // `states`.
-    optional string initial = 2;
-    repeated State states = 3;
-    Entry entry = 4;
-    Exit exit = 5;
-    repeated Transition transitions = 6;
+    optional string description = 2;
+    Entry entry = 3;
+    Exit exit = 4;
+    repeated Transition transitions = 5;
     // A final state has no transitions, and inherits none.
-    bool final = 7;
-    optional string description = 8;
+    bool final = 6;
   }
 
+  // A state with states within it, whose `transitions` are inherited
+  // by every one of them: wherever the state machine is within it,
+  // one of those transitions can fire.
+  message Interruptible {
+    // A state within an `Interruptible`.
+    message State {
+      oneof kind {
+        Idle idle = 1;
+        Interruptible interruptible = 2;
+      }
+    }
+
+    // Unique among its siblings.
+    string name = 1;
+    optional string description = 2;
+    Entry entry = 3;
+    Exit exit = 4;
+    // The state this one is entered at. Required.
+    string initial = 5;
+    repeated State states = 6;
+    repeated Transition transitions = 7;
+  }
+
+  // A state with states within it that has no transitions of its own,
+  // so that nothing but a transition of a state within it leaves it.
+  message Uninterruptible {
+    // A state within an `Uninterruptible`, or of the state machine
+    // itself.
+    message State {
+      oneof kind {
+        Idle idle = 1;
+        Interruptible interruptible = 2;
+        Uninterruptible uninterruptible = 3;
+      }
+    }
+
+    // Unique among its siblings.
+    string name = 1;
+    optional string description = 2;
+    Entry entry = 3;
+    Exit exit = 4;
+    // The state this one is entered at. Required.
+    string initial = 5;
+    repeated State states = 6;
+  }
+
+  // The state that the state machine is entered at.
   string initial = 1;
-  repeated State states = 2;
+  repeated Uninterruptible.State states = 2;
+  // Inherited by every state.
   repeated Transition transitions = 3;
   // What the state machine itself does when it starts, as a state does
   // when it is entered, and what it does when it is exited, which it
