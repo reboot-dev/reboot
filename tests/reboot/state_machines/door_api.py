@@ -1,11 +1,15 @@
 from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
-from reboot.api import API, Field, Methods, Model, Type, Writer
+from reboot.api import API, Field, Methods, Model, Reader, Type, Writer
 
 
 class DoorState(Model):
     times_opened: int = Field(tag=1, default=0)
     locked: bool = Field(tag=2, default=False)
+
+
+class GetResponse(Model):
+    times_opened: int = Field(tag=1, default=0)
 
 
 class OpenRequest(Model):
@@ -158,6 +162,11 @@ api = API(
                 request=None,
                 response=None,
                 factory=True,
+                mcp=None,
+            ),
+            get=Reader(
+                request=None,
+                response=GetResponse,
                 mcp=None,
             ),
             open=Writer(

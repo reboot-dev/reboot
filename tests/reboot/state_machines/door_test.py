@@ -1,11 +1,15 @@
 import inspect
 import unittest
+from rbt.v1alpha1 import errors_pb2
 from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
-from reboot.aio.contexts import WriterContext
+from reboot.aio.applications import Application
+from reboot.aio.auth.authorizers import allow
+from reboot.aio.contexts import ReaderContext, WriterContext
 from reboot.api import API, Methods, Model, Type, Writer
 from reboot.pydantic_api import api_of
 from reboot.pydantic_state_machine import model_of_name, rename_events
+from reboot.aio.tests import Reboot
 from reboot.state_machines.interpreter import Rejected
 from tests.reboot.state_machines import door_api, door_api_pb2
 from tests.reboot.state_machines.door_api import (
@@ -13,6 +17,7 @@ from tests.reboot.state_machines.door_api import (
     AlreadyOpen,
     Closed,
     DoorState,
+    GetResponse,
     KnockRequest,
     OpenRequest,
     TooLoud,
@@ -36,6 +41,13 @@ class DoorServicer(Door.singleton.Servicer):
 
     async def create(self, context: WriterContext, state: DoorState) -> None:
         pass
+
+    async def get(
+        self,
+        context: ReaderContext,
+        state: DoorState,
+    ) -> GetResponse:
+        return GetResponse(times_opened=state.times_opened)
 
     def is_allowed(
         self,
@@ -73,6 +85,48 @@ class DoorServicer(Door.singleton.Servicer):
         self.called.append(("sound", event))
 
     def report(self, state: DoorState) -> None:
+        pass
+
+
+class DoorPerStateServicer(Door.Servicer):
+    """The door of `DoorServicer` as a servicer that has an instance for
+    each state, so each guard, condition and call of the state machine
+    reads and changes `self.state`."""
+
+    def authorizer(self):
+        return allow()
+
+    async def create(self, context: WriterContext) -> None:
+        pass
+
+    async def get(self, context: ReaderContext) -> GetResponse:
+        return GetResponse(times_opened=self.state.times_opened)
+
+    def is_allowed(self, *, request: OpenRequest) -> bool:
+        # A change that a guard makes to the state is lost.
+        self.state.times_opened += 100
+        return request.by != "nobody"
+
+    def is_quiet(
+        self,
+        *,
+        request: KnockRequest,
+    ) -> Literal[True] | TooLoud:
+        if request.times > 3:
+            return TooLoud(times=request.times)
+        return True
+
+    def is_locked(self) -> bool:
+        return self.state.locked
+
+    def count(self, *, request: OpenRequest) -> Optional[Alarmed]:
+        self.state.times_opened += 1
+        return Alarmed()
+
+    def sound(self, *, event: Alarmed) -> None:
+        pass
+
+    def report(self) -> None:
         pass
 
 
@@ -500,6 +554,61 @@ class DoorTest(unittest.TestCase):
             TooLoud(times=9),
             Door.KnockAborted(TooLoud(times=9)).error,
         )
+
+
+class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
+    """Tests the state machine of a state type of a Pydantic API in an
+    application, with the door of `DoorPerStateServicer`."""
+
+    async def asyncSetUp(self) -> None:
+        self.rbt = Reboot()
+        await self.rbt.start()
+        await self.rbt.up(Application(servicers=[DoorPerStateServicer]))
+        self.context = self.rbt.create_external_context(name=self.id())
+        self.door, _ = await Door.create(self.context, "door")
+
+    async def asyncTearDown(self) -> None:
+        await self.rbt.stop()
+
+    async def test_call_changes_state_and_change_of_guard_is_lost(
+        self,
+    ) -> None:
+        await self.door.open(self.context, by="ada")
+
+        # `count` added 1, and the 100 that `is_allowed` added is lost.
+        self.assertEqual(
+            GetResponse(times_opened=1),
+            await self.door.get(self.context),
+        )
+
+        # The door is `OPEN`, which rejects an `open`.
+        with self.assertRaises(Door.OpenAborted) as raised:
+            await self.door.open(self.context, by="ada")
+
+        self.assertEqual(AlreadyOpen(hint="Walk in"), raised.exception.error)
+
+    async def test_call_whose_guard_does_not_hold_is_rejected(self) -> None:
+        with self.assertRaises(Door.OpenAborted) as raised:
+            await self.door.open(self.context, by="nobody")
+
+        self.assertIsInstance(
+            raised.exception.error,
+            errors_pb2.EventRejected,
+        )
+
+        # Nothing changed.
+        self.assertEqual(
+            GetResponse(times_opened=0),
+            await self.door.get(self.context),
+        )
+
+    async def test_call_that_guard_fails_fails_with_error_as_model(
+        self,
+    ) -> None:
+        with self.assertRaises(Door.KnockAborted) as raised:
+            await self.door.knock(self.context, times=9)
+
+        self.assertEqual(TooLoud(times=9), raised.exception.error)
 
 
 if __name__ == "__main__":
