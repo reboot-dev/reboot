@@ -148,14 +148,21 @@ class Servicer:
     def is_enough(
         self,
         state: order_pb2.Order,
-        event: order_pb2.Paid,
+        *,
+        event: Optional[order_pb2.Paid] = None,
+        request: Optional[order_pb2.PayRequest] = None,
     ) -> bool:
-        self.asked.append(("is_enough", event))
-        return event.cents >= state.owed_cents
+        # It is the guard of an event and of an event method, and is
+        # given whichever triggers the transition.
+        event_or_request = event if event is not None else request
+        assert event_or_request is not None
+        self.asked.append(("is_enough", event_or_request))
+        return event_or_request.cents >= state.owed_cents
 
     def pays_in_full(
         self,
         state: order_pb2.Order,
+        *,
         request: order_pb2.PayRequest,
     ) -> Literal[True] | order_pb2.Underpaid:
         self.asked.append(("pays_in_full", request))
@@ -172,10 +179,16 @@ class Servicer:
     def record(
         self,
         state: order_pb2.Order,
-        event: order_pb2.Paid,
+        *,
+        event: Optional[order_pb2.Paid] = None,
+        request: Optional[order_pb2.PayRequest] = None,
     ) -> Optional[order_pb2.Refunded]:
-        self.called.append(("record", event))
-        overpaid_cents = event.cents - state.owed_cents
+        # It is an action for an event and for an event method, and
+        # is given whichever triggers the transition.
+        event_or_request = event if event is not None else request
+        assert event_or_request is not None
+        self.called.append(("record", event_or_request))
+        overpaid_cents = event_or_request.cents - state.owed_cents
         state.owed_cents = 0
         if overpaid_cents > 0:
             return order_pb2.Refunded(cents=overpaid_cents)
@@ -202,12 +215,18 @@ class Servicer:
     def void(self, state: order_pb2.Order) -> None:
         self.called.append(("void",))
 
-    def pay_late(self, state: order_pb2.Order, event: order_pb2.Paid) -> None:
+    def pay_late(
+        self,
+        state: order_pb2.Order,
+        *,
+        event: order_pb2.Paid,
+    ) -> None:
         self.called.append(("pay_late", event))
 
     def refund(
         self,
         state: order_pb2.Order,
+        *,
         event: order_pb2.Refunded,
     ) -> None:
         self.called.append(("refund", event))
@@ -215,6 +234,7 @@ class Servicer:
     def settle(
         self,
         state: order_pb2.Order,
+        *,
         event: order_pb2.Settled,
     ) -> None:
         self.called.append(("settle", event))
@@ -264,7 +284,7 @@ class RunTest(unittest.TestCase):
             servicer=Servicer(state_machine=state_machine),
             state=order_pb2.Order(),
             status=status,
-            event_or_request=order_pb2.Paid(cents=500),
+            event=order_pb2.Paid(cents=500),
         )
 
         self.assertEqual(
@@ -297,7 +317,7 @@ class RunTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             status=status,
-            event_or_request=paid,
+            event=paid,
         )
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
@@ -338,7 +358,7 @@ class RunTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             status=status,
-            event_or_request=order_pb2.Paid(cents=100),
+            event=order_pb2.Paid(cents=100),
         )
 
         self.assertEqual(
@@ -356,7 +376,7 @@ class RunTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=status,
-            event_or_request=order_pb2.Refunded(cents=1),
+            event=order_pb2.Refunded(cents=1),
         )
 
         self.assertEqual(
@@ -378,7 +398,7 @@ class RunTest(unittest.TestCase):
             # `Refunded` of the rest.
             state=order_pb2.Order(owed_cents=300),
             status=status,
-            event_or_request=paid,
+            event=paid,
         )
 
         # After the `Paid`: the `Settled` that the `exit` of `UNPAID`
@@ -637,7 +657,7 @@ class RunFinalStateTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
-            event_or_request=order_pb2.Paid(cents=500),
+            event=order_pb2.Paid(cents=500),
         )
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
@@ -657,7 +677,7 @@ class RunFinalStateTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
-            event_or_request=order_pb2.Paid(cents=500),
+            event=order_pb2.Paid(cents=500),
         )
 
         # The `Paid` is rejected: a final state has no transitions.
@@ -676,7 +696,7 @@ class RunFinalStateTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
-            event_or_request=order_pb2.Refunded(cents=1),
+            event=order_pb2.Refunded(cents=1),
         )
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
@@ -742,7 +762,7 @@ class MethodTest(unittest.TestCase):
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
-            event_or_request=order_pb2.PayRequest(cents=500),
+            request=order_pb2.PayRequest(cents=500),
         )
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
@@ -771,7 +791,7 @@ class MethodTest(unittest.TestCase):
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
-            event_or_request=order_pb2.PayRequest(cents=100),
+            request=order_pb2.PayRequest(cents=100),
         )
 
         self.assertEqual(
@@ -789,7 +809,7 @@ class MethodTest(unittest.TestCase):
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
             method="pay",
-            event_or_request=order_pb2.PayRequest(cents=500),
+            request=order_pb2.PayRequest(cents=500),
         )
 
         self.assertEqual(
@@ -807,7 +827,7 @@ class MethodTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
-            event_or_request=order_pb2.PayRequest(cents=500),
+            event=order_pb2.PayRequest(cents=500),
         )
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
@@ -885,7 +905,7 @@ class RejectTest(unittest.TestCase):
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
-            event_or_request=order_pb2.PayRequest(cents=500),
+            request=order_pb2.PayRequest(cents=500),
         )
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
@@ -907,7 +927,7 @@ class RejectTest(unittest.TestCase):
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
             method="pay",
-            event_or_request=order_pb2.PayRequest(cents=100),
+            request=order_pb2.PayRequest(cents=100),
         )
 
         self.assertEqual(
@@ -925,6 +945,7 @@ class RejectTest(unittest.TestCase):
             def pays_in_full(  # type: ignore[override]
                 self,
                 state: order_pb2.Order,
+                *,
                 request: order_pb2.PayRequest,
             ) -> bool:
                 return False
@@ -939,7 +960,7 @@ class RejectTest(unittest.TestCase):
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(active="OPEN"),
                 method="pay",
-                event_or_request=order_pb2.PayRequest(cents=100),
+                request=order_pb2.PayRequest(cents=100),
             )
 
         self.assertEqual(
@@ -956,6 +977,7 @@ class RejectTest(unittest.TestCase):
             def pays_in_full(  # type: ignore[override]
                 self,
                 state: order_pb2.Order,
+                *,
                 request: order_pb2.PayRequest,
             ) -> order_pb2.AlreadyClosed:
                 return order_pb2.AlreadyClosed()
@@ -970,7 +992,7 @@ class RejectTest(unittest.TestCase):
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(active="OPEN"),
                 method="pay",
-                event_or_request=order_pb2.PayRequest(cents=100),
+                request=order_pb2.PayRequest(cents=100),
             )
 
         self.assertEqual(
@@ -989,7 +1011,7 @@ class RejectTest(unittest.TestCase):
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
             method="pay",
-            event_or_request=order_pb2.PayRequest(cents=500),
+            request=order_pb2.PayRequest(cents=500),
         )
 
         self.assertEqual(
@@ -1067,7 +1089,7 @@ class ActionsOfEntryAndExitTest(unittest.TestCase):
             servicer=servicer,
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
-            event_or_request=order_pb2.Paid(cents=500),
+            event=order_pb2.Paid(cents=500),
         )
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)

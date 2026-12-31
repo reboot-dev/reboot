@@ -102,11 +102,23 @@ class PythonService(BaseService):
 
 
 @dataclass
+class PythonStateMachineGuard:
+    # The type of every event that triggers an `on` transition with
+    # the guard.
+    event_types: list[PythonType]
+    # The type of every request of an event method that triggers an
+    # `on` transition with the guard.
+    request_types: list[PythonType]
+
+
+@dataclass
 class PythonStateMachineCall:
-    # The type of every event and of every request that triggers an
-    # `on` transition with the call as an action. Empty for a call that
-    # is given neither.
-    event_or_request_types: list[PythonType]
+    # The type of every event that triggers an `on` transition with
+    # the call as an action.
+    event_types: list[PythonType]
+    # The type of every request of an event method that triggers an
+    # `on` transition with the call as an action.
+    request_types: list[PythonType]
     # The type of every event that the call may generate.
     generated_event_types: list[PythonType]
 
@@ -124,9 +136,8 @@ class PythonState(BaseState):
     # Whether the state has a state machine.
     has_state_machine: bool
     # For a state with a state machine, each method that a guard of the
-    # state machine names, with the type of every event and of every
-    # request that triggers a transition with that guard.
-    state_machine_guards: dict[str, list[PythonType]]
+    # state machine names.
+    state_machine_guards: dict[str, PythonStateMachineGuard]
     # For a state with a state machine, each method that a guard that
     # has `errors` names, with the type of every error that the guard
     # may fail a call with.
@@ -230,7 +241,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
     def _py_state(self, file: BaseFile, state: BaseState) -> PythonState:
         from_pydantic = file.options.proto.pydantic is not None
 
-        state_machine_guards: dict[str, list[PythonType]] = {}
+        state_machine_guards: dict[str, PythonStateMachineGuard] = {}
         state_machine_guard_errors: dict[str, list[PythonType]] = {}
         state_machine_conditions: list[str] = []
         state_machine_calls: dict[str, PythonStateMachineCall] = {}
@@ -303,9 +314,19 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                 guard = maybe_guard_of_on(on)
                 if guard is not None:
                     event_or_request_type = event_or_request_type_of_on(on)
-                    event_or_request_types = state_machine_guards.setdefault(
+                    state_machine_guard = state_machine_guards.setdefault(
                         guard.inline.method,
-                        [],
+                        PythonStateMachineGuard(
+                            event_types=[],
+                            request_types=[],
+                        ),
+                    )
+                    # A request if a method triggers the transition,
+                    # and an event otherwise.
+                    event_or_request_types = (
+                        state_machine_guard.request_types
+                        if on.WhichOneof("trigger") == "method" else
+                        state_machine_guard.event_types
                     )
                     if event_or_request_type not in event_or_request_types:
                         event_or_request_types.append(event_or_request_type)
@@ -336,7 +357,8 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                 state_machine_call = state_machine_calls.setdefault(
                     call.inline.method,
                     PythonStateMachineCall(
-                        event_or_request_types=[],
+                        event_types=[],
+                        request_types=[],
                         generated_event_types=[],
                     ),
                 )
@@ -356,8 +378,12 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                     if action.WhichOneof("action") == "call":
                         state_machine_call = state_machine_calls[
                             action.call.inline.method]
+                        # A request if a method triggers the
+                        # transition, and an event otherwise.
                         event_or_request_types = (
-                            state_machine_call.event_or_request_types
+                            state_machine_call.request_types
+                            if on.WhichOneof("trigger") == "method" else
+                            state_machine_call.event_types
                         )
                         if event_or_request_type not in event_or_request_types:
                             event_or_request_types.append(

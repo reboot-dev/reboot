@@ -1120,7 +1120,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 servicer=self._servicer,
                 state=typed_state,
                 method="{{ method.proto.name | to_snake }}",
-                event_or_request=request,
+                request=request,
             )
 
             # A transition rejects the call, or a guard fails it, with
@@ -3558,18 +3558,17 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             servicer: {{ state.proto.name }}BaseServicer,
             state: {{ state.proto.name }}.State,
             method: IMPORT_typing.Optional[str] = None,
-            event_or_request: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
+            request: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
         ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Rejected]:
             """Runs the state machine of the state, with the methods of
             `servicer`, on `state` as the method has left it, until the
-            state machine has nothing left to do: `event_or_request`, if
+            state machine has nothing left to do: the call of `method`
+            with `request`, if
             there is one, is handled, and every transition that fires is
-            taken. Returns a `Rejected` if `event_or_request` was
+            taken. Returns a `Rejected` if the call was
             rejected, and then nothing has changed, and `None`
-            otherwise. `event_or_request` is an
-            event, or, if `method` is given, the request of a call of
-            that method."""
-            if event_or_request is None:
+            otherwise."""
+            if method is None or request is None:
                 status = IMPORT_reboot_state_machines_interpreter.run(
                     servicer=servicer,
                     state=state,
@@ -3581,7 +3580,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                     state=state,
                     status=self._status,
                     method=method,
-                    event_or_request=event_or_request,
+                    request=request,
                 )
 
                 if isinstance(accepted_or_rejected, IMPORT_reboot_state_machines_interpreter.Rejected):
@@ -4266,7 +4265,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
     {% endfor %}
     {% endfor %}
-    {% for method, event_or_request_types in state.state_machine_guards.items() %}
+    {% for method, guard in state.state_machine_guards.items() %}
     # Whether a transition of the state machine that has this guard may
     # fire, given the state and what triggers the transition: its event,
     # or the request of its method.
@@ -4274,8 +4273,17 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
-        # Passed by position: name it as you please.
-        event_or_request: {{ event_or_request_types | join(' | ') }},
+        {% if guard.event_types and guard.request_types %}
+        *,
+        event: IMPORT_typing.Optional[{{ guard.event_types | join(' | ') }}] = None,
+        request: IMPORT_typing.Optional[{{ guard.request_types | join(' | ') }}] = None,
+        {% elif guard.event_types %}
+        *,
+        event: {{ guard.event_types | join(' | ') }},
+        {% elif guard.request_types %}
+        *,
+        request: {{ guard.request_types | join(' | ') }},
+        {% endif %}
     {% if method in state.state_machine_guard_errors %}
     # A guard that has errors returns `True`, or the error that the
     # call of the event method fails with.
@@ -4299,7 +4307,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     {% endfor %}
     {% for method, call in state.state_machine_calls.items() %}
     # A call of the state machine, which may change the state.
-    {% if call.event_or_request_types %}
+    {% if call.event_types or call.request_types %}
     # It is given what triggers the transition that it is an action of:
     # its event, or the request of its method.
     {% endif %}
@@ -4310,9 +4318,16 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
-        {% if call.event_or_request_types %}
-        # Passed by position: name it as you please.
-        event_or_request: {{ call.event_or_request_types | join(' | ') }},
+        {% if call.event_types and call.request_types %}
+        *,
+        event: IMPORT_typing.Optional[{{ call.event_types | join(' | ') }}] = None,
+        request: IMPORT_typing.Optional[{{ call.request_types | join(' | ') }}] = None,
+        {% elif call.event_types %}
+        *,
+        event: {{ call.event_types | join(' | ') }},
+        {% elif call.request_types %}
+        *,
+        request: {{ call.request_types | join(' | ') }},
         {% endif %}
     {% if call.generated_event_types %}
     ) -> IMPORT_typing.Optional[{{ call.generated_event_types | join(' | ') }}]:

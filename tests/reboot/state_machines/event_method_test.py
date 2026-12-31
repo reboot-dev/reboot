@@ -49,6 +49,7 @@ class TurnstileServicer(Turnstile.Servicer):
     def is_enough(
         self,
         state: Turnstile.State,
+        *,
         request: turnstile_pb2.InsertRequest,
     ) -> bool:
         return request.cents >= 25
@@ -56,6 +57,7 @@ class TurnstileServicer(Turnstile.Servicer):
     def is_gentle(
         self,
         state: Turnstile.State,
+        *,
         request: turnstile_pb2.PushRequest,
     ) -> Literal[True] | turnstile_pb2.TooHard:
         if request.force > 10:
@@ -65,6 +67,7 @@ class TurnstileServicer(Turnstile.Servicer):
     def count(
         self,
         state: Turnstile.State,
+        *,
         request: turnstile_pb2.InsertRequest,
     ) -> None:
         state.coins += 1

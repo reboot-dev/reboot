@@ -11,6 +11,7 @@ class OrderServicer(Order.Servicer):
     def is_settled(
         self,
         state: Order.State,
+        *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
         return request.cents >= state.owed_cents
@@ -21,6 +22,7 @@ class OrderServicer(Order.Servicer):
     def record_payment(
         self,
         state: Order.State,
+        *,
         request: order_pb2.PayRequest,
     ) -> Optional[order_pb2.Settled]:
         state.owed_cents -= request.cents
@@ -80,20 +82,24 @@ class ServicerTest(unittest.TestCase):
         servicer.send_receipt(state)
         self.assertTrue(state.receipt_sent)
 
-    def test_guard_takes_state_and_each_request_it_is_for(self) -> None:
+    def test_guard_takes_each_request_it_is_for_as_keyword(self) -> None:
         # The generated code defers the evaluation of its annotations,
         # so each is the string that was generated.
         parameters = inspect.signature(Order.Servicer.is_settled).parameters
 
         self.assertEqual(
-            ["self", "state", "event_or_request"],
+            ["self", "state", "request"],
             list(parameters),
         )
         self.assertEqual("Order.State", parameters["state"].annotation)
         self.assertEqual(
             "tests.reboot.state_machines.order_pb2.PayRequest | "
             "tests.reboot.state_machines.order_pb2.RefundRequest",
-            parameters["event_or_request"].annotation,
+            parameters["request"].annotation,
+        )
+        self.assertEqual(
+            inspect.Parameter.KEYWORD_ONLY,
+            parameters["request"].kind,
         )
 
     def test_condition_takes_state(self) -> None:
@@ -104,16 +110,20 @@ class ServicerTest(unittest.TestCase):
         self.assertEqual(["self", "state"], list(parameters))
         self.assertEqual("Order.State", parameters["state"].annotation)
 
-    def test_call_of_on_transition_takes_state_and_request(self) -> None:
+    def test_call_of_on_transition_takes_request_as_keyword(self) -> None:
         signature = inspect.signature(Order.Servicer.record_payment)
 
         self.assertEqual(
-            ["self", "state", "event_or_request"],
+            ["self", "state", "request"],
             list(signature.parameters),
         )
         self.assertEqual(
             "tests.reboot.state_machines.order_pb2.PayRequest",
-            signature.parameters["event_or_request"].annotation,
+            signature.parameters["request"].annotation,
+        )
+        self.assertEqual(
+            inspect.Parameter.KEYWORD_ONLY,
+            signature.parameters["request"].kind,
         )
         self.assertEqual(
             "IMPORT_typing.Optional[tests.reboot.state_machines.order_pb2."

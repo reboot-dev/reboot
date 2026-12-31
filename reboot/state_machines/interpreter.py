@@ -100,13 +100,14 @@ def maybe_on_transition(
     state_machine: state_machine_pb2.StateMachine,
     *,
     hierarchical_state_name: str,
-    event_or_request: Message,
     servicer: Any,
     state: Any,
+    event: Optional[Message] = None,
     method: Optional[str] = None,
+    request: Optional[Message] = None,
 ) -> state_machine_pb2.StateMachine.On | Rejected:
     """Returns the `on` transition of `state_machine` that fires for
-    `event_or_request`: the first for that
+    `event`: the first for that
     event that has no `guard`, or whose `guard` holds, of those that
     the innermost active state, which has `hierarchical_state_name`,
     has or inherits. `state_machine` has no problems. Returns a
@@ -114,12 +115,12 @@ def maybe_on_transition(
     the error, if that transition rejects the call or its `guard`
     fails the call.
 
-    `event_or_request` is an event, or, if `method` is given, the
-    request of a call of that method, and the transition is then the
+    In place of `event`, `method` and `request` are given for a call
+    of that method with that request, and the transition is then the
     first that the method triggers instead.
 
     A `guard` is a method of `servicer` that is called with `state`
-    and `event_or_request`, and only if what it returns decides
+    and with `event` or `request`, and only if what it returns decides
     whether a transition fires. A `guard` that has `errors` returns
     `True` or the error that the call fails with."""
     for transition in _transitions(
@@ -130,7 +131,6 @@ def maybe_on_transition(
             continue
         # A call of a method only fires a transition that the method
         # triggers, and an event only one that the event triggers.
-        # With a `method`, `event_or_request` is its request.
         if method is not None:
             if (
                 transition.on.WhichOneof("trigger") != "method" or
@@ -138,8 +138,8 @@ def maybe_on_transition(
             ):
                 continue
         elif (
-            transition.on.WhichOneof("trigger") != "event" or
-            transition.on.event.name != event_or_request.DESCRIPTOR.full_name
+            event is None or transition.on.WhichOneof("trigger") != "event" or
+            transition.on.event.name != event.DESCRIPTOR.full_name
         ):
             continue
         guard = maybe_guard_of_on(transition.on)
@@ -152,12 +152,14 @@ def maybe_on_transition(
                 )
             return transition.on
         guard_method = getattr(servicer, guard.inline.method)
-        # The guard gets the event or the request as its model, if it
-        # has one.
-        result = guard_method(
-            state,
-            _maybe_to_model(event_or_request, servicer=servicer),
-        )
+        # The guard is given the event or the request, as its model if
+        # it has one.
+        keywords: dict[str, Message | Model] = {}
+        if event is not None:
+            keywords["event"] = _maybe_to_model(event, servicer=servicer)
+        if request is not None:
+            keywords["request"] = _maybe_to_model(request, servicer=servicer)
+        result = guard_method(state, **keywords)
         # A guard that has `errors`, which only that of an event
         # method does, returns `True` or one of them.
         errors = transition.on.method.guard.inline.errors
@@ -339,23 +341,24 @@ def _run_call(
     *,
     servicer: Any,
     state: Any,
-    event_or_request: Optional[Message],
+    event: Optional[Message] = None,
+    request: Optional[Message] = None,
 ) -> Optional[Message]:
     """Calls the method of `servicer` that `call` names with `state`,
-    and with `event_or_request` if the call is given one. Returns the
+    and with `event` or `request` if the call is given one. Returns the
     event that the method generates by returning it, if it returns
     one."""
-    method = getattr(servicer, call.inline.method)
+    call_method = getattr(servicer, call.inline.method)
 
-    if event_or_request is None:
-        generated_event = method(state)
-    else:
-        # The method gets the event or the request as its model, if
-        # it has one.
-        generated_event = method(
-            state,
-            _maybe_to_model(event_or_request, servicer=servicer),
-        )
+    # The call is given the event or the request, as its model if it
+    # has one.
+    keywords: dict[str, Message | Model] = {}
+    if event is not None:
+        keywords["event"] = _maybe_to_model(event, servicer=servicer)
+    if request is not None:
+        keywords["request"] = _maybe_to_model(request, servicer=servicer)
+
+    generated_event = call_method(state, **keywords)
 
     if generated_event is None:
         return None
@@ -412,18 +415,20 @@ def _run_action(
     *,
     servicer: Any,
     state: Any,
-    event_or_request: Optional[Message],
+    event: Optional[Message] = None,
+    request: Optional[Message] = None,
 ) -> Optional[Message]:
     """Runs `action`, which is a `call` or a `generate`: an action of
     an `entry` or an `exit` of a state, or of a transition. A
-    `call` is given `event_or_request` if there is one. Returns the
+    `call` is given `event` or `request` if there is one. Returns the
     event that the action generated, if it generated one."""
     if action.HasField("call"):
         return _run_call(
             action.call,
             servicer=servicer,
             state=state,
-            event_or_request=event_or_request,
+            event=event,
+            request=request,
         )
 
     assert action.HasField("generate")
@@ -438,7 +443,8 @@ def _run_actions(
     *,
     servicer: Any,
     state: Any,
-    event_or_request: Optional[Message],
+    event: Optional[Message] = None,
+    request: Optional[Message] = None,
 ) -> list[Message]:
     """Runs each of `actions`, in order. Returns each event that an
     action generated."""
@@ -449,7 +455,8 @@ def _run_actions(
             action,
             servicer=servicer,
             state=state,
-            event_or_request=event_or_request,
+            event=event,
+            request=request,
         )
         if generated_event is not None:
             generated_events.append(generated_event)
@@ -474,7 +481,6 @@ def _enter_state(
         [hierarchical_state_name].entry.actions,
         servicer=servicer,
         state=state,
-        event_or_request=None,
     )
 
     if _is_final_state_of_state_machine(
@@ -491,7 +497,6 @@ def _enter_state(
             state_machine.exit.actions,
             servicer=servicer,
             state=state,
-            event_or_request=None,
         )
 
         assert len(generated_events) == 0
@@ -514,7 +519,6 @@ def _exit_state(
         [hierarchical_state_name].exit.actions,
         servicer=servicer,
         state=state,
-        event_or_request=None,
     )
 
 
@@ -554,7 +558,6 @@ def _start(
         state_machine.entry.actions,
         servicer=servicer,
         state=state,
-        event_or_request=None,
     )
 
     entered = [state_machine.initial] + _entered_substates(
@@ -592,13 +595,14 @@ def _take_transition(
     servicer: Any,
     state: Any,
     status: state_machine_pb2.Status,
-    event_or_request: Optional[Message],
+    event: Optional[Message] = None,
+    request: Optional[Message] = None,
 ) -> tuple[state_machine_pb2.Status, list[Message]]:
-    """Takes `transition`, which has fired, for `event_or_request` if
+    """Takes `transition`, which has fired, for `event` or `request` if
     it is an `on` transition: exits each state that it exits,
     innermost first, runs each of its actions, and enters each state
     that it enters, outermost first. Only an action of an `on`
-    transition is given `event_or_request`. A state machine that has
+    transition is given `event` or `request`. A state machine that has
     entered a final state of its own by then is exited.
 
     Returns the status that the state machine then has, which is
@@ -640,7 +644,8 @@ def _take_transition(
             actions,
             servicer=servicer,
             state=state,
-            event_or_request=event_or_request,
+            event=event,
+            request=request,
         ),
     )
 
@@ -698,8 +703,19 @@ def run(
     servicer: Any,
     state: Any,
     status: state_machine_pb2.Status,
-    method: Optional[str] = None,
-    event_or_request: Message,
+    event: Message,
+) -> Accepted | Rejected:
+    ...
+
+
+@overload
+def run(
+    *,
+    servicer: Any,
+    state: Any,
+    status: state_machine_pb2.Status,
+    method: str,
+    request: Message,
 ) -> Accepted | Rejected:
     ...
 
@@ -709,20 +725,21 @@ def run(
     servicer: Any,
     state: Any,
     status: state_machine_pb2.Status,
+    event: Optional[Message] = None,
     method: Optional[str] = None,
-    event_or_request: Optional[Message] = None,
+    request: Optional[Message] = None,
 ) -> Optional[state_machine_pb2.Status] | Accepted | Rejected:
     """Runs the state machine of `servicer`, which is that of `state`
     and is where `status` says, until it has nothing left to do.
 
-    Given no `event_or_request`, returns the status that the state
-    machine then has, or `None` if that is `status`, which is left as
-    it is. Given one, returns an `Accepted` with that status, or a
+    Given neither `event` nor `request`, returns the status that the
+    state machine then has, or `None` if that is `status`, which is
+    left as it is. Given one, returns an `Accepted` with that status, or a
     `Rejected` if no transition fires for it or the call fails with an
     error, and then nothing else is done.
 
     A state machine that has not started starts. Then
-    `event_or_request`, if there is one, is handled: the `on`
+    `event` or `request`, if there is one, is handled: the `on`
     transition that fires for it, if any, is taken. Then each event
     that an action generated is
     handled, in order, those of the latest transition first: the `on`
@@ -730,9 +747,9 @@ def run(
     transition fires for is dropped. Before the first of those events
     and after each one, every `when` transition that fires is taken.
 
-    `event_or_request` is an event, or, if `method` is given, the
-    request of a call of that method, and what is taken for it is then
-    the `on` transition that the method triggers and that fires.
+    `request` is the request of a call of `method`, and what is taken
+    for it is the `on` transition that the method triggers and that
+    fires.
 
     `servicer` has the state machine as its `__state_machine__`, and
     the methods that the state machine names, each of which is called
@@ -745,7 +762,7 @@ def run(
     # A state machine without states has nothing to start, and nothing
     # that could fire.
     if len(state_machine.states) == 0:
-        if event_or_request is not None:
+        if event is not None or request is not None:
             return Rejected(error=None)
         return None
 
@@ -784,14 +801,15 @@ def run(
     # Handle the event or the request we were given first: take the
     # transition that fires for it. The loop below does whatever
     # follows.
-    if event_or_request is not None:
+    if event is not None or request is not None:
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
-            event_or_request=event_or_request,
             servicer=servicer,
             state=state,
+            event=event,
             method=method,
+            request=request,
         )
 
         # No transition fires for it, or the call fails with an error.
@@ -806,7 +824,8 @@ def run(
             servicer=servicer,
             state=state,
             status=status,
-            event_or_request=event_or_request,
+            event=event,
+            request=request,
         )
         queued_events = generated_events + queued_events
         count_transition_or_fail_if_possible_infinite_loop()
@@ -826,7 +845,6 @@ def run(
                 servicer=servicer,
                 state=state,
                 status=status,
-                event_or_request=None,
             )
             queued_events = generated_events + queued_events
             count_transition_or_fail_if_possible_infinite_loop()
@@ -840,7 +858,7 @@ def run(
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
-            event_or_request=next_event,
+            event=next_event,
             servicer=servicer,
             state=state,
         )
@@ -854,7 +872,7 @@ def run(
                 servicer=servicer,
                 state=state,
                 status=status,
-                event_or_request=next_event,
+                event=next_event,
             )
             queued_events = generated_events + queued_events
             count_transition_or_fail_if_possible_infinite_loop()
@@ -862,7 +880,7 @@ def run(
     status_if_changed = status if status is not given_status else None
 
     # What we were given was accepted.
-    if event_or_request is not None:
+    if event is not None or request is not None:
         return Accepted(status=status_if_changed)
 
     return status_if_changed

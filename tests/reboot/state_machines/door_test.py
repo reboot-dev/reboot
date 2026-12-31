@@ -36,13 +36,19 @@ class DoorServicer(Door.Servicer):
     async def create(self, context: WriterContext, state: DoorState) -> None:
         pass
 
-    def is_allowed(self, state: DoorState, request: OpenRequest) -> bool:
+    def is_allowed(
+        self,
+        state: DoorState,
+        *,
+        request: OpenRequest,
+    ) -> bool:
         self.called.append(("is_allowed", request))
         return request.by != "nobody"
 
     def is_quiet(
         self,
         state: DoorState,
+        *,
         request: KnockRequest,
     ) -> Literal[True] | TooLoud:
         if request.times > 3:
@@ -55,13 +61,14 @@ class DoorServicer(Door.Servicer):
     def count(
         self,
         state: DoorState,
+        *,
         request: OpenRequest,
     ) -> Optional[Alarmed]:
         self.called.append(("count", request))
         state.times_opened += 1
         return Alarmed()
 
-    def sound(self, state: DoorState, event: Alarmed) -> None:
+    def sound(self, state: DoorState, *, event: Alarmed) -> None:
         self.called.append(("sound", event))
 
     def report(self, state: DoorState) -> None:
@@ -321,7 +328,7 @@ class DoorTest(unittest.TestCase):
 
         self.assertEqual(
             "Door.OpenRequest",
-            parameters["event_or_request"].annotation,
+            parameters["request"].annotation,
         )
 
     def test_guard_that_has_errors_returns_true_or_error_as_model(
@@ -340,7 +347,7 @@ class DoorTest(unittest.TestCase):
 
         self.assertEqual(
             "Door.OpenRequest",
-            signature.parameters["event_or_request"].annotation,
+            signature.parameters["request"].annotation,
         )
         self.assertEqual(
             "IMPORT_typing.Optional[Door.Alarmed]",
@@ -359,7 +366,7 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             method="open",
-            event_or_request=door_api_pb2.DoorOpenRequest(by="ada"),
+            request=door_api_pb2.DoorOpenRequest(by="ada"),
         )
 
         self.assertIsNone(rejected)
@@ -387,7 +394,7 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             method="open",
-            event_or_request=door_api_pb2.DoorOpenRequest(by="nobody"),
+            request=door_api_pb2.DoorOpenRequest(by="nobody"),
         )
 
         self.assertEqual(Rejected(error=None), rejected)
@@ -406,7 +413,7 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             method="open",
-            event_or_request=door_api_pb2.DoorOpenRequest(by="ada"),
+            request=door_api_pb2.DoorOpenRequest(by="ada"),
         )
 
         # `OPEN` rejects an `open`.
@@ -414,7 +421,7 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             method="open",
-            event_or_request=door_api_pb2.DoorOpenRequest(by="bob"),
+            request=door_api_pb2.DoorOpenRequest(by="bob"),
         )
 
         self.assertEqual(
@@ -435,7 +442,7 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             method="knock",
-            event_or_request=door_api_pb2.DoorKnockRequest(times=9),
+            request=door_api_pb2.DoorKnockRequest(times=9),
         )
 
         self.assertEqual(Rejected(error=TooLoud(times=9)), rejected)
@@ -453,7 +460,7 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state=state,
             method="knock",
-            event_or_request=door_api_pb2.DoorKnockRequest(times=2),
+            request=door_api_pb2.DoorKnockRequest(times=2),
         )
 
         self.assertIsNone(rejected)

@@ -26,7 +26,12 @@ class Servicer:
         self._is_paid_in_full = is_paid_in_full
         self._is_cancelled = is_cancelled
 
-    def is_paid_in_full(self, state: None, event: Message) -> bool:
+    def is_paid_in_full(
+        self,
+        state: None,
+        *,
+        event: Message,
+    ) -> bool:
         return self._is_paid_in_full
 
     def is_cancelled(self, state: None) -> bool:
@@ -76,7 +81,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            event_or_request=shop_pb2.Paid(),
+            event=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -125,7 +130,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            event_or_request=shop_pb2.Paid(),
+            event=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -166,7 +171,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            event_or_request=shop_pb2.Cancelled(),
+            event=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -215,7 +220,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="CANCELLED",
-            event_or_request=shop_pb2.Cancelled(),
+            event=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -259,7 +264,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event_or_request=shop_pb2.Paid(),
+            event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=True),
             state=None,
         )
@@ -316,7 +321,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event_or_request=shop_pb2.Paid(),
+            event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
             state=None,
         )
@@ -357,7 +362,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event_or_request=shop_pb2.Paid(),
+            event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
             state=None,
         )
@@ -411,7 +416,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING",
-            event_or_request=shop_pb2.Cancelled(),
+            event=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -476,7 +481,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/SHIPPING",
-            event_or_request=shop_pb2.Cancelled(),
+            event=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state=None,
         )
@@ -519,7 +524,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event_or_request=shop_pb2.Paid(),
+            event=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -590,7 +595,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="CLOSED",
-            event_or_request=shop_pb2.Reopened(),
+            event=shop_pb2.Reopened(),
             servicer=Servicer(),
             state=None,
         )
@@ -661,7 +666,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/WAITING",
-            event_or_request=shop_pb2.Retried(),
+            event=shop_pb2.Retried(),
             servicer=Servicer(),
             state=None,
         )
@@ -732,7 +737,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="OPEN/PAYING/CHARGING",
-            event_or_request=shop_pb2.Restarted(),
+            event=shop_pb2.Restarted(),
             servicer=Servicer(),
             state=None,
         )
@@ -852,7 +857,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PENDING",
-            event_or_request=shop_pb2.Paid(),
+            event=shop_pb2.Paid(),
             servicer=Servicer(),
             state=None,
         )
@@ -959,7 +964,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            event_or_request=shop_pb2.Resumed(),
+            event=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
@@ -1050,7 +1055,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            event_or_request=shop_pb2.Resumed(),
+            event=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )
@@ -1131,7 +1136,7 @@ class TransitionTest(unittest.TestCase):
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name="PAUSED",
-            event_or_request=shop_pb2.Resumed(),
+            event=shop_pb2.Resumed(),
             servicer=Servicer(),
             state=None,
         )

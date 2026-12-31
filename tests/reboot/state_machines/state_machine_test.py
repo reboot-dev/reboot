@@ -111,6 +111,7 @@ class OrderServicer(Order.Servicer):
     def is_settled(
         self,
         state: Order.State,
+        *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
         return request.cents >= state.owed_cents
@@ -121,6 +122,7 @@ class OrderServicer(Order.Servicer):
     def record_payment(
         self,
         state: Order.State,
+        *,
         request: order_pb2.PayRequest,
     ) -> Optional[order_pb2.Settled]:
         state.calls.append("record_payment")
