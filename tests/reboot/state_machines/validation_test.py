@@ -1586,6 +1586,267 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
+    def test_a_guard_that_combines_guards_has_no_problems(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "In stock, and paid or sold"
+                      all {
+                        guards {
+                          description: "In stock"
+                          inline { method: "is_in_stock" }
+                        }
+                        guards {
+                          description: "Paid or sold"
+                          any {
+                            guards {
+                              description: "Paid"
+                              inline { method: "is_paid" }
+                            }
+                            guards {
+                              description: "Sold"
+                              inline {
+                                method: "is_sold"
+                                errors: "shop.v1.SoldOut"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [],
+        )
+
+    def test_an_all_or_an_any_of_a_guard_has_two_guards(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "In stock"
+                      all {
+                        guards {
+                          description: "In stock"
+                          inline { method: "is_in_stock" }
+                        }
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `all` of the `guard` of an `on` transition of state "
+                "`PENDING` has fewer than two `guards`",
+            ],
+        )
+
+    def test_a_guard_within_a_guard_has_a_description_and_a_method(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "In stock or paid"
+                      any {
+                        guards {
+                          description: "In stock"
+                          inline { method: "is_in_stock" }
+                        }
+                        guards {}
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `guard` of an `on` transition of state `PENDING` has no "
+                "`description`",
+                "the `guard` of an `on` transition of state `PENDING` has no "
+                "`method`",
+            ],
+        )
+
+    def test_a_guard_that_has_errors_is_the_last_of_an_any(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "Sold or paid"
+                      any {
+                        guards {
+                          description: "Sold"
+                          inline {
+                            method: "is_sold"
+                            errors: "shop.v1.SoldOut"
+                          }
+                        }
+                        guards {
+                          description: "Paid"
+                          inline { method: "is_paid" }
+                        }
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `any` of the `guard` of an `on` transition of state "
+                "`PENDING` has a guard that has `errors` and is not the last "
+                "of its `guards`",
+            ],
+        )
+
+    def test_nothing_comes_after_an_any_whose_last_guard_has_errors(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "Paid or sold"
+                      any {
+                        guards {
+                          description: "Paid"
+                          inline { method: "is_paid" }
+                        }
+                        guards {
+                          description: "Sold"
+                          inline {
+                            method: "is_sold"
+                            errors: "shop.v1.SoldOut"
+                          }
+                        }
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+              transitions { on { method { name: "pay" accept {} } } }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `on` transition of state `PENDING` for the method `pay` "
+                "is never reached: it comes after one whose `guard` has "
+                "`errors`",
+            ],
+        )
+
+    def test_a_method_of_a_guard_within_a_guard_is_not_also_a_call(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "In stock and paid"
+                      all {
+                        guards {
+                          description: "In stock"
+                          inline { method: "is_in_stock" }
+                        }
+                        guards {
+                          description: "Paid"
+                          inline { method: "is_paid" }
+                        }
+                      }
+                    }
+                    accept {}
+                  }
+                }
+              }
+              transitions {
+                on {
+                  method {
+                    name: "refund"
+                    accept {
+                      actions {
+                        call {
+                          description: "Paid"
+                          inline { method: "is_paid" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `is_paid` is both a `guard` and a `call`",
+            ],
+        )
+
     def test_a_method_is_not_both_a_guard_and_a_call(self) -> None:
         state_machine = make_state_machine(
             """

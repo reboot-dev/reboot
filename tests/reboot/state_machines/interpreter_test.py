@@ -1,5 +1,6 @@
 import unittest
 from google.protobuf import text_format
+from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.state_machines import interpreter
 from tests.reboot.state_machines import order_pb2
@@ -939,6 +940,168 @@ class MethodTest(unittest.TestCase):
             accepted.status,
         )
         self.assertEqual([], servicer.asked)
+
+
+# A state machine whose guards combine guards. A call of `pay` in
+# `OPEN` needs `a`, then `b` or `c`, then `d`, which has `errors`. A
+# `Paid` there needs `a` or `b`.
+STATE_MACHINE_THAT_COMBINES_GUARDS = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.Paid"
+    initial: "OPEN"
+    states {
+      name: "OPEN"
+      transitions {
+        on {
+          method {
+            name: "pay"
+            guard {
+              description: "All of them"
+              all {
+                guards { description: "A" inline { method: "a" } }
+                guards {
+                  description: "B or C"
+                  any {
+                    guards { description: "B" inline { method: "b" } }
+                    guards { description: "C" inline { method: "c" } }
+                  }
+                }
+                guards {
+                  description: "D"
+                  inline {
+                    method: "d"
+                    errors: "tests.reboot.state_machines.Underpaid"
+                  }
+                }
+              }
+            }
+            accept { to: "CLOSED" }
+          }
+        }
+      }
+      transitions {
+        on {
+          event {
+            name: "tests.reboot.state_machines.Paid"
+            guard {
+              description: "A or B"
+              any {
+                guards { description: "A" inline { method: "a" } }
+                guards { description: "B" inline { method: "b" } }
+              }
+            }
+            accept { to: "CLOSED" }
+          }
+        }
+      }
+    }
+    states { name: "CLOSED" }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class ServicerThatAnswers:
+    """Has `STATE_MACHINE_THAT_COMBINES_GUARDS`. Each guard returns
+    what `answers` has for it, and adds its name to `ran`."""
+
+    def __init__(self, **answers: bool | Message) -> None:
+        self.__state_machine__ = STATE_MACHINE_THAT_COMBINES_GUARDS
+        self.answers = answers
+        self.ran: list[str] = []
+
+    def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        state_id: str,
+        state: order_pb2.Order,
+        **keywords: Any,
+    ) -> bool | Message:
+        self.ran.append(method)
+        return self.answers[method]
+
+
+class CombinedGuardsTest(unittest.TestCase):
+    """Tests `run` with `STATE_MACHINE_THAT_COMBINES_GUARDS`."""
+
+    def pay(
+        self,
+        servicer: ServicerThatAnswers,
+    ) -> interpreter.Accepted | interpreter.Rejected:
+        return interpreter.run(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(),
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="pay",
+            request=order_pb2.PayRequest(cents=1),
+        )
+
+    def test_all_holds_if_each_guard_holds(self) -> None:
+        servicer = ServicerThatAnswers(a=True, b=True, c=True, d=True)
+
+        accepted_or_rejected = self.pay(servicer)
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            accepted.status,
+        )
+        # The `any` did not run `c`, since `b` holds.
+        self.assertEqual(["a", "b", "d"], servicer.ran)
+
+    def test_all_runs_no_guard_after_one_that_does_not_hold(self) -> None:
+        servicer = ServicerThatAnswers(a=False, b=True, c=True, d=True)
+
+        self.assertEqual(interpreter.Rejected(error=None), self.pay(servicer))
+        self.assertEqual(["a"], servicer.ran)
+
+    def test_any_runs_each_guard_until_one_holds(self) -> None:
+        servicer = ServicerThatAnswers(a=True, b=False, c=True, d=True)
+
+        self.assertIsInstance(self.pay(servicer), interpreter.Accepted)
+        self.assertEqual(["a", "b", "c", "d"], servicer.ran)
+
+    def test_any_does_not_hold_if_no_guard_holds(self) -> None:
+        servicer = ServicerThatAnswers(a=True, b=False, c=False, d=True)
+
+        self.assertEqual(interpreter.Rejected(error=None), self.pay(servicer))
+        self.assertEqual(["a", "b", "c"], servicer.ran)
+
+    def test_error_of_guard_within_all_rejects_call_with_it(self) -> None:
+        servicer = ServicerThatAnswers(
+            a=True,
+            b=True,
+            c=True,
+            d=order_pb2.Underpaid(short_cents=4),
+        )
+
+        self.assertEqual(
+            interpreter.Rejected(error=order_pb2.Underpaid(short_cents=4)),
+            self.pay(servicer),
+        )
+        self.assertEqual(["a", "b", "d"], servicer.ran)
+
+    def test_guard_of_event_combines_guards(self) -> None:
+        servicer = ServicerThatAnswers(a=False, b=True)
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(),
+            status=state_machine_pb2.Status(active="OPEN"),
+            event=order_pb2.Paid(cents=1),
+        )
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            accepted.status,
+        )
+        self.assertEqual(["a", "b"], servicer.ran)
 
 
 # A state machine that fails a call of `pay` with an error: in `OPEN`

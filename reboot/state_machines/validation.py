@@ -12,7 +12,7 @@ import itertools
 import keyword
 import re
 from rbt.v1alpha1.state_machines import state_machine_pb2
-from typing import Iterable, Iterator, Optional, overload
+from typing import Iterable, Iterator, Optional, Sequence, overload
 
 # What separates the names in a hierarchical state name, as in
 # "FOO/WAITING".
@@ -352,32 +352,7 @@ def _check_transitions(
                 accept = accept_of_on(transition.on)
                 guard = maybe_guard_of_on(transition.on)
                 if guard is not None:
-                    if not guard.description.strip():
-                        problems.append(
-                            "the `guard` of an `on` transition of "
-                            f"{subject} has no `description`",
-                        )
-                    guard_method = guard.inline.method
-                    if not guard_method:
-                        problems.append(
-                            "the `guard` of an `on` transition of "
-                            f"{subject} has no `method`",
-                        )
-                    else:
-                        problem = _method_name_problem(guard_method)
-                        if problem is not None:
-                            problems.append(
-                                "the `guard` of an `on` transition of "
-                                f"{subject} has the method "
-                                f"`{guard_method}`, which {problem}",
-                            )
-                    # Only the guard of an event method has `errors`.
-                    if "" in transition.on.method.guard.inline.errors:
-                        problems.append(
-                            "the `guard` of an `on` transition of "
-                            f"{subject} has an error in `errors` that is "
-                            "empty",
-                        )
+                    problems.extend(_check_guard(guard, subject=subject))
                 if (
                     accept.HasField("to") and
                     accept.to not in all_hierarchical_state_names
@@ -486,7 +461,9 @@ def _check_transitions(
                 f"`{on.method.name}` is never reached: it comes after "
                 f"{decided_by[on.method.name]}",
             )
-        elif len(on.method.guard.inline.errors) > 0:
+        elif on.method.HasField("guard") and _guard_holds_or_fails_call(
+            on.method.guard,
+        ):
             decided_by[on.method.name] = "one whose `guard` has `errors`"
         elif (
             on.method.WhichOneof("decision") == "reject" and
@@ -812,6 +789,151 @@ def accept_of_on(
     return on.event.accept
 
 
+def _check_guard(
+    guard: (
+        state_machine_pb2.StateMachine.On.Event.Guard |
+        state_machine_pb2.StateMachine.On.Method.Guard
+    ),
+    *,
+    subject: str,
+) -> list[str]:
+    """Returns every problem with `guard`, which is the guard of an
+    `on` transition of `subject` or is within it, and with each guard
+    within `guard`."""
+    problems: list[str] = []
+
+    if not guard.description.strip():
+        problems.append(
+            "the `guard` of an `on` transition of "
+            f"{subject} has no `description`",
+        )
+
+    match guard.WhichOneof("guard"):
+        case "all" | "any" as all_or_any:
+            guards = getattr(guard, all_or_any).guards
+            if len(guards) < 2:
+                problems.append(
+                    f"the `{all_or_any}` of the `guard` of an `on` "
+                    f"transition of {subject} has fewer than two `guards`",
+                )
+            # A guard that has `errors` holds or fails the call, so in
+            # an `any` no guard after it is ever run.
+            if all_or_any == "any":
+                for guard_before_last in guards[:-1]:
+                    if any(
+                        len(errors_of_inline_guard(inline)) > 0
+                        for inline in inline_guards(guard_before_last)
+                    ):
+                        problems.append(
+                            "the `any` of the `guard` of an `on` "
+                            f"transition of {subject} has a guard that has "
+                            "`errors` and is not the last of its `guards`",
+                        )
+            for guard_within in guards:
+                problems.extend(_check_guard(guard_within, subject=subject))
+        case _:
+            guard_method = guard.inline.method
+            if not guard_method:
+                problems.append(
+                    "the `guard` of an `on` transition of "
+                    f"{subject} has no `method`",
+                )
+            else:
+                problem = _method_name_problem(guard_method)
+                if problem is not None:
+                    problems.append(
+                        "the `guard` of an `on` transition of "
+                        f"{subject} has the method "
+                        f"`{guard_method}`, which {problem}",
+                    )
+            if "" in errors_of_inline_guard(guard.inline):
+                problems.append(
+                    "the `guard` of an `on` transition of "
+                    f"{subject} has an error in `errors` that is "
+                    "empty",
+                )
+
+    return problems
+
+
+def _guard_holds_or_fails_call(
+    guard: state_machine_pb2.StateMachine.On.Method.Guard,
+) -> bool:
+    """Returns whether `guard` always holds or fails the call with an
+    error, so that no later transition for its event method is ever
+    reached."""
+    match guard.WhichOneof("guard"):
+        case "all":
+            return len(guard.all.guards) > 0 and all(
+                _guard_holds_or_fails_call(guard_within)
+                for guard_within in guard.all.guards
+            )
+        case "any":
+            # The guards before the last have no `errors`, so only the
+            # last can fail the call.
+            guards = guard.any.guards
+            return len(guards) > 0 and _guard_holds_or_fails_call(guards[-1])
+        case _:
+            return len(guard.inline.errors) > 0
+
+
+@overload
+def inline_guards(
+    guard: state_machine_pb2.StateMachine.On.Event.Guard,
+) -> list[state_machine_pb2.StateMachine.On.Event.Guard.Inline]:
+    ...
+
+
+@overload
+def inline_guards(
+    guard: state_machine_pb2.StateMachine.On.Method.Guard,
+) -> list[state_machine_pb2.StateMachine.On.Method.Guard.Inline]:
+    ...
+
+
+def inline_guards(
+    guard: (
+        state_machine_pb2.StateMachine.On.Event.Guard |
+        state_machine_pb2.StateMachine.On.Method.Guard
+    ),
+) -> (
+    list[state_machine_pb2.StateMachine.On.Event.Guard.Inline] |
+    list[state_machine_pb2.StateMachine.On.Method.Guard.Inline]
+):
+    """Returns each `inline` guard that `guard` is or has within it,
+    at any depth, in the order they are run."""
+    match guard.WhichOneof("guard"):
+        case "all":
+            return [
+                inline for guard_within in guard.all.guards
+                for inline in inline_guards(guard_within)
+            ]
+        case "any":
+            return [
+                inline for guard_within in guard.any.guards
+                for inline in inline_guards(guard_within)
+            ]
+        case _:
+            return [guard.inline]
+
+
+def errors_of_inline_guard(
+    inline: (
+        state_machine_pb2.StateMachine.On.Event.Guard.Inline |
+        state_machine_pb2.StateMachine.On.Method.Guard.Inline
+    ),
+) -> Sequence[str]:
+    """Returns the `errors` of `inline`, which only the guard of an
+    event method has."""
+    if isinstance(
+        inline,
+        state_machine_pb2.StateMachine.On.Method.Guard.Inline,
+    ):
+        return inline.errors
+
+    return []
+
+
 def maybe_guard_of_on(
     on: state_machine_pb2.StateMachine.On,
 ) -> (
@@ -987,11 +1109,13 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         when.condition.inline.method
         for when in when_transitions(state_machine)
     }
-    guard_methods = {
-        guard.inline.method
-        for on in on_transitions(state_machine)
+    # Each `inline` guard, of every transition and at any depth.
+    all_inline_guards = [
+        inline for on in on_transitions(state_machine)
         if (guard := maybe_guard_of_on(on)) is not None
-    }
+        for inline in inline_guards(guard)
+    ]
+    guard_methods = {inline.method for inline in all_inline_guards}
     call_methods = {call.inline.method for call in calls(state_machine)}
 
     # The methods that the state machine names, by what names them.
@@ -1017,17 +1141,15 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     # A guard returns whether its transition may fire, or, with
     # `errors`, `True` or an error. A method returns one or the other,
     # so every `guard` that names it must agree on having `errors`.
-    # Only the guard of an event method has `errors`.
     guard_methods_with_errors = {
-        on.method.guard.inline.method
-        for on in on_transitions(state_machine)
-        if len(on.method.guard.inline.errors) > 0
+        inline.method
+        for inline in all_inline_guards
+        if len(errors_of_inline_guard(inline)) > 0
     }
     guard_methods_without_errors = {
-        guard.inline.method
-        for on in on_transitions(state_machine)
-        if (guard := maybe_guard_of_on(on)) is not None and
-        len(on.method.guard.inline.errors) == 0
+        inline.method
+        for inline in all_inline_guards
+        if len(errors_of_inline_guard(inline)) == 0
     }
     for method in sorted(
         guard_methods_with_errors & guard_methods_without_errors,

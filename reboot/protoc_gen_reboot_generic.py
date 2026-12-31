@@ -44,6 +44,7 @@ from reboot.state_machines.validation import (
     calls,
     check_state_machine,
     event_methods,
+    inline_guards,
     maybe_guard_of_on,
     on_transitions,
     when_transitions,
@@ -560,9 +561,9 @@ class RebootProtocPlugin(ProtocPlugin):
         but for an event method, which is what an RPC is as a method:
         the RPC of a writer that is no constructor."""
         method_names = {
-            guard.inline.method
-            for on in on_transitions(state_machine)
+            inline.method for on in on_transitions(state_machine)
             if (guard := maybe_guard_of_on(on)) is not None
+            for inline in inline_guards(guard)
         }
         method_names |= {
             when.condition.inline.method
@@ -621,7 +622,11 @@ class RebootProtocPlugin(ProtocPlugin):
                     for on in on_transitions(state_machine):
                         if on.method.name != rpc_method_name:
                             continue
-                        errors = list(on.method.guard.inline.errors)
+                        # Each error of the guard, at any depth.
+                        errors = [
+                            error for inline in inline_guards(on.method.guard)
+                            for error in inline.errors
+                        ]
                         if on.method.HasField("reject"):
                             errors.append(on.method.reject.error)
                         for error in errors:

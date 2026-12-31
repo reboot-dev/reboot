@@ -37,7 +37,9 @@ from reboot.protoc_gen_reboot_generic import (
 from reboot.state_machines.validation import (
     accept_of_on,
     calls,
+    errors_of_inline_guard,
     event_methods,
+    inline_guards,
     maybe_guard_of_on,
     on_transitions,
     when_transitions,
@@ -312,10 +314,11 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
 
             for on in on_transitions(state_machine):
                 guard = maybe_guard_of_on(on)
-                if guard is not None:
+                # Each method that the guard names, at any depth.
+                for inline in ([] if guard is None else inline_guards(guard)):
                     event_or_request_type = event_or_request_type_of_on(on)
                     state_machine_guard = state_machine_guards.setdefault(
-                        guard.inline.method,
+                        inline.method,
                         PythonStateMachineGuard(
                             event_types=[],
                             request_types=[],
@@ -330,8 +333,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                     )
                     if event_or_request_type not in event_or_request_types:
                         event_or_request_types.append(event_or_request_type)
-                    # Only the guard of an event method has `errors`.
-                    for error in on.method.guard.inline.errors:
+                    for error in errors_of_inline_guard(inline):
                         # An error of a Pydantic API is named as its
                         # model is imported, which is its type.
                         error_type = (
@@ -341,7 +343,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                             )
                         )
                         error_types = state_machine_guard_errors.setdefault(
-                            guard.inline.method,
+                            inline.method,
                             [],
                         )
                         if error_type not in error_types:

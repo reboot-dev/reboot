@@ -11,6 +11,7 @@ from reboot.api import Model, proto_to_pydantic, pydantic_to_proto
 from reboot.pydantic_state_machine import model_of_name
 from reboot.state_machines.validation import (
     accept_of_on,
+    errors_of_inline_guard,
     hierarchical_state_name_and_superstate_names,
     make_hierarchical_state_name,
     maybe_guard_of_on,
@@ -166,42 +167,17 @@ def maybe_on_transition(
             keywords["event"] = _maybe_to_model(event, servicer=servicer)
         if request is not None:
             keywords["request"] = _maybe_to_model(request, servicer=servicer)
-        result = servicer._call_state_machine_method(
-            guard.inline.method,
+        holds_or_error = _run_guard(
+            guard,
+            servicer=servicer,
             state_id=state_id,
-            state=copy.deepcopy(state),
-            **keywords,
+            state=state,
+            keywords=keywords,
         )
-        # A guard that has `errors`, which only that of an event
-        # method does, returns `True` or one of them.
-        errors = transition.on.method.guard.inline.errors
-        # A guard that has `errors` never returns `False`.
-        if len(errors) > 0 and result is False:
-            raise TypeError(
-                f"The guard `{guard.inline.method}` returned "
-                "`False`, but it must return `True` or one of its errors: "
-                f"{', '.join(errors)}",
-            )
-        if len(errors) > 0 and result is not True:
-            # The name that `errors` has for what the guard returned:
-            # the full name of a message, or a model as it is
-            # imported.
-            error_name = None
-            if isinstance(result, Message):
-                error_name = result.DESCRIPTOR.full_name
-            elif isinstance(result, Model):
-                error_name = (
-                    f"{type(result).__module__}.{type(result).__name__}"
-                )
-            if error_name not in errors:
-                raise TypeError(
-                    f"The guard `{guard.inline.method}` "
-                    f"returned `{error_name or repr(result)}`, but it must "
-                    "return `True` or one of its errors: "
-                    f"{', '.join(errors)}",
-                )
-            return Rejected(error=result)
-        if result:
+        # The guard fails the call with an error.
+        if not isinstance(holds_or_error, bool):
+            return Rejected(error=holds_or_error)
+        if holds_or_error:
             # A transition that rejects the call fails it with its
             # error.
             if transition.on.method.HasField("reject"):
@@ -212,6 +188,87 @@ def maybe_on_transition(
 
     # No transition fires.
     return Rejected(error=None)
+
+
+def _run_guard(
+    guard: (
+        state_machine_pb2.StateMachine.On.Event.Guard |
+        state_machine_pb2.StateMachine.On.Method.Guard
+    ),
+    *,
+    servicer: Any,
+    state_id: str,
+    state: Any,
+    keywords: dict[str, Message | Model],
+) -> bool | Message | Model:
+    """Returns whether `guard` holds, or the error that it fails the
+    call with. An `inline` guard is a method of `servicer`, which is
+    called for the state that has `state_id` with a copy of `state`
+    and with `keywords`."""
+    match guard.WhichOneof("guard"):
+        case "all":
+            # Stop at the first that does not hold or that fails the
+            # call.
+            for guard_within in guard.all.guards:
+                holds_or_error = _run_guard(
+                    guard_within,
+                    servicer=servicer,
+                    state_id=state_id,
+                    state=state,
+                    keywords=keywords,
+                )
+                if holds_or_error is not True:
+                    return holds_or_error
+            return True
+        case "any":
+            # Stop at the first that holds or that fails the call.
+            for guard_within in guard.any.guards:
+                holds_or_error = _run_guard(
+                    guard_within,
+                    servicer=servicer,
+                    state_id=state_id,
+                    state=state,
+                    keywords=keywords,
+                )
+                if holds_or_error is not False:
+                    return holds_or_error
+            return False
+
+    result = servicer._call_state_machine_method(
+        guard.inline.method,
+        state_id=state_id,
+        state=copy.deepcopy(state),
+        **keywords,
+    )
+    # A guard that has `errors`, which only that of an event method
+    # does, returns `True` or one of them.
+    errors = errors_of_inline_guard(guard.inline)
+    if len(errors) == 0:
+        return bool(result)
+    # A guard that has `errors` never returns `False`.
+    if result is False:
+        raise TypeError(
+            f"The guard `{guard.inline.method}` returned "
+            "`False`, but it must return `True` or one of its errors: "
+            f"{', '.join(errors)}",
+        )
+    if result is True:
+        return True
+    # The name that `errors` has for what the guard returned: the full
+    # name of a message, or a model as it is imported.
+    error_name = None
+    if isinstance(result, Message):
+        error_name = result.DESCRIPTOR.full_name
+    elif isinstance(result, Model):
+        error_name = f"{type(result).__module__}.{type(result).__name__}"
+    if error_name not in errors:
+        raise TypeError(
+            f"The guard `{guard.inline.method}` "
+            f"returned `{error_name or repr(result)}`, but it must "
+            "return `True` or one of its errors: "
+            f"{', '.join(errors)}",
+        )
+    return result
 
 
 def _entered_substates(

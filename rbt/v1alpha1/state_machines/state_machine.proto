@@ -110,10 +110,24 @@ message StateMachine {
           string method = 1;
         }
 
+        // Holds if each of its guards does. They are run in order,
+        // and none after the first that does not hold.
+        message All {
+          repeated Guard guards = 1;
+        }
+
+        // Holds if one of its guards does. They are run in order,
+        // and none after the first that holds.
+        message Any {
+          repeated Guard guards = 1;
+        }
+
         // What the guard checks. Required.
         string description = 1;
         oneof guard {
           Inline inline = 2;
+          All all = 3;
+          Any any = 4;
         }
       }
 
@@ -160,10 +174,26 @@ message StateMachine {
           repeated string errors = 2;
         }
 
+        // Holds if each of its guards does. They are run in order,
+        // and none after the first that does not hold or that fails
+        // the call with an error.
+        message All {
+          repeated Guard guards = 1;
+        }
+
+        // Holds if one of its guards does. They are run in order,
+        // and none after the first that holds. Only the last of them
+        // may have `errors`, itself or within it.
+        message Any {
+          repeated Guard guards = 1;
+        }
+
         // What the guard checks. Required.
         string description = 1;
         oneof guard {
           Inline inline = 2;
+          All all = 3;
+          Any any = 4;
         }
       }
 

@@ -6,7 +6,11 @@ error by the full name of a message."""
 import importlib
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import Model
-from reboot.state_machines.validation import accept_of_on, on_transitions
+from reboot.state_machines.validation import (
+    accept_of_on,
+    inline_guards,
+    on_transitions,
+)
 from typing import Callable, Optional
 
 
@@ -114,10 +118,10 @@ def rename_errors(
         if on.WhichOneof("trigger") != "method":
             continue
         if on.method.HasField("guard"):
-            guard_errors = on.method.guard.inline.errors
-            errors = [renamed(error) for error in guard_errors]
-            del guard_errors[:]
-            guard_errors.extend(errors)
+            for inline in inline_guards(on.method.guard):
+                errors = [renamed(error) for error in inline.errors]
+                del inline.errors[:]
+                inline.errors.extend(errors)
         if on.method.HasField("reject"):
             on.method.reject.error = renamed(on.method.reject.error)
 
