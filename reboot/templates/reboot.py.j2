@@ -1116,7 +1116,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # method and its request. A call that is rejected, which no
             # transition that the method triggers fires for where the
             # state machine is, fails.
-            rejected = state_machine._run(
+            accepted_or_rejected = state_machine._run(
                 servicer=self._servicer,
                 state_id=context.state_id,
                 state=typed_state,
@@ -1126,12 +1126,15 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
 
             # A transition rejects the call, or a guard fails it, with
             # an error that the method declares.
-            if rejected is not None and rejected.error is not None:
+            if (
+                isinstance(accepted_or_rejected, IMPORT_reboot_state_machines_interpreter.Rejected) and
+                accepted_or_rejected.error is not None
+            ):
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
-                    IMPORT_typing.cast(IMPORT_typing.Any, rejected.error),
+                    IMPORT_typing.cast(IMPORT_typing.Any, accepted_or_rejected.error),
                 )
 
-            if rejected is not None:
+            if isinstance(accepted_or_rejected, IMPORT_reboot_state_machines_interpreter.Rejected):
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
                     IMPORT_rbt_v1alpha1.errors_pb2.EventRejected(),
                     message=(
@@ -1144,7 +1147,17 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                     error_types={{ state.proto.name }}.{{ method.proto.name }}Aborted.PROTOBUF_ERROR_TYPES,
                 )
 
-            response = {{ method.output_type }}()
+            accepted = IMPORT_typing.cast(
+                IMPORT_reboot_state_machines_interpreter.Accepted,
+                accepted_or_rejected,
+            )
+
+            # The response that the transition makes, or one with no
+            # field set if it makes none.
+            response = IMPORT_typing.cast(
+                {{ method.output_type }},
+                accepted.response,
+            ) if accepted.response is not None else {{ method.output_type }}()
             {% else %}
             response = (
                 await self._servicer._{{ method.proto.name }}(
@@ -3510,15 +3523,19 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 "'{{ state.proto.full_name }}'; rename your method"
             )
 
-    {% if state.state_machine_event_models or state.state_machine_event_method_request_models %}
+    {% if state.state_machine_event_models or state.state_machine_event_method_request_models or state.state_machine_event_method_response_models %}
     # The model of each event of the state machine, and of the request
-    # of each event method of it, that has one, by its message.
+    # and the response of each event method of it, that has one, by its
+    # message.
     __state_machine_models__: dict[type[IMPORT_google_protobuf_message.Message], type[IMPORT_reboot_api.Model]] = {
         {% for name, index in state.state_machine_event_models.items() %}
         {{ state.pb2_name }}.{{ name }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_reboot_pydantic_state_machine.model_of_name(IMPORT_typing.cast(rbt.v1alpha1.state_machines.state_machine_pb2.StateMachine, IMPORT_api.{{ state.proto.name }}.state_machine).events[{{ index }}])),
         {% endfor %}
         {% for method, input_type in state.state_machine_event_method_request_models.items() %}
         {{ input_type }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_typing.cast(IMPORT_reboot_api.MethodModel, IMPORT_api.{{ state.proto.name }}.methods['{{ method }}']).request),
+        {% endfor %}
+        {% for method, output_type in state.state_machine_event_method_response_models.items() %}
+        {{ output_type }}: IMPORT_typing.cast(type[IMPORT_reboot_api.Model], IMPORT_typing.cast(IMPORT_reboot_api.MethodModel, IMPORT_api.{{ state.proto.name }}.methods['{{ method }}']).response),
         {% endfor %}
     }
 
@@ -3569,7 +3586,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             state: {{ state.proto.name }}.State,
             method: IMPORT_typing.Optional[str] = None,
             request: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
-        ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Rejected]:
+        ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted | IMPORT_reboot_state_machines_interpreter.Rejected]:
             """Runs the state machine of the state that has `state_id`,
             with the methods of
             `servicer`, on `state` as the method has left it, until the
@@ -3577,8 +3594,10 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             with `request`, if
             there is one, is handled, and every transition that fires is
             taken. Returns a `Rejected` if the call was
-            rejected, and then nothing has changed, and `None`
-            otherwise."""
+            rejected, and then nothing has changed, an `Accepted` if it
+            was accepted, and `None` if there is no call."""
+            accepted: IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted] = None
+
             if method is None or request is None:
                 status = IMPORT_reboot_state_machines_interpreter.run(
                     servicer=servicer,
@@ -3610,7 +3629,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 self._status = status
                 self._status_modified = True
 
-            return None
+            return accepted
 
     # The state machine for the method that is being called in the
     # current asyncio context.
@@ -4779,6 +4798,20 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
         raise NotImplementedError
 
     {% endfor %}
+    {% for method, response in state.state_machine_responses.items() %}
+    # The response of a call of an event method of the state machine,
+    # given the request of the call. A change that it makes to the
+    # state is lost.
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+        state: {{ state.proto.name }}.State,
+        *,
+        request: {{ response.request_types | join(' | ') }},
+    ) -> {{ response.response_type }}:
+        raise NotImplementedError
+
+    {% endfor %}
     # A method of a singleton servicer takes the state.
     def _call_state_machine_method(
         self,
@@ -5216,6 +5249,19 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     {% else %}
     ) -> None:
     {% endif %}
+        raise NotImplementedError
+
+    {% endfor %}
+    {% for method, response in state.state_machine_responses.items() %}
+    # The response of a call of an event method of the state machine,
+    # given the request of the call. A change that it makes to the
+    # state is lost.
+    @IMPORT_abc_abstractmethod
+    def {{ method }}(
+        self,
+        *,
+        request: {{ response.request_types | join(' | ') }},
+    ) -> {{ response.response_type }}:
         raise NotImplementedError
 
     {% endfor %}

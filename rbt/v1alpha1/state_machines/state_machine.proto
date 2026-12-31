@@ -199,11 +199,33 @@ message StateMachine {
 
       // The call is accepted: what the transition then does.
       message Accept {
+        // The response of the call: what it returns to its caller.
+        message Response {
+          // A function of the state and the request, returning the
+          // response of the event method, that the state type's
+          // implementation provides. A change that it makes to the
+          // state is lost.
+          message Inline {
+            string method = 1;
+          }
+
+          // What the response says. Required.
+          string description = 1;
+          oneof response {
+            Inline inline = 2;
+          }
+        }
+
         // The state to go to, as for an `Event.Accept`.
         optional string to = 1;
         repeated Action actions = 2;
         // As for an `Event.Accept`.
         bool resume = 3;
+        // What the call returns, which is made once the transition has
+        // been taken: after its actions and the `entry` actions of
+        // each state that it enters. Left out, the call returns the
+        // response of the event method with no field set.
+        optional Response response = 4;
       }
 
       // The call is rejected: it fails with this error, having changed

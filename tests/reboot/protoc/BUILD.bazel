@@ -170,6 +170,16 @@ failure_test(
 )
 
 failure_test(
+    name = "state_machine_with_response_of_two_types",
+    expected_error = """
+        Error processing 'tests/reboot/protoc/state_machine_with_response_of_two_types.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has the method
+        'last' as the `response` of event methods whose responses
+        differ: 'tests.reboot.protoc.Text' and 'tests.reboot.protoc.Empty'.
+    """,
+)
+
+failure_test(
     name = "state_machine_with_event_that_is_not_a_message",
     expected_error = """
         Error processing 'tests/reboot/protoc/state_machine_with_event_that_is_not_a_message.proto':

@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+import "rbt/v1alpha1/options.proto";
+import "tests/reboot/protoc/shared.proto";
+
+package tests.reboot.protoc;
+
+message Echo {
+  option (rbt.v1alpha1.state) = {
+  };
+  option (rbt.v1alpha1.state_machine) = {
+    // TESTS: a method that is the `response` of two event methods
+    //        returns one type of response, so theirs must be the same.
+    initial: "QUIET"
+    states {
+      name: "QUIET"
+      transitions {
+        on {
+          method {
+            name: "reply"
+            accept {
+              response {
+                description: "The last message"
+                inline { method: "last" }
+              }
+            }
+          }
+        }
+      }
+      transitions {
+        on {
+          method {
+            name: "clear"
+            accept {
+              response {
+                description: "The last message"
+                inline { method: "last" }
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+  Text last_message = 1;
+}
+
+service EchoMethods {
+  rpc Reply(Text) returns (Text) {
+    option (rbt.v1alpha1.method).writer = {
+    };
+  }
+  rpc Clear(Text) returns (Empty) {
+    option (rbt.v1alpha1.method).writer = {
+    };
+  }
+}

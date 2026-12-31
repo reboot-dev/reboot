@@ -1847,6 +1847,93 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
+    def test_a_response_that_has_a_method_has_no_problems(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    accept {
+                      response {
+                        description: "What is still owed"
+                        inline { method: "still_owed" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [],
+        )
+
+    def test_a_response_has_a_description_and_a_method(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    accept { response {} }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `response` of an `on` transition of state `PENDING` has "
+                "no `description`",
+                "the `response` of an `on` transition of state `PENDING` has "
+                "no `method`",
+            ],
+        )
+
+    def test_a_method_is_not_both_a_guard_and_a_response(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              name: "PENDING"
+              transitions {
+                on {
+                  method {
+                    name: "pay"
+                    guard {
+                      description: "Something is owed"
+                      inline { method: "owed" }
+                    }
+                    accept {
+                      response {
+                        description: "What is still owed"
+                        inline { method: "owed" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `owed` is both a `guard` and a `response`",
+            ],
+        )
+
     def test_a_method_is_not_both_a_guard_and_a_call(self) -> None:
         state_machine = make_state_machine(
             """

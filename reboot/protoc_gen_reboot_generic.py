@@ -47,6 +47,7 @@ from reboot.state_machines.validation import (
     inline_guards,
     maybe_guard_of_on,
     on_transitions,
+    responses,
     when_transitions,
 )
 from reboot.version import REBOOT_VERSION
@@ -570,6 +571,14 @@ class RebootProtocPlugin(ProtocPlugin):
             for when in when_transitions(state_machine)
         }
         method_names |= {call.inline.method for call in calls(state_machine)}
+        method_names |= {
+            response.inline.method for response in responses(state_machine)
+        }
+
+        # The type of the response that each method that a `response`
+        # names returns: that of the first RPC found whose event method
+        # has the `response`.
+        response_types: dict[str, str] = {}
 
         # Each event method that no RPC has been found for yet.
         event_methods_without_rpc = event_methods(state_machine)
@@ -622,6 +631,26 @@ class RebootProtocPlugin(ProtocPlugin):
                     for on in on_transitions(state_machine):
                         if on.method.name != rpc_method_name:
                             continue
+                        # A method returns one type of response, so
+                        # every event method whose `response` names it
+                        # must have that type of response.
+                        if on.method.accept.HasField("response"):
+                            response_method = (
+                                on.method.accept.response.inline.method
+                            )
+                            response_type = response_types.setdefault(
+                                response_method,
+                                rpc.output_type.full_name,
+                            )
+                            if response_type != rpc.output_type.full_name:
+                                raise UserProtoError(
+                                    "The state machine of "
+                                    f"'{state.full_name}' has the method "
+                                    f"'{response_method}' as the `response` "
+                                    "of event methods whose responses "
+                                    f"differ: '{response_type}' and "
+                                    f"'{rpc.output_type.full_name}'.",
+                                )
                         # Each error of the guard, at any depth.
                         errors = [
                             error for inline in inline_guards(on.method.guard)

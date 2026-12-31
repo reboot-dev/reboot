@@ -104,6 +104,15 @@ class PythonService(BaseService):
 
 
 @dataclass
+class PythonStateMachineResponse:
+    # The type of every request of an event method that triggers an
+    # `on` transition with the response.
+    request_types: list[PythonType]
+    # The type of the response of those event methods.
+    response_type: PythonType
+
+
+@dataclass
 class PythonStateMachineGuard:
     # The type of every event that triggers an `on` transition with
     # the guard.
@@ -163,6 +172,14 @@ class PythonState(BaseState):
     # method of the state machine whose request is a model: the type of
     # the message of the request, by the method.
     state_machine_event_method_request_models: dict[str, PythonType]
+    # For a state with a state machine, each method that a response of
+    # the state machine names.
+    state_machine_responses: dict[str, PythonStateMachineResponse]
+    # For a state of a Pydantic API with a state machine, each event
+    # method of the state machine that has a `response` and whose
+    # response is a model: the type of the message of the response, by
+    # the method.
+    state_machine_event_method_response_models: dict[str, PythonType]
 
 
 @dataclass
@@ -250,6 +267,8 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
         state_machine_event_methods: list[str] = []
         state_machine_event_models: dict[str, int] = {}
         state_machine_event_method_request_models: dict[str, PythonType] = {}
+        state_machine_responses: dict[str, PythonStateMachineResponse] = {}
+        state_machine_event_method_response_models: dict[str, PythonType] = {}
 
         state_machine = get_state_machine_options(
             file.proto._descriptor.message_types_by_name[state.proto.name],
@@ -349,6 +368,36 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         if error_type not in error_types:
                             error_types.append(error_type)
 
+            for on in on_transitions(state_machine):
+                if not on.method.accept.HasField("response"):
+                    continue
+                rpc = rpcs_by_method[on.method.name]
+                response_type = self._python_type_from_proto_type(
+                    rpc.output_type,
+                )
+                # A response of a Pydantic API that is a model is that
+                # model.
+                if (
+                    from_pydantic and
+                    self._analyze_has_non_none_request_or_response(
+                        rpc.output_type,
+                        from_pydantic,
+                    )
+                ):
+                    state_machine_event_method_response_models[on.method.name
+                                                              ] = response_type
+                    response_type = f"{state.proto.name}.{rpc.name}Response"
+                state_machine_response = state_machine_responses.setdefault(
+                    on.method.accept.response.inline.method,
+                    PythonStateMachineResponse(
+                        request_types=[],
+                        response_type=response_type,
+                    ),
+                )
+                request_type = event_or_request_type_of_on(on)
+                if request_type not in state_machine_response.request_types:
+                    state_machine_response.request_types.append(request_type)
+
             for when in when_transitions(state_machine):
                 if when.condition.inline.method not in state_machine_conditions:
                     state_machine_conditions.append(
@@ -415,6 +464,10 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
             state_machine_event_models=state_machine_event_models,
             state_machine_event_method_request_models=(
                 state_machine_event_method_request_models
+            ),
+            state_machine_responses=state_machine_responses,
+            state_machine_event_method_response_models=(
+                state_machine_event_method_response_models
             ),
         )
 

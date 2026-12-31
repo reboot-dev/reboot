@@ -29,8 +29,11 @@ TRANSITION_LIMIT = 1000
 class Accepted:
     """What `run` was given is accepted: a transition fired for it.
     `status` is the status that the state machine then has, or `None`
-    if that is the one it had."""
+    if that is the one it had. `response` is the response of the call
+    of an event method, or `None` if the transition has no
+    `response`."""
     status: Optional[state_machine_pb2.Status]
+    response: Optional[Message] = None
 
 
 @dataclass(frozen=True)
@@ -376,9 +379,10 @@ def states_exited_and_entered_from_transition(
 
 
 def _models(servicer: Any) -> Mapping[type[Message], type[Model]]:
-    """Returns the model of each event and of each request that has
-    one, by its message: the `__state_machine_models__` of `servicer`,
-    which a servicer of a Pydantic API has."""
+    """Returns the model of each event, and of each request and
+    response of an event method, that has one, by its message: the
+    `__state_machine_models__` of `servicer`, which a servicer of a
+    Pydantic API has."""
     return getattr(servicer, "__state_machine_models__", {})
 
 
@@ -393,16 +397,20 @@ def _maybe_to_model(event: Message, *, servicer: Any) -> Message | Model:
     return proto_to_pydantic(event, model)
 
 
-def _maybe_to_message(event: Message | Model, *, servicer: Any) -> Message:
-    """Returns `event`, which is a message or the model of an event,
-    as a message."""
+def _maybe_to_message(
+    message_or_model: Message | Model,
+    *,
+    servicer: Any,
+) -> Message:
+    """Returns `message_or_model` as a message, converting it if it
+    is a model."""
     for message, model in _models(servicer).items():
-        if isinstance(event, model):
-            return pydantic_to_proto(event, model, message)
+        if isinstance(message_or_model, model):
+            return pydantic_to_proto(message_or_model, model, message)
 
-    assert isinstance(event, Message)
+    assert isinstance(message_or_model, Message)
 
-    return event
+    return message_or_model
 
 
 def _run_call(
@@ -439,6 +447,31 @@ def _run_call(
 
     # The method returns an event that has a model as its model.
     return _maybe_to_message(generated_event, servicer=servicer)
+
+
+def _run_response(
+    response: state_machine_pb2.StateMachine.On.Method.Accept.Response,
+    *,
+    servicer: Any,
+    state_id: str,
+    state: Any,
+    request: Message,
+) -> Message:
+    """Returns the response of a call of an event method with
+    `request`: what the method of `servicer` that `response` names
+    returns for the state that has `state_id`. The method is given a
+    copy of `state`, so that a change it makes is lost."""
+    # The method is given the request, and returns the response, as
+    # its model if it has one.
+    return _maybe_to_message(
+        servicer._call_state_machine_method(
+            response.inline.method,
+            state_id=state_id,
+            state=copy.deepcopy(state),
+            request=_maybe_to_model(request, servicer=servicer),
+        ),
+        servicer=servicer,
+    )
 
 
 def _run_generate(
@@ -828,7 +861,8 @@ def run(
 
     Given neither `event` nor `request`, returns the status that the
     state machine then has, or `None` if that is `status`, which is
-    left as it is. Given one, returns an `Accepted` with that status, or a
+    left as it is. Given one, returns an `Accepted` with that status
+    and with the response of the call if its transition has one, or a
     `Rejected` if no transition fires for it or the call fails with an
     error, and then nothing else is done.
 
@@ -894,6 +928,9 @@ def run(
                 "keep being generated?",
             )
 
+    # The response of the call, if its transition has one.
+    response: Optional[Message] = None
+
     # Handle the event or the request we were given first: take the
     # transition that fires for it. The loop below does whatever
     # follows.
@@ -927,6 +964,17 @@ def run(
         )
         queued_events = generated_events + queued_events
         count_transition_or_fail_if_possible_infinite_loop()
+
+        # Make the response now that the transition has been taken,
+        # before any event that it generated is handled.
+        if request is not None and on.method.accept.HasField("response"):
+            response = _run_response(
+                on.method.accept.response,
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+                request=request,
+            )
 
     while True:
         while (
@@ -983,6 +1031,6 @@ def run(
 
     # What we were given was accepted.
     if event is not None or request is not None:
-        return Accepted(status=status_if_changed)
+        return Accepted(status=status_if_changed, response=response)
 
     return status_if_changed

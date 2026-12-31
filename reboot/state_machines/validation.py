@@ -339,6 +339,29 @@ def _check_transitions(
                             f"the `reject` of an `on` transition of {subject} "
                             "has no `error`",
                         )
+                    if method.accept.HasField("response"):
+                        response = method.accept.response
+                        if not response.description.strip():
+                            problems.append(
+                                "the `response` of an `on` transition of "
+                                f"{subject} has no `description`",
+                            )
+                        if not response.inline.method:
+                            problems.append(
+                                "the `response` of an `on` transition of "
+                                f"{subject} has no `method`",
+                            )
+                        else:
+                            problem = _method_name_problem(
+                                response.inline.method,
+                            )
+                            if problem is not None:
+                                problems.append(
+                                    "the `response` of an `on` transition "
+                                    f"of {subject} has the method "
+                                    f"`{response.inline.method}`, which "
+                                    f"{problem}",
+                                )
                 elif not transition.on.event.name:
                     problems.append(
                         f"an `on` transition of {subject} has no `event`",
@@ -1018,6 +1041,17 @@ def _when_calls(
                 yield action.call
 
 
+def responses(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.On.Method.Accept.Response]:
+    """Yields every `response` of `state_machine` and of every state
+    within it: that of each `on` transition that an event method
+    triggers and that has one."""
+    for on in on_transitions(state_machine):
+        if on.method.accept.HasField("response"):
+            yield on.method.accept.response
+
+
 def calls(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
@@ -1117,21 +1151,25 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     ]
     guard_methods = {inline.method for inline in all_inline_guards}
     call_methods = {call.inline.method for call in calls(state_machine)}
+    response_methods = {
+        response.inline.method for response in responses(state_machine)
+    }
 
     # The methods that the state machine names, by what names them.
     methods = {
         "condition": condition_methods,
         "guard": guard_methods,
         "call": call_methods,
+        "response": response_methods,
     }
 
-    # A `condition`, a `guard` or a `call` that has no method has an
-    # empty `method` field, which was collected above as the empty
-    # string. That is not a method, so it is left out.
+    # A `condition`, a `guard`, a `call` or a `response` that has no
+    # method has an empty `method` field, which was collected above as
+    # the empty string. That is not a method, so it is left out.
     for methods_named_the_same_way in methods.values():
         methods_named_the_same_way.discard("")
 
-    # Each two of "condition", "guard" and "call", once.
+    # Each two of "condition", "guard", "call" and "response", once.
     for one, other in itertools.combinations(methods, 2):
         for method in sorted(methods[one] & methods[other]):
             problems.append(

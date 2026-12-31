@@ -10,7 +10,9 @@ message InsertRequest {
   int32 cents = 1;
 }
 
-message InsertResponse {}
+message InsertResponse {
+  int32 coins = 1;
+}
 
 message PushRequest {
   int32 force = 1;
@@ -57,6 +59,10 @@ message Turnstile {
                   description: "Count"
                   inline { method: "count" }
                 }
+              }
+              response {
+                description: "How many coins it has counted"
+                inline { method: "counted" }
               }
             }
           }

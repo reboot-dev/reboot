@@ -20,6 +20,10 @@ class KnockRequest(Model):
     times: int = Field(tag=1)
 
 
+class KnockResponse(Model):
+    times: int = Field(tag=1)
+
+
 # An error: the door is already open.
 class AlreadyOpen(Model):
     hint: str = Field(tag=1, default="")
@@ -90,7 +94,12 @@ STATE_MACHINE = text_format.Parse(
                 errors: "tests.reboot.state_machines.door_api.TooLoud"
               }
             }
-            accept {}
+            accept {
+              response {
+                description: "How many times it heard"
+                inline { method: "heard" }
+              }
+            }
           }
         }
       }
@@ -177,7 +186,7 @@ api = API(
             ),
             knock=Writer(
                 request=KnockRequest,
-                response=None,
+                response=KnockResponse,
                 errors=[TooLoud],
                 mcp=None,
             ),

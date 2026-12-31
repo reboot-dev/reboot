@@ -10,7 +10,7 @@ from reboot.api import API, Methods, Model, Type, Writer
 from reboot.pydantic_api import api_of
 from reboot.pydantic_state_machine import model_of_name, rename_events
 from reboot.aio.tests import Reboot
-from reboot.state_machines.interpreter import Rejected
+from reboot.state_machines.interpreter import Accepted, Rejected
 from tests.reboot.state_machines import door_api, door_api_pb2
 from tests.reboot.state_machines.door_api import (
     Alarmed,
@@ -19,6 +19,7 @@ from tests.reboot.state_machines.door_api import (
     DoorState,
     GetResponse,
     KnockRequest,
+    KnockResponse,
     OpenRequest,
     TooLoud,
 )
@@ -71,6 +72,14 @@ class DoorServicer(Door.singleton.Servicer):
     def is_locked(self, state: DoorState) -> bool:
         return state.locked
 
+    def heard(
+        self,
+        state: DoorState,
+        *,
+        request: KnockRequest,
+    ) -> KnockResponse:
+        return KnockResponse(times=request.times)
+
     def count(
         self,
         state: DoorState,
@@ -118,6 +127,9 @@ class DoorPerStateServicer(Door.Servicer):
 
     def is_locked(self) -> bool:
         return self.state.locked
+
+    def heard(self, *, request: KnockRequest) -> KnockResponse:
+        return KnockResponse(times=request.times)
 
     def count(self, *, request: OpenRequest) -> Optional[Alarmed]:
         self.state.times_opened += 1
@@ -366,14 +378,16 @@ class DoorTest(unittest.TestCase):
         self.assertIs(Alarmed, Door.Alarmed)
 
     def test_generated_servicer_has_each_model_by_message(self) -> None:
-        # The model of each event, and of the request of `open` and of
-        # `knock`, which are event methods.
+        # The model of each event, of the request of `open` and of
+        # `knock`, which are event methods, and of the response of
+        # `knock`, which has a `response`.
         self.assertEqual(
             {
                 door_api_pb2.Closed: Closed,
                 door_api_pb2.Alarmed: Alarmed,
                 door_api_pb2.DoorOpenRequest: OpenRequest,
                 door_api_pb2.DoorKnockRequest: KnockRequest,
+                door_api_pb2.DoorKnockResponse: KnockResponse,
             },
             Door.Servicer.__state_machine_models__,
         )
@@ -418,7 +432,7 @@ class DoorTest(unittest.TestCase):
             state=state,
         )
 
-        rejected = state_machine._run(
+        accepted_or_rejected = state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -426,7 +440,7 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorOpenRequest(by="ada"),
         )
 
-        self.assertIsNone(rejected)
+        self.assertIsInstance(accepted_or_rejected, Accepted)
         # Each is given the request as its model. The `Alarmed` that
         # `count` returned as a model is handled, and `sound` is given
         # it as a model.
@@ -451,7 +465,7 @@ class DoorTest(unittest.TestCase):
             state=state,
         )
 
-        rejected = state_machine._run(
+        accepted_or_rejected = state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -459,7 +473,7 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorOpenRequest(by="nobody"),
         )
 
-        self.assertEqual(Rejected(error=None), rejected)
+        self.assertEqual(Rejected(error=None), accepted_or_rejected)
         self.assertEqual(
             [("is_allowed", OpenRequest(by="nobody"))],
             servicer.called,
@@ -484,7 +498,7 @@ class DoorTest(unittest.TestCase):
         )
 
         # `OPEN` rejects an `open`.
-        rejected = state_machine._run(
+        accepted_or_rejected = state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -494,7 +508,7 @@ class DoorTest(unittest.TestCase):
 
         self.assertEqual(
             Rejected(error=AlreadyOpen(hint="Walk in")),
-            rejected,
+            accepted_or_rejected,
         )
         # Nothing changed.
         self.assertEqual(1, state.times_opened)
@@ -510,7 +524,7 @@ class DoorTest(unittest.TestCase):
             state=state,
         )
 
-        rejected = state_machine._run(
+        accepted_or_rejected = state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -518,7 +532,10 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorKnockRequest(times=9),
         )
 
-        self.assertEqual(Rejected(error=TooLoud(times=9)), rejected)
+        self.assertEqual(
+            Rejected(error=TooLoud(times=9)),
+            accepted_or_rejected,
+        )
         self.assertEqual("CLOSED", state_machine.status().active)
 
     def test_call_whose_guard_that_has_errors_returns_true_is_accepted(
@@ -533,7 +550,7 @@ class DoorTest(unittest.TestCase):
             state=state,
         )
 
-        rejected = state_machine._run(
+        accepted_or_rejected = state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -541,7 +558,14 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorKnockRequest(times=2),
         )
 
-        self.assertIsNone(rejected)
+        assert isinstance(accepted_or_rejected, Accepted)
+        accepted = accepted_or_rejected
+        # The response that `heard` returned as a model, as its
+        # message.
+        self.assertEqual(
+            door_api_pb2.DoorKnockResponse(times=2),
+            accepted.response,
+        )
 
     def test_aborted_of_event_method_takes_error_as_model(self) -> None:
         # What the event method raises for the error of a `reject` or
@@ -609,6 +633,12 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
             await self.door.knock(self.context, times=9)
 
         self.assertEqual(TooLoud(times=9), raised.exception.error)
+
+    async def test_call_returns_response_as_model(self) -> None:
+        self.assertEqual(
+            KnockResponse(times=2),
+            await self.door.knock(self.context, times=2),
+        )
 
 
 if __name__ == "__main__":

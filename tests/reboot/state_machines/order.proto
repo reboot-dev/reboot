@@ -10,7 +10,9 @@ message PayRequest {
   uint32 cents = 1;
 }
 
-message PayResponse {}
+message PayResponse {
+  uint32 owed_cents = 1;
+}
 
 message RefundRequest {
   uint32 cents = 1;

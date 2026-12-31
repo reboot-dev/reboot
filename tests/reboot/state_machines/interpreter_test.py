@@ -942,6 +942,139 @@ class MethodTest(unittest.TestCase):
         self.assertEqual([], servicer.asked)
 
 
+# A state machine whose call of `pay` has a response. The transition
+# for the call notes the payment, which generates a `Paid`, and
+# enters `CLOSED`, which has an `entry` action and handles the `Paid`.
+STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.Paid"
+    initial: "OPEN"
+    states {
+      name: "OPEN"
+      transitions {
+        on {
+          method {
+            name: "pay"
+            accept {
+              to: "CLOSED"
+              actions {
+                call {
+                  description: "Note"
+                  inline {
+                    method: "note"
+                    generates: "tests.reboot.state_machines.Paid"
+                  }
+                }
+              }
+              response {
+                description: "What is still owed"
+                inline { method: "still_owed" }
+              }
+            }
+          }
+        }
+      }
+      transitions { on { method { name: "refund" accept {} } } }
+    }
+    states {
+      name: "CLOSED"
+      entry {
+        actions { call { description: "Close" inline { method: "close" } } }
+      }
+      transitions {
+        on {
+          event {
+            name: "tests.reboot.state_machines.Paid"
+            accept {
+              actions {
+                call { description: "Thank" inline { method: "thank" } }
+              }
+            }
+          }
+        }
+      }
+    }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class ServicerThatResponds:
+    """Has `STATE_MACHINE_THAT_RESPONDS`. Each method adds its name to
+    `ran`."""
+
+    def __init__(self) -> None:
+        self.__state_machine__ = STATE_MACHINE_THAT_RESPONDS
+        self.ran: list[str] = []
+
+    def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        state_id: str,
+        state: order_pb2.Order,
+        **keywords: Any,
+    ) -> Optional[Message]:
+        self.ran.append(method)
+        match method:
+            case "note":
+                state.owed_cents -= keywords["request"].cents
+                return order_pb2.Paid(cents=keywords["request"].cents)
+            case "still_owed":
+                response = order_pb2.PayResponse(owed_cents=state.owed_cents)
+                # A change that a response makes to the state is lost.
+                state.owed_cents = 0
+                return response
+        return None
+
+
+class ResponseTest(unittest.TestCase):
+    """Tests `run` with `STATE_MACHINE_THAT_RESPONDS`."""
+
+    def test_response_is_made_once_transition_of_call_is_taken(self) -> None:
+        servicer = ServicerThatResponds()
+        state = order_pb2.Order(owed_cents=500)
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state_id="order",
+            state=state,
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="pay",
+            request=order_pb2.PayRequest(cents=200),
+        )
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
+        self.assertEqual(
+            order_pb2.PayResponse(owed_cents=300),
+            accepted.response,
+        )
+        # After the action of the transition and the `entry` action of
+        # the state that it enters, and before the event that the
+        # action generated is handled.
+        self.assertEqual(
+            ["note", "close", "still_owed", "thank"],
+            servicer.ran,
+        )
+        # What the response changed is lost.
+        self.assertEqual(300, state.owed_cents)
+
+    def test_call_whose_transition_has_no_response_has_none(self) -> None:
+        accepted_or_rejected = interpreter.run(
+            servicer=ServicerThatResponds(),
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="refund",
+            request=order_pb2.RefundRequest(cents=200),
+        )
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
+        self.assertIsNone(accepted.response)
+
+
 # A state machine whose guards combine guards. A call of `pay` in
 # `OPEN` needs `a`, then `b` or `c`, then `d`, which has `errors`. A
 # `Paid` there needs `a` or `b`.

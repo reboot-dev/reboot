@@ -71,6 +71,16 @@ class TurnstileServicer(Turnstile.Servicer):
     ) -> None:
         self.state.coins += 1
 
+    def counted(
+        self,
+        *,
+        request: turnstile_pb2.InsertRequest,
+    ) -> turnstile_pb2.InsertResponse:
+        response = turnstile_pb2.InsertResponse(coins=self.state.coins)
+        # A change that a response makes to the state is lost.
+        self.state.coins += 100
+        return response
+
 
 class EventMethodTest(unittest.IsolatedAsyncioTestCase):
     """Tests the event methods of a state machine in an application,
@@ -91,13 +101,15 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         response = await self.turnstile.Insert(self.context, cents=25)
 
-        self.assertEqual(turnstile_pb2.InsertResponse(), response)
+        # The response is made after `count`, the action of the
+        # transition.
+        self.assertEqual(turnstile_pb2.InsertResponse(coins=1), response)
 
         status = await self.turnstile.Status(self.context)
 
         self.assertEqual("UNLOCKED", status.active)
         # The action of the transition changed the state, and what the
-        # guard changed is lost.
+        # guard and the response changed is lost.
         self.assertEqual(1, (await self.turnstile.Get(self.context)).coins)
 
     async def test_event_method_fails_if_it_triggers_no_transition(
