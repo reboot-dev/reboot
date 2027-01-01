@@ -198,6 +198,7 @@ class DoorTest(unittest.TestCase):
             states {
               idle {
                 name: "CLOSED"
+                description: "The door is closed"
                 transitions {
                   on {
                     event {
@@ -264,6 +265,7 @@ class DoorTest(unittest.TestCase):
             states {
               idle {
                 name: "OPEN"
+                description: "The door is open"
                 transitions {
                   on {
                     method {

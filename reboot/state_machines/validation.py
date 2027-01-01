@@ -304,6 +304,29 @@ def _check_initial(
     return problems
 
 
+def _check_state_descriptions(
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
+    """Returns every problem with the descriptions of the states of
+    `state_machine`: each state has one."""
+    problems: list[str] = []
+
+    for hierarchical_state_name, state in (
+        states_by_hierarchical_state_name(state_machine).items()
+    ):
+        kind = state.WhichOneof("kind")
+        # A state with no kind or no name is reported as that, and
+        # there is no name to call it by here.
+        if kind is None or not name_of(state):
+            continue
+        if not getattr(state, kind).description.strip():
+            problems.append(
+                f"state `{hierarchical_state_name}` has no `description`",
+            )
+
+    return problems
+
+
 @overload
 def _check_state_names(
     *,
@@ -1397,6 +1420,7 @@ def check_state_machine(
 
     problems.extend(_check_state_names(state_machine=state_machine))
     problems.extend(_check_initial(state_machine=state_machine))
+    problems.extend(_check_state_descriptions(state_machine))
     for state in state_machine.states:
         problems.extend(
             _check_entry(

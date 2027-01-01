@@ -45,6 +45,7 @@ message Turnstile {
     states {
       idle {
         name: "LOCKED"
+        description: "Locked"
         transitions {
           on {
             method {
@@ -74,6 +75,7 @@ message Turnstile {
     states {
       idle {
         name: "UNLOCKED"
+        description: "Unlocked"
         transitions {
           on {
             method {

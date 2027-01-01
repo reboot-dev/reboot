@@ -58,6 +58,7 @@ STATE_MACHINE = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
+        description: "The door is closed"
         transitions {
           on {
             method {
@@ -106,6 +107,7 @@ STATE_MACHINE = text_format.Parse(
     states {
       interruptible {
         name: "OPEN"
+        description: "The door is open"
         initial: "QUIET"
         exit {
           actions {
@@ -155,12 +157,13 @@ STATE_MACHINE = text_format.Parse(
             to: "ALARMED"
           }
         }
-        states { idle { name: "QUIET" } }
+        states { idle { name: "QUIET" description: "Quiet" } }
       }
     }
     states {
       idle {
         name: "ALARMED"
+        description: "The alarm has gone off"
         final: true
         entry {
           actions {

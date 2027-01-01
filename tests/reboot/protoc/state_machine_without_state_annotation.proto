@@ -15,7 +15,7 @@ message Note {
   // TESTS: only a Reboot state can have a state machine.
   option (rbt.v1alpha1.state_machine) = {
     initial: "DRAFT"
-    states { idle { name: "DRAFT" } }
+    states { idle { name: "DRAFT" description: "Draft" } }
   };
   Text text = 1;
 }

@@ -53,6 +53,7 @@ message Order {
     states {
       idle {
         name: "OPEN"
+        description: "Not finished yet"
         exit {
           actions {
             call {
@@ -137,6 +138,7 @@ message Order {
     states {
       idle {
         name: "CLOSED"
+        description: "Finished"
         entry {
           actions {
             call {

@@ -68,6 +68,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -80,6 +81,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   idle {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     transitions {
                       on {
                         event {
@@ -90,10 +92,14 @@ class TransitionTest(unittest.TestCase):
                     }
                   }
                 }
-                states { idle { name: "SHIPPING" } }
+                states {
+                  idle { name: "SHIPPING" description: "Being shipped" }
+                }
               }
             }
-            states { idle { name: "CANCELLED" final: true } }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -125,6 +131,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -137,6 +144,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   idle {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     transitions {
                       on {
                         event {
@@ -147,10 +155,14 @@ class TransitionTest(unittest.TestCase):
                     }
                   }
                 }
-                states { idle { name: "SHIPPING" } }
+                states {
+                  idle { name: "SHIPPING" description: "Being shipped" }
+                }
               }
             }
-            states { idle { name: "CANCELLED" final: true } }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -174,6 +186,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -186,6 +199,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   idle {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     transitions {
                       on {
                         event {
@@ -196,10 +210,14 @@ class TransitionTest(unittest.TestCase):
                     }
                   }
                 }
-                states { idle { name: "SHIPPING" } }
+                states {
+                  idle { name: "SHIPPING" description: "Being shipped" }
+                }
               }
             }
-            states { idle { name: "CANCELLED" final: true } }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -233,6 +251,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -242,11 +261,17 @@ class TransitionTest(unittest.TestCase):
                     }
                   }
                 }
-                states { idle { name: "PAYING" } }
+                states {
+                  idle { name: "PAYING" description: "Waiting for payment" }
+                }
               }
             }
-            states { idle { name: "CHARGING" } }
-            states { idle { name: "CANCELLED" final: true } }
+            states {
+              idle { name: "CHARGING" description: "Charging the card" }
+            }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
 
@@ -290,6 +315,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -302,6 +328,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   idle {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     transitions {
                       on {
                         event {
@@ -312,11 +339,19 @@ class TransitionTest(unittest.TestCase):
                     }
                   }
                 }
-                states { idle { name: "SHIPPING" } }
-                states { idle { name: "DELIVERED" final: true } }
+                states {
+                  idle { name: "SHIPPING" description: "Being shipped" }
+                }
+                states {
+                  idle {
+                    name: "DELIVERED" description: "Delivered" final: true
+                  }
+                }
               }
             }
-            states { idle { name: "CANCELLED" final: true } }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -337,6 +372,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event {
@@ -361,9 +397,9 @@ class TransitionTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" } }
-            states { idle { name: "PARTLY_PAID" } }
-            states { idle { name: "REFUNDING" } }
+            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states { idle { name: "PARTLY_PAID" description: "Paid in part" } }
+            states { idle { name: "REFUNDING" description: "Being refunded" } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -397,6 +433,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event {
@@ -421,9 +458,9 @@ class TransitionTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" } }
-            states { idle { name: "PARTLY_PAID" } }
-            states { idle { name: "REFUNDING" } }
+            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states { idle { name: "PARTLY_PAID" description: "Paid in part" } }
+            states { idle { name: "REFUNDING" description: "Being refunded" } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -453,6 +490,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event {
@@ -467,7 +505,7 @@ class TransitionTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" } }
+            states { idle { name: "SHIPPING" description: "Being shipped" } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -489,6 +527,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -498,6 +537,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   idle {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     transitions {
                       on {
                         event {
@@ -516,11 +556,13 @@ class TransitionTest(unittest.TestCase):
                     }
                   }
                 }
-                states { idle { name: "SHIPPING" } }
+                states {
+                  idle { name: "SHIPPING" description: "Being shipped" }
+                }
               }
             }
-            states { idle { name: "REFUNDING" } }
-            states { idle { name: "CLOSED" } }
+            states { idle { name: "REFUNDING" description: "Being refunded" } }
+            states { idle { name: "CLOSED" description: "Finished" } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -550,6 +592,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event {
@@ -603,6 +646,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "CLOSED"
+                description: "Finished"
                 transitions {
                   on {
                     event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
@@ -613,6 +657,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -622,6 +667,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   interruptible {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     initial: "WAITING"
                     transitions {
                       on {
@@ -634,6 +680,7 @@ class TransitionTest(unittest.TestCase):
                     states {
                       idle {
                         name: "WAITING"
+                        description: "Waiting"
                         transitions {
                           on {
                             event {
@@ -644,7 +691,9 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "CHARGING" } }
+                    states {
+                      idle { name: "CHARGING" description: "Charging the card" }
+                    }
                   }
                 }
               }
@@ -685,6 +734,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "CLOSED"
+                description: "Finished"
                 transitions {
                   on {
                     event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
@@ -695,6 +745,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -704,6 +755,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   interruptible {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     initial: "WAITING"
                     transitions {
                       on {
@@ -716,6 +768,7 @@ class TransitionTest(unittest.TestCase):
                     states {
                       idle {
                         name: "WAITING"
+                        description: "Waiting"
                         transitions {
                           on {
                             event {
@@ -726,7 +779,9 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "CHARGING" } }
+                    states {
+                      idle { name: "CHARGING" description: "Charging the card" }
+                    }
                   }
                 }
               }
@@ -767,6 +822,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "CLOSED"
+                description: "Finished"
                 transitions {
                   on {
                     event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
@@ -777,6 +833,7 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 transitions {
                   on {
@@ -786,6 +843,7 @@ class TransitionTest(unittest.TestCase):
                 states {
                   interruptible {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     initial: "WAITING"
                     transitions {
                       on {
@@ -798,6 +856,7 @@ class TransitionTest(unittest.TestCase):
                     states {
                       idle {
                         name: "WAITING"
+                        description: "Waiting"
                         transitions {
                           on {
                             event {
@@ -808,7 +867,9 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "CHARGING" } }
+                    states {
+                      idle { name: "CHARGING" description: "Charging the card" }
+                    }
                   }
                 }
               }
@@ -848,6 +909,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -862,8 +924,10 @@ class TransitionTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" } }
-            states { idle { name: "CANCELLED" final: true } }
+            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
         transition = maybe_when_transition(
@@ -895,6 +959,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -909,8 +974,10 @@ class TransitionTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" } }
-            states { idle { name: "CANCELLED" final: true } }
+            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
         transition = maybe_when_transition(
@@ -932,6 +999,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -946,8 +1014,10 @@ class TransitionTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" } }
-            states { idle { name: "CANCELLED" final: true } }
+            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -977,6 +1047,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
+                description: "Not handled yet"
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -984,7 +1055,7 @@ class TransitionTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" } }
+            states { idle { name: "SHIPPING" description: "Being shipped" } }
             """,
         )
         transition = maybe_when_transition(
@@ -1009,6 +1080,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PAUSED"
+                description: "Paused"
                 transitions {
                   on {
                     event {
@@ -1022,10 +1094,12 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 states {
                   interruptible {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     initial: "WAITING"
                     transitions {
                       on {
@@ -1038,6 +1112,7 @@ class TransitionTest(unittest.TestCase):
                     states {
                       idle {
                         name: "WAITING"
+                        description: "Waiting"
                         transitions {
                           on {
                             event {
@@ -1048,16 +1123,20 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "CHARGING" } }
+                    states {
+                      idle { name: "CHARGING" description: "Charging the card" }
+                    }
                   }
                 }
                 states {
                   interruptible {
                     name: "SHIPPING"
+                    description: "Being shipped"
                     initial: "PACKING"
                     states {
                       idle {
                         name: "PACKING"
+                        description: "Being packed"
                         transitions {
                           on {
                             event {
@@ -1068,7 +1147,9 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "LABELLING" } }
+                    states {
+                      idle { name: "LABELLING" description: "Being labelled" }
+                    }
                   }
                 }
               }
@@ -1113,6 +1194,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PAUSED"
+                description: "Paused"
                 transitions {
                   on {
                     event {
@@ -1126,10 +1208,12 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 states {
                   interruptible {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     initial: "WAITING"
                     transitions {
                       on {
@@ -1142,6 +1226,7 @@ class TransitionTest(unittest.TestCase):
                     states {
                       idle {
                         name: "WAITING"
+                        description: "Waiting"
                         transitions {
                           on {
                             event {
@@ -1152,16 +1237,20 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "CHARGING" } }
+                    states {
+                      idle { name: "CHARGING" description: "Charging the card" }
+                    }
                   }
                 }
                 states {
                   interruptible {
                     name: "SHIPPING"
+                    description: "Being shipped"
                     initial: "PACKING"
                     states {
                       idle {
                         name: "PACKING"
+                        description: "Being packed"
                         transitions {
                           on {
                             event {
@@ -1172,7 +1261,9 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "LABELLING" } }
+                    states {
+                      idle { name: "LABELLING" description: "Being labelled" }
+                    }
                   }
                 }
               }
@@ -1212,6 +1303,7 @@ class TransitionTest(unittest.TestCase):
             states {
               idle {
                 name: "PAUSED"
+                description: "Paused"
                 transitions {
                   on { event { name: "shop.v1.Resumed" accept { to: "OPEN" } } }
                 }
@@ -1220,10 +1312,12 @@ class TransitionTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
+                description: "Not finished yet"
                 initial: "PAYING"
                 states {
                   interruptible {
                     name: "PAYING"
+                    description: "Waiting for payment"
                     initial: "WAITING"
                     transitions {
                       on {
@@ -1236,6 +1330,7 @@ class TransitionTest(unittest.TestCase):
                     states {
                       idle {
                         name: "WAITING"
+                        description: "Waiting"
                         transitions {
                           on {
                             event {
@@ -1246,16 +1341,20 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "CHARGING" } }
+                    states {
+                      idle { name: "CHARGING" description: "Charging the card" }
+                    }
                   }
                 }
                 states {
                   interruptible {
                     name: "SHIPPING"
+                    description: "Being shipped"
                     initial: "PACKING"
                     states {
                       idle {
                         name: "PACKING"
+                        description: "Being packed"
                         transitions {
                           on {
                             event {
@@ -1266,7 +1365,9 @@ class TransitionTest(unittest.TestCase):
                         }
                       }
                     }
-                    states { idle { name: "LABELLING" } }
+                    states {
+                      idle { name: "LABELLING" description: "Being labelled" }
+                    }
                   }
                 }
               }

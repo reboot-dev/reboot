@@ -278,7 +278,8 @@ message StateMachine {
   message Idle {
     // Unique among its siblings.
     string name = 1;
-    optional string description = 2;
+    // Required.
+    string description = 2;
     Entry entry = 3;
     Exit exit = 4;
     repeated Transition transitions = 5;
@@ -300,7 +301,8 @@ message StateMachine {
 
     // Unique among its siblings.
     string name = 1;
-    optional string description = 2;
+    // Required.
+    string description = 2;
     Entry entry = 3;
     Exit exit = 4;
     // The state this one is entered at. Required.
@@ -324,7 +326,8 @@ message StateMachine {
 
     // Unique among its siblings.
     string name = 1;
-    optional string description = 2;
+    // Required.
+    string description = 2;
     Entry entry = 3;
     Exit exit = 4;
     // The state this one is entered at. Required.

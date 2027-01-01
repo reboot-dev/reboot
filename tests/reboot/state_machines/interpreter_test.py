@@ -23,6 +23,7 @@ STATE_MACHINE = text_format.Parse(
     states {
       interruptible {
         name: "OPEN"
+        description: "Not finished yet"
         initial: "UNPAID"
         entry {
           actions {
@@ -37,6 +38,7 @@ STATE_MACHINE = text_format.Parse(
         states {
           idle {
             name: "UNPAID"
+            description: "Not paid yet"
             entry {
               actions {
                 call { description: "Enter" inline { method: "enter_unpaid" } }
@@ -90,6 +92,7 @@ STATE_MACHINE = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
+        description: "Finished"
         entry {
           actions {
             call { description: "Enter" inline { method: "enter_closed" } }
@@ -567,6 +570,7 @@ class RunTest(unittest.TestCase):
             states {
               idle {
                 name: "OPEN"
+                description: "Not finished yet"
                 entry {
                   actions {
                     generate {
@@ -624,6 +628,7 @@ class RunTest(unittest.TestCase):
             states {
               idle {
                 name: "OPEN"
+                description: "Not finished yet"
                 transitions {
                   when {
                     description: "Cancelled"
@@ -668,6 +673,7 @@ class RunTest(unittest.TestCase):
             states {
               idle {
                 name: "OPEN"
+                description: "Not finished yet"
                 transitions {
                   when {
                     description: "Cancelled"
@@ -705,6 +711,7 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     states {
       idle {
         name: "OPEN"
+        description: "Not finished yet"
         transitions {
           on {
             event {
@@ -718,6 +725,7 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
+        description: "Finished"
         final: true
         entry {
           actions {
@@ -782,6 +790,7 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
     states {
       idle {
         name: "OPEN"
+        description: "Not finished yet"
         transitions {
           on {
             event {
@@ -809,8 +818,8 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
         }
       }
     }
-    states { idle { name: "CLOSED" } }
-    states { idle { name: "VOID" } }
+    states { idle { name: "CLOSED" description: "Finished" } }
+    states { idle { name: "VOID" description: "Void" } }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -919,6 +928,7 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
     states {
       idle {
         name: "OPEN"
+        description: "Not finished yet"
         transitions {
           on {
             method {
@@ -948,6 +958,7 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
+        description: "Finished"
         entry {
           actions { call { description: "Close" inline { method: "close" } } }
         }
@@ -1056,6 +1067,7 @@ STATE_MACHINE_THAT_COMBINES_GUARDS = text_format.Parse(
     states {
       idle {
         name: "OPEN"
+        description: "Not finished yet"
         transitions {
           on {
             method {
@@ -1101,7 +1113,7 @@ STATE_MACHINE_THAT_COMBINES_GUARDS = text_format.Parse(
         }
       }
     }
-    states { idle { name: "CLOSED" } }
+    states { idle { name: "CLOSED" description: "Finished" } }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -1219,6 +1231,7 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
     states {
       idle {
         name: "OPEN"
+        description: "Not finished yet"
         transitions {
           on {
             method {
@@ -1244,6 +1257,7 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
+        description: "Finished"
         transitions {
           on {
             method {
@@ -1411,6 +1425,7 @@ STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
     states {
       idle {
         name: "OPEN"
+        description: "Not finished yet"
         entry {
           actions {
             call { description: "Enter" inline { method: "enter_open" } }
@@ -1437,7 +1452,7 @@ STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
         }
       }
     }
-    states { idle { name: "CLOSED" } }
+    states { idle { name: "CLOSED" description: "Finished" } }
     """,
     state_machine_pb2.StateMachine(),
 )
