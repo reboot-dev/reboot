@@ -294,18 +294,18 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-              }
-            }
             states {
               idle {
                 name: "PENDING"
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "SHIPPED" } } }
+                }
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
+                  }
                 }
               }
             }
@@ -314,22 +314,6 @@ class ValidationTest(unittest.TestCase):
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
-
-    def test_a_transition_of_a_state_machine_is_an_on_or_a_when(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            transitions {}
-            states { idle { name: "PENDING" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "a transition of the state machine is neither an `on` nor a "
-                "`when`"
-            ],
-        )
 
     def test_a_transition_of_a_state_is_an_on_or_a_when(self) -> None:
         state_machine = make_state_machine(
@@ -356,20 +340,6 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_an_on_of_a_state_machine_has_an_event(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            transitions { on { event { accept { to: "CANCELLED" } } } }
-            states { idle { name: "PENDING" } }
-            states { idle { name: "CANCELLED" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            ["an `on` transition of the state machine has no `event`"],
-        )
-
     def test_an_on_of_a_state_has_an_event(self) -> None:
         state_machine = make_state_machine(
             """
@@ -386,25 +356,6 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             ["an `on` transition of state `PENDING` has no `event`"],
-        )
-
-    def test_a_when_of_a_state_machine_has_a_description(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            transitions {
-              when {
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-              }
-            }
-            states { idle { name: "PENDING" } }
-            states { idle { name: "CANCELLED" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            ["a `when` transition of the state machine has no `description`"],
         )
 
     def test_a_when_of_a_state_has_a_description(self) -> None:
@@ -429,20 +380,6 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             ["a `when` transition of state `PENDING` has no `description`"],
-        )
-
-    def test_a_when_of_a_state_machine_has_a_condition(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            transitions { when { description: "Cancelled" to: "CANCELLED" } }
-            states { idle { name: "PENDING" } }
-            states { idle { name: "CANCELLED" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            ["a `when` transition of the state machine has no `condition`"],
         )
 
     def test_a_when_of_a_state_has_a_condition(self) -> None:
@@ -593,25 +530,29 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Cancelled"
             initial: "PENDING"
-            transitions {
-              on {
-                event {
-                  name: "shop.v1.Cancelled"
-                  guard {}
-                  accept { to: "CANCELLED" }
+            states {
+              idle {
+                name: "PENDING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      guard {}
+                      accept { to: "CANCELLED" }
+                    }
+                  }
                 }
               }
             }
-            states { idle { name: "PENDING" } }
             states { idle { name: "CANCELLED" } }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the `guard` of an `on` transition of the state machine has no "
+                "the `guard` of an `on` transition of state `PENDING` has no "
                 "`description`",
-                "the `guard` of an `on` transition of the state machine has no "
+                "the `guard` of an `on` transition of state `PENDING` has no "
                 "`method`",
             ],
         )
@@ -621,16 +562,18 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Opened"
             initial: "PENDING"
-            transitions { on { event { name: "shop.v1.Opened" accept {} } } }
-            entry {
-              actions {
-                call { description: "Open" inline { method: "open" } }
-              }
-            }
             states {
               idle {
                 name: "PENDING"
-                entry { actions { generate { event: "shop.v1.Opened" } } }
+                entry {
+                  actions {
+                    call { description: "Open" inline { method: "open" } }
+                  }
+                  actions { generate { event: "shop.v1.Opened" } }
+                }
+                transitions {
+                  on { event { name: "shop.v1.Opened" accept {} } }
+                }
               }
             }
             """,
@@ -669,22 +612,6 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_an_entry_of_a_state_machine_says_what_it_does(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            entry { actions {} }
-            states { idle { name: "PENDING" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "an action of the `entry` of the state machine is neither a "
-                "`call` nor a `generate`"
-            ],
-        )
-
     def test_an_entry_of_a_state_says_what_it_does(self) -> None:
         state_machine = make_state_machine(
             """
@@ -710,37 +637,21 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Left"
             initial: "PENDING"
-            transitions { on { event { name: "shop.v1.Left" accept {} } } }
-            exit {
-              actions {
-                call { description: "Close" inline { method: "close" } }
-              }
-            }
             states {
               idle {
                 name: "PENDING"
-                exit { actions { generate { event: "shop.v1.Left" } } }
+                exit {
+                  actions {
+                    call { description: "Close" inline { method: "close" } }
+                  }
+                  actions { generate { event: "shop.v1.Left" } }
+                }
+                transitions { on { event { name: "shop.v1.Left" accept {} } } }
               }
             }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
-
-    def test_an_exit_of_a_state_machine_says_what_it_does(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            exit { actions {} }
-            states { idle { name: "PENDING" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "an action of the `exit` of the state machine is neither a "
-                "`call` nor a `generate`"
-            ],
-        )
 
     def test_an_exit_of_a_state_says_what_it_does(self) -> None:
         state_machine = make_state_machine(
@@ -768,15 +679,6 @@ class ValidationTest(unittest.TestCase):
             events: "shop.v1.Refunded"
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-                actions { generate { event: "shop.v1.Refunded" } }
-              }
-            }
             states {
               idle {
                 name: "PENDING"
@@ -794,6 +696,17 @@ class ValidationTest(unittest.TestCase):
                         }
                       }
                     }
+                  }
+                }
+                transitions {
+                  on { event { name: "shop.v1.Refunded" accept {} } }
+                }
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
+                    actions { generate { event: "shop.v1.Refunded" } }
                   }
                 }
               }
@@ -836,22 +749,26 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-                actions {}
+            states {
+              idle {
+                name: "PENDING"
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
+                    actions {}
+                  }
+                }
               }
             }
-            states { idle { name: "PENDING" } }
             states { idle { name: "CANCELLED" } }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "an action of a `when` transition of the state machine is "
+                "an action of a `when` transition of state `PENDING` is "
                 "neither a `call` nor a `generate`"
             ],
         )
@@ -880,16 +797,22 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            exit {
-              actions { call { description: " " inline { method: "close" } } }
+            states {
+              idle {
+                name: "PENDING"
+                exit {
+                  actions {
+                    call { description: " " inline { method: "close" } }
+                  }
+                }
+              }
             }
-            states { idle { name: "PENDING" } }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "in an `exit` of the state machine: the `call` has no "
+                "in an `exit` of state `PENDING`: the `call` has no "
                 "`description`"
             ],
         )
@@ -930,22 +853,26 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-                actions { call { inline { method: "refund" } } }
+            states {
+              idle {
+                name: "PENDING"
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
+                    actions { call { inline { method: "refund" } } }
+                  }
+                }
               }
             }
-            states { idle { name: "PENDING" } }
             states { idle { name: "CANCELLED" } }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "in a `when` transition of the state machine: the `call` has "
+                "in a `when` transition of state `PENDING`: the `call` has "
                 "no `description`"
             ],
         )
@@ -971,13 +898,17 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            exit { actions { call { description: "Close" } } }
-            states { idle { name: "PENDING" } }
+            states {
+              idle {
+                name: "PENDING"
+                exit { actions { call { description: "Close" } } }
+              }
+            }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
-            ["in an `exit` of the state machine: the `call` has no `method`"],
+            ["in an `exit` of state `PENDING`: the `call` has no `method`"],
         )
 
     def test_a_generate_in_an_entry_has_an_event(self) -> None:
@@ -1053,22 +984,26 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-                actions { generate {} }
+            states {
+              idle {
+                name: "PENDING"
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
+                    actions { generate {} }
+                  }
+                }
               }
             }
-            states { idle { name: "PENDING" } }
             states { idle { name: "CANCELLED" } }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "in a `when` transition of the state machine: the `generate` "
+                "in a `when` transition of state `PENDING`: the `generate` "
                 "has no `event`"
             ],
         )
@@ -1096,13 +1031,25 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             events: "shop.v1.Refunded"
-            initial: "CANCELLED"
-            transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
+            initial: "PAYING"
+            states {
+              idle {
+                name: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Refunded"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
+              }
+            }
             states {
               idle {
                 name: "CANCELLED"
-                final: true
                 entry { actions { generate { event: "shop.v1.Refunded" } } }
+                final: true
               }
             }
             """,
@@ -1116,12 +1063,23 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             events: "shop.v1.Refunded"
-            initial: "CANCELLED"
-            transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
+            initial: "PAYING"
+            states {
+              idle {
+                name: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Refunded"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
+              }
+            }
             states {
               idle {
                 name: "CANCELLED"
-                final: true
                 entry {
                   actions {
                     call {
@@ -1130,6 +1088,7 @@ class ValidationTest(unittest.TestCase):
                     }
                   }
                 }
+                final: true
               }
             }
             """,
@@ -1145,12 +1104,23 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             events: "shop.v1.Refunded"
-            initial: "CANCELLED"
-            transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
+            initial: "PAYING"
+            states {
+              idle {
+                name: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Refunded"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
+              }
+            }
             states {
               idle {
                 name: "CANCELLED"
-                final: true
                 entry {
                   actions { generate { event: "shop.v1.Refunded" } }
                   actions {
@@ -1160,6 +1130,7 @@ class ValidationTest(unittest.TestCase):
                     }
                   }
                 }
+                final: true
               }
             }
             """,
@@ -1167,53 +1138,6 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             ["state `CANCELLED` is final and cannot generate an event"],
-        )
-
-    def test_the_state_machine_has_no_exit_that_generates(self) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.Refunded"
-            initial: "CANCELLED"
-            transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
-            exit { actions { generate { event: "shop.v1.Refunded" } } }
-            states { idle { name: "CANCELLED" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "the state machine cannot generate an event in an `exit`: it "
-                "is in a final state by then, so no transition fires for "
-                "the event"
-            ],
-        )
-
-    def test_the_state_machine_has_no_exit_with_call_that_may_generate(
-        self,
-    ) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.Refunded"
-            initial: "CANCELLED"
-            transitions { on { event { name: "shop.v1.Refunded" accept {} } } }
-            exit {
-              actions {
-                call {
-                  description: "Refund"
-                  inline { method: "refund" generates: "shop.v1.Refunded" }
-                }
-              }
-            }
-            states { idle { name: "CANCELLED" } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "the state machine cannot generate an event in an `exit`: it "
-                "is in a final state by then, so no transition fires for "
-                "the event"
-            ],
         )
 
     def test_a_final_state_has_no_exit(self) -> None:
@@ -1245,12 +1169,23 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             events: "shop.v1.Left"
-            initial: "CANCELLED"
-            transitions { on { event { name: "shop.v1.Left" accept {} } } }
+            initial: "PAYING"
+            states {
+              idle {
+                name: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Left"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
+              }
+            }
             states {
               idle {
                 name: "CANCELLED"
-                final: true
                 exit {
                   actions {
                     call {
@@ -1260,6 +1195,7 @@ class ValidationTest(unittest.TestCase):
                   }
                   actions { generate { event: "shop.v1.Left" } }
                 }
+                final: true
               }
             }
             """,
@@ -1321,11 +1257,11 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions { on { event { name: "shop.v1.Left" accept {} } } }
             states {
               idle {
                 name: "PENDING"
                 exit { actions { generate { event: "shop.v1.Left" } } }
+                transitions { on { event { name: "shop.v1.Left" accept {} } } }
               }
             }
             """,
@@ -1343,9 +1279,6 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions {
-              on { event { name: "shop.v1.PaidInFull" accept {} } }
-            }
             states {
               idle {
                 name: "PENDING"
@@ -1367,6 +1300,9 @@ class ValidationTest(unittest.TestCase):
                     }
                   }
                 }
+                transitions {
+                  on { event { name: "shop.v1.PaidInFull" accept {} } }
+                }
               }
             }
             """,
@@ -1383,14 +1319,17 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions {
-              on {
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
-              }
-            }
             states {
               idle {
                 name: "PENDING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
                 transitions {
                   on {
                     event {
@@ -1556,7 +1495,8 @@ class ValidationTest(unittest.TestCase):
                     transitions {
                       on {
                         event {
-                          name: "shop.v1.Created" accept { to: "WAITING" }
+                          name: "shop.v1.Created"
+                          accept { to: "WAITING" }
                         }
                       }
                     }
@@ -1603,22 +1543,26 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELED"
+            states {
+              idle {
+                name: "PENDING"
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELED"
+                  }
+                }
               }
             }
-            states { idle { name: "PENDING" } }
             states { idle { name: "CANCELLED" } }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "`to: \"CANCELED\"` of a `when` transition of the "
-                "state machine is not the hierarchical state name of a state"
+                "`to: \"CANCELED\"` of a `when` transition of state "
+                "`PENDING` is not the hierarchical state name of a state"
             ],
         )
 
@@ -2917,50 +2861,6 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
-    def test_a_transition_of_the_state_machine_leads_to_a_state(self) -> None:
-        state_machine = make_state_machine(
-            """
-            initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-              }
-            }
-            states { idle { name: "PENDING" } }
-            states { idle { name: "CANCELLED" final: true } }
-            """,
-        )
-        self.assertEqual(check_state_machine(state_machine), [])
-
-    def test_a_final_state_inherits_no_transition_of_the_state_machine(
-        self,
-    ) -> None:
-        # The state machine is only ever in `DONE`, which is final, so
-        # its `when` transition never fires.
-        state_machine = make_state_machine(
-            """
-            initial: "DONE"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-              }
-            }
-            states { idle { name: "DONE" final: true } }
-            states { idle { name: "CANCELLED" final: true } }
-            """,
-        )
-        self.assertEqual(
-            check_state_machine(state_machine),
-            [
-                "state `CANCELLED` is unreachable: no `initial` and no "
-                "transition that can fire leads to it",
-            ],
-        )
-
     def test_a_final_state_inherits_no_transition_of_a_state(self) -> None:
         # `CLOSED` is only ever in `CLOSED/ARCHIVED`, which is final,
         # so the `on` transition of `CLOSED` never fires.
@@ -3028,19 +2928,23 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "isCancelled" } }
+            states {
+              idle {
+                name: "PENDING"
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "isCancelled" } }
+                  }
+                }
               }
             }
-            states { idle { name: "PENDING" } }
             """,
         )
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the `condition` of a `when` transition of the state machine "
+                "the `condition` of a `when` transition of state `PENDING` "
                 "has the method `isCancelled`, which is not in snake case, "
                 "as `is_paid_in_full` is",
             ],
@@ -3101,12 +3005,6 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-              }
-            }
             states {
               idle {
                 name: "PENDING"
@@ -3127,6 +3025,12 @@ class ValidationTest(unittest.TestCase):
                         }
                       }
                     }
+                  }
+                }
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
                   }
                 }
               }

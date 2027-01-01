@@ -20,9 +20,6 @@ STATE_MACHINE = text_format.Parse(
     events: "tests.reboot.state_machines.Refunded"
     events: "tests.reboot.state_machines.Settled"
     initial: "OPEN"
-    entry {
-      actions { call { description: "Open" inline { method: "open" } } }
-    }
     states {
       interruptible {
         name: "OPEN"
@@ -217,9 +214,6 @@ class Servicer:
             return order_pb2.Refunded(cents=overpaid_cents)
         return None
 
-    def open(self, state: order_pb2.Order) -> None:
-        self.called.append(("open",))
-
     def enter_open(self, state: order_pb2.Order) -> None:
         self.called.append(("enter_open",))
 
@@ -283,10 +277,9 @@ class RunTest(unittest.TestCase):
         )
         # The status that `run` was given is left as it was.
         self.assertEqual(state_machine_pb2.Status(), status)
-        # The `entry` of the state machine, and then that of each state
-        # that is entered, outermost first.
+        # The `entry` of each state that is entered, outermost first.
         self.assertEqual(
-            [("open",), ("enter_open",), ("enter_unpaid",)],
+            [("enter_open",), ("enter_unpaid",)],
             servicer.called,
         )
 
@@ -294,11 +287,6 @@ class RunTest(unittest.TestCase):
         state_machine = text_format.Parse(
             """
             events: "tests.reboot.state_machines.Paid"
-            transitions {
-              on {
-                event { name: "tests.reboot.state_machines.Paid" accept {} }
-              }
-            }
             """,
             state_machine_pb2.StateMachine(),
         )
@@ -465,7 +453,7 @@ class RunTest(unittest.TestCase):
             event=order_pb2.Paid(cents=100),
         )
 
-        self.assertEqual(["order-1"] * 4, servicer.state_ids)
+        self.assertEqual(["order-1"] * 3, servicer.state_ids)
 
     def test_event_that_state_has_no_transition_for_is_rejected(self) -> None:
         servicer = Servicer()
@@ -558,7 +546,6 @@ class RunTest(unittest.TestCase):
 
         self.assertEqual(
             [
-                ("open",),
                 ("enter_open",),
                 ("enter_unpaid",),
                 ("exit_unpaid",),
@@ -709,16 +696,12 @@ class RunTest(unittest.TestCase):
         )
 
 
-# A state machine with a final state: it has an `exit` of its own and
-# the final state `CLOSED`, which a `Paid` takes `OPEN` to. A `Refunded`
-# takes `OPEN` to `REVIEW`, and so into `REVIEW/DONE`, which is a final
-# state within a state.
+# A state machine with the final state `CLOSED`, which a `Paid` takes
+# `OPEN` to.
 STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     """
     events: "tests.reboot.state_machines.Paid"
-    events: "tests.reboot.state_machines.Refunded"
     initial: "OPEN"
-    exit { actions { call { description: "Void" inline { method: "void" } } } }
     states {
       idle {
         name: "OPEN"
@@ -727,14 +710,6 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
             event {
               name: "tests.reboot.state_machines.Paid"
               accept { to: "CLOSED" }
-            }
-          }
-        }
-        transitions {
-          on {
-            event {
-              name: "tests.reboot.state_machines.Refunded"
-              accept { to: "REVIEW" }
             }
           }
         }
@@ -751,13 +726,6 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
         }
       }
     }
-    states {
-      interruptible {
-        name: "REVIEW"
-        initial: "DONE"
-        states { idle { name: "DONE" final: true } }
-      }
-    }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -766,9 +734,7 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
 class RunFinalStateTest(unittest.TestCase):
     """Tests `run` with `STATE_MACHINE_WITH_FINAL_STATE` and a `Servicer`."""
 
-    def test_state_machine_that_enters_final_state_of_its_own_is_exited(
-        self,
-    ) -> None:
+    def test_final_state_is_entered(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
         accepted_or_rejected = interpreter.run(
@@ -785,11 +751,9 @@ class RunFinalStateTest(unittest.TestCase):
             state_machine_pb2.Status(active="CLOSED"),
             accepted.status,
         )
-        # The `entry` of `CLOSED`, and then the `exit` of the
-        # state machine.
-        self.assertEqual([("enter_closed",), ("void",)], servicer.called)
+        self.assertEqual([("enter_closed",)], servicer.called)
 
-    def test_state_machine_in_final_state_is_not_exited_again(self) -> None:
+    def test_final_state_rejects_event(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
         accepted_or_rejected = interpreter.run(
@@ -804,27 +768,6 @@ class RunFinalStateTest(unittest.TestCase):
         self.assertEqual(
             interpreter.Rejected(error=None),
             accepted_or_rejected,
-        )
-        self.assertEqual([], servicer.called)
-
-    def test_final_state_within_state_does_not_exit_state_machine(
-        self,
-    ) -> None:
-        servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
-
-        accepted_or_rejected = interpreter.run(
-            servicer=servicer,
-            state_id="order",
-            state=order_pb2.Order(),
-            status=state_machine_pb2.Status(active="OPEN"),
-            event=order_pb2.Refunded(cents=1),
-        )
-
-        assert isinstance(accepted_or_rejected, interpreter.Accepted)
-        accepted = accepted_or_rejected
-        self.assertEqual(
-            state_machine_pb2.Status(active="REVIEW/DONE"),
-            accepted.status,
         )
         self.assertEqual([], servicer.called)
 

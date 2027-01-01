@@ -55,9 +55,6 @@ STATE_MACHINE = text_format.Parse(
     events: "tests.reboot.state_machines.door_api.Closed"
     events: "tests.reboot.state_machines.door_api.Alarmed"
     initial: "CLOSED"
-    exit {
-      actions { call { description: "Report" inline { method: "report" } } }
-    }
     states {
       idle {
         name: "CLOSED"
@@ -161,7 +158,17 @@ STATE_MACHINE = text_format.Parse(
         states { idle { name: "QUIET" } }
       }
     }
-    states { idle { name: "ALARMED" final: true } }
+    states {
+      idle {
+        name: "ALARMED"
+        final: true
+        entry {
+          actions {
+            call { description: "Report" inline { method: "report" } }
+          }
+        }
+      }
+    }
     """,
     state_machine_pb2.StateMachine(),
 )

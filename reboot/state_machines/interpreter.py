@@ -60,9 +60,8 @@ def _transitions(
     are looked at to find the one that fires.
 
     A state has its own transitions and inherits those of each state
-    it is within and of the state machine, so that is the order,
-    innermost state first, each in the order written. A final state
-    has none and inherits none."""
+    it is within, so that is the order, innermost state first, each in
+    the order written. A final state has none and inherits none."""
     states = states_by_hierarchical_state_name(state_machine)
 
     if is_final(states[hierarchical_state_name]):
@@ -75,7 +74,6 @@ def _transitions(
         transitions.extend(
             transitions_of(states[active_hierarchical_state_name]),
         )
-    transitions.extend(state_machine.transitions)
 
     return transitions
 
@@ -593,10 +591,8 @@ def _enter_state(
 ) -> list[Message]:
     """Enters the state of `state_machine` that has
     `hierarchical_state_name`: runs each action of its `entry`, in
-    order. If it is a final state of the state machine itself, the
-    state machine is then exited. Returns each event that an action
-    generated."""
-    generated_events = _run_actions(
+    order. Returns each event that an action generated."""
+    return _run_actions(
         entry_of(
             states_by_hierarchical_state_name(state_machine)
             [hierarchical_state_name],
@@ -605,27 +601,6 @@ def _enter_state(
         state_id=state_id,
         state=state,
     )
-
-    if _is_final_state_of_state_machine(
-        state_machine,
-        hierarchical_state_name,
-    ):
-        # No action of a final state returns an event, so there is
-        # nothing left for the state machine to do.
-        assert len(generated_events) == 0
-
-        # Exit the state machine: run each action of its `exit`, in
-        # order. None of them returns an event.
-        generated_events = _run_actions(
-            state_machine.exit.actions,
-            servicer=servicer,
-            state_id=state_id,
-            state=state,
-        )
-
-        assert len(generated_events) == 0
-
-    return generated_events
 
 
 def _exit_state(
@@ -650,25 +625,6 @@ def _exit_state(
     )
 
 
-def _is_final_state_of_state_machine(
-    state_machine: state_machine_pb2.StateMachine,
-    hierarchical_state_name: str,
-) -> bool:
-    """Returns whether the state that has `hierarchical_state_name` is
-    a final state of `state_machine` itself, rather than one within
-    another state."""
-    superstate_names = hierarchical_state_name_and_superstate_names(
-        hierarchical_state_name,
-    )[1:]
-
-    states = states_by_hierarchical_state_name(state_machine)
-
-    return (
-        len(superstate_names) == 0 and
-        is_final(states[hierarchical_state_name])
-    )
-
-
 def _start(
     state_machine: state_machine_pb2.StateMachine,
     *,
@@ -678,21 +634,13 @@ def _start(
     status: state_machine_pb2.Status,
 ) -> tuple[state_machine_pb2.Status, list[Message]]:
     """Starts `state_machine`, which has states and, as `status` says, has
-    not started: enters the state machine, and then its `initial` and on
-    into the states within that, outermost first. A state machine that
-    has entered a final state of its own by then is exited.
+    not started: enters its `initial` and on into the states within
+    that, outermost first.
 
     Returns the status that the state machine then has, which is that
     of `status` with the innermost of the states that were entered as
     the state that is active, and each event that an action generated.
     """
-    generated_events = _run_actions(
-        state_machine.entry.actions,
-        servicer=servicer,
-        state_id=state_id,
-        state=state,
-    )
-
     entered = [state_machine.initial] + _entered_substates(
         state_machine,
         state_machine.initial,
@@ -700,6 +648,7 @@ def _start(
         history=status.history,
     )
 
+    generated_events: list[Message] = []
     for hierarchical_state_name in entered:
         generated_events.extend(
             _enter_state(
@@ -737,8 +686,7 @@ def _take_transition(
     it is an `on` transition: exits each state that it exits,
     innermost first, runs each of its actions, and enters each state
     that it enters, outermost first. Only an action of an `on`
-    transition is given `event` or `request`. A state machine that has
-    entered a final state of its own by then is exited.
+    transition is given `event` or `request`.
 
     Returns the status that the state machine then has, which is
     `status` itself if the transition left it as it is: that of

@@ -56,24 +56,11 @@ def rename_events(
 
     def rename_entries_exits_and_transitions(
         state: (
-            state_machine_pb2.StateMachine |
             state_machine_pb2.StateMachine.Interruptible.State |
             state_machine_pb2.StateMachine.Uninterruptible.State
         ),
     ) -> None:
-        # The state machine holds these itself, and a state in its kind.
-        if isinstance(state, state_machine_pb2.StateMachine):
-            entry_actions = state.entry.actions
-            exit_actions = state.exit.actions
-            transitions = state.transitions
-            substates = state.states
-        else:
-            entry_actions = entry_of(state).actions
-            exit_actions = exit_of(state).actions
-            transitions = transitions_of(state)
-            substates = substates_of(state)
-
-        for entry_action in entry_actions:
+        for entry_action in entry_of(state).actions:
             if entry_action.HasField("call"):
                 rename_call(entry_action.call)
             elif entry_action.HasField("generate"):
@@ -81,7 +68,7 @@ def rename_events(
                     entry_action.generate.event,
                 )
 
-        for exit_action in exit_actions:
+        for exit_action in exit_of(state).actions:
             if exit_action.HasField("call"):
                 rename_call(exit_action.call)
             elif exit_action.HasField("generate"):
@@ -89,7 +76,7 @@ def rename_events(
                     exit_action.generate.event,
                 )
 
-        for transition in transitions:
+        for transition in transitions_of(state):
             if transition.HasField("on"):
                 on = transition.on
                 # Only an `on` that an event triggers names an event.
@@ -105,7 +92,7 @@ def rename_events(
                 elif action.HasField("generate"):
                     action.generate.event = renamed(action.generate.event)
 
-        for substate in substates:
+        for substate in substates_of(state):
             rename_entries_exits_and_transitions(substate)
 
     renamed_state_machine = state_machine_pb2.StateMachine()
@@ -115,7 +102,8 @@ def rename_events(
     del renamed_state_machine.events[:]
     renamed_state_machine.events.extend(events)
 
-    rename_entries_exits_and_transitions(renamed_state_machine)
+    for state in renamed_state_machine.states:
+        rename_entries_exits_and_transitions(state)
 
     return renamed_state_machine
 

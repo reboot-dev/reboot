@@ -65,15 +65,18 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions {
-              on {
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
-              }
-            }
             states {
               interruptible {
                 name: "OPEN"
                 initial: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
                 states {
                   idle {
                     name: "PAYING"
@@ -119,15 +122,18 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions {
-              on {
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
-              }
-            }
             states {
               interruptible {
                 name: "OPEN"
                 initial: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
                 states {
                   idle {
                     name: "PAYING"
@@ -157,7 +163,7 @@ class TransitionTest(unittest.TestCase):
         )
         self.assertEqual(Rejected(error=None), on_or_rejected)
 
-    def test_a_state_inherits_the_transitions_of_the_state_machine(
+    def test_a_state_inherits_the_transitions_of_the_state_it_is_within(
         self,
     ) -> None:
         state_machine = make_state_machine(
@@ -165,15 +171,18 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions {
-              on {
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
-              }
-            }
             states {
               interruptible {
                 name: "OPEN"
                 initial: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
                 states {
                   idle {
                     name: "PAYING"
@@ -278,15 +287,18 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Paid"
             events: "shop.v1.Cancelled"
             initial: "OPEN"
-            transitions {
-              on {
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
-              }
-            }
             states {
               interruptible {
                 name: "OPEN"
                 initial: "PAYING"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept { to: "CANCELLED" }
+                    }
+                  }
+                }
                 states {
                   idle {
                     name: "PAYING"
@@ -301,6 +313,7 @@ class TransitionTest(unittest.TestCase):
                   }
                 }
                 states { idle { name: "SHIPPING" } }
+                states { idle { name: "DELIVERED" final: true } }
               }
             }
             states { idle { name: "CANCELLED" final: true } }
@@ -308,7 +321,7 @@ class TransitionTest(unittest.TestCase):
         )
         on_or_rejected = maybe_on_transition(
             state_machine,
-            hierarchical_state_name="CANCELLED",
+            hierarchical_state_name="OPEN/DELIVERED",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
             state_id="order",
@@ -473,11 +486,6 @@ class TransitionTest(unittest.TestCase):
             events: "shop.v1.Cancelled"
             events: "shop.v1.Paid"
             initial: "OPEN"
-            transitions {
-              on {
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
-              }
-            }
             states {
               interruptible {
                 name: "OPEN"
@@ -513,7 +521,6 @@ class TransitionTest(unittest.TestCase):
             }
             states { idle { name: "REFUNDING" } }
             states { idle { name: "CLOSED" } }
-            states { idle { name: "CANCELLED" final: true } }
             """,
         )
         on_or_rejected = maybe_on_transition(
@@ -534,76 +541,6 @@ class TransitionTest(unittest.TestCase):
         )
         self.assertEqual(exited, ["OPEN/PAYING", "OPEN"])
         self.assertEqual(entered, ["REFUNDING"])
-
-    def test_the_on_of_a_state_fires_before_that_of_the_state_machine(
-        self,
-    ) -> None:
-        state_machine = make_state_machine(
-            """
-            events: "shop.v1.Cancelled"
-            events: "shop.v1.Paid"
-            initial: "OPEN"
-            transitions {
-              on {
-                event { name: "shop.v1.Cancelled" accept { to: "CANCELLED" } }
-              }
-            }
-            states {
-              interruptible {
-                name: "OPEN"
-                initial: "PAYING"
-                transitions {
-                  on {
-                    event { name: "shop.v1.Cancelled" accept { to: "CLOSED" } }
-                  }
-                }
-                states {
-                  idle {
-                    name: "PAYING"
-                    transitions {
-                      on {
-                        event {
-                          name: "shop.v1.Cancelled"
-                          accept { to: "REFUNDING" }
-                        }
-                      }
-                    }
-                    transitions {
-                      on {
-                        event {
-                          name: "shop.v1.Paid"
-                          accept { to: "OPEN/SHIPPING" }
-                        }
-                      }
-                    }
-                  }
-                }
-                states { idle { name: "SHIPPING" } }
-              }
-            }
-            states { idle { name: "REFUNDING" } }
-            states { idle { name: "CLOSED" } }
-            states { idle { name: "CANCELLED" final: true } }
-            """,
-        )
-        on_or_rejected = maybe_on_transition(
-            state_machine,
-            hierarchical_state_name="OPEN/SHIPPING",
-            event=shop_pb2.Cancelled(),
-            servicer=Servicer(),
-            state_id="order",
-            state=None,
-        )
-        assert isinstance(on_or_rejected, state_machine_pb2.StateMachine.On)
-        on = on_or_rejected
-        exited, entered = states_exited_and_entered_from_transition(
-            state_machine,
-            hierarchical_state_name="OPEN/SHIPPING",
-            transition=on,
-            history={},
-        )
-        self.assertEqual(exited, ["OPEN/SHIPPING", "OPEN"])
-        self.assertEqual(entered, ["CLOSED"])
 
     def test_a_transition_without_a_to_exits_and_enters_nothing(self) -> None:
         state_machine = make_state_machine(
@@ -908,19 +845,19 @@ class TransitionTest(unittest.TestCase):
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-              }
-            }
             states {
               idle {
                 name: "PENDING"
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
+                  }
+                }
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
                   }
                 }
               }
@@ -955,19 +892,19 @@ class TransitionTest(unittest.TestCase):
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-              }
-            }
             states {
               idle {
                 name: "PENDING"
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
+                  }
+                }
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
                   }
                 }
               }
@@ -986,25 +923,25 @@ class TransitionTest(unittest.TestCase):
         self.assertIsNone(transition)
 
     def test_a_when_is_passed_over_for_an_event(self) -> None:
-        # The `when` transition of the state machine is not one that an
-        # event fires, whatever its `condition`.
+        # The `when` transition of `PENDING` is not one that an event
+        # fires, whatever its `condition`.
         state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
             initial: "PENDING"
-            transitions {
-              when {
-                description: "Cancelled"
-                condition { inline { method: "is_cancelled" } }
-                to: "CANCELLED"
-              }
-            }
             states {
               idle {
                 name: "PENDING"
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
+                  }
+                }
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
                   }
                 }
               }

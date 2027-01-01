@@ -17,8 +17,7 @@ import "google/protobuf/struct.proto";
 //
 // The state machine has states, each of a kind: an `Idle`, an
 // `Interruptible` or an `Uninterruptible`. `initial` names the state
-// it is entered at, and its `transitions` are inherited by every
-// state.
+// it is entered at.
 message StateMachine {
   // What a `When` waits on: a fact about the state.
   message Condition {
@@ -336,19 +335,8 @@ message StateMachine {
   // The state that the state machine is entered at.
   string initial = 1;
   repeated Uninterruptible.State states = 2;
-  // Inherited by every state.
-  repeated Transition transitions = 3;
-  // What the state machine itself does when it starts, as a state does
-  // when it is entered, and what it does when it is exited, which it
-  // is when a final state of its own, rather than one within another
-  // state, has been entered.
-  //
-  // TODO: show these in whatever the dashboard draws of a state
-  // machine, beside those of its states.
-  Entry entry = 4;
-  Exit exit = 5;
   // Every event the state machine mentions.
-  repeated string events = 6;
+  repeated string events = 3;
 }
 
 // Where a state machine is: what is kept of it between events.

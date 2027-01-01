@@ -390,16 +390,6 @@ def _check_state_names(
     return problems
 
 
-@overload
-def _check_transitions(
-    *,
-    state_machine: state_machine_pb2.StateMachine,
-    all_hierarchical_state_names: frozenset[str],
-) -> list[str]:
-    ...
-
-
-@overload
 def _check_transitions(
     *,
     state: (
@@ -409,21 +399,8 @@ def _check_transitions(
     hierarchical_state_name: str,
     all_hierarchical_state_names: frozenset[str],
 ) -> list[str]:
-    ...
-
-
-def _check_transitions(
-    *,
-    state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: (
-        state_machine_pb2.StateMachine.Interruptible.State |
-        state_machine_pb2.StateMachine.Uninterruptible.State | None
-    ) = None,
-    hierarchical_state_name: Optional[str] = None,
-    all_hierarchical_state_names: frozenset[str],
-) -> list[str]:
-    """Returns every problem with the transitions of `state_machine`, or
-    of `state`, and of every state within it: each transition is an
+    """Returns every problem with the transitions of `state` and of
+    every state within it: each transition is an
     `on` or a `when`, an `on` has an event and its guard, if it has
     one, names a method, a `when` has a description and a condition
     that names a method, each by a name that a method can have, each
@@ -432,16 +409,10 @@ def _check_transitions(
     hierarchical state name of a state. `hierarchical_state_name` is
     that of `state`, and `all_hierarchical_state_names` are those of
     every state of the state machine."""
-    # `subject` is what a message calls the state machine or the state.
-    if state_machine is not None:
-        subject = "the state machine"
-        transitions = state_machine.transitions
-        substates = state_machine.states
-    else:
-        assert state is not None and hierarchical_state_name is not None
-        subject = f"state `{hierarchical_state_name}`"
-        transitions = transitions_of(state)
-        substates = substates_of(state)
+    # `subject` is what a message calls the state.
+    subject = f"state `{hierarchical_state_name}`"
+    transitions = transitions_of(state)
+    substates = substates_of(state)
 
     problems: list[str] = []
 
@@ -646,15 +617,6 @@ def _check_transitions(
     return problems
 
 
-@overload
-def _check_entry(
-    *,
-    state_machine: state_machine_pb2.StateMachine,
-) -> list[str]:
-    ...
-
-
-@overload
 def _check_entry(
     *,
     state: (
@@ -663,31 +625,13 @@ def _check_entry(
     ),
     hierarchical_state_name: str,
 ) -> list[str]:
-    ...
-
-
-def _check_entry(
-    *,
-    state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: (
-        state_machine_pb2.StateMachine.Interruptible.State |
-        state_machine_pb2.StateMachine.Uninterruptible.State | None
-    ) = None,
-    hierarchical_state_name: Optional[str] = None,
-) -> list[str]:
-    """Returns every problem with the `entry` of `state_machine`, or of
-    `state`, and of every state within it: each action of it is a
-    `call` or a `generate`. `hierarchical_state_name` is that of `state`."""
-    # `subject` is what a message calls the state machine or the state.
-    if state_machine is not None:
-        subject = "the state machine"
-        entry_actions = state_machine.entry.actions
-        substates = state_machine.states
-    else:
-        assert state is not None and hierarchical_state_name is not None
-        subject = f"state `{hierarchical_state_name}`"
-        entry_actions = entry_of(state).actions
-        substates = substates_of(state)
+    """Returns every problem with the `entry` of `state` and of every
+    state within it: each action of it is a `call` or a `generate`.
+    `hierarchical_state_name` is that of `state`."""
+    # `subject` is what a message calls the state.
+    subject = f"state `{hierarchical_state_name}`"
+    entry_actions = entry_of(state).actions
+    substates = substates_of(state)
 
     problems: list[str] = []
 
@@ -719,15 +663,6 @@ def _check_entry(
     return problems
 
 
-@overload
-def _check_exit(
-    *,
-    state_machine: state_machine_pb2.StateMachine,
-) -> list[str]:
-    ...
-
-
-@overload
 def _check_exit(
     *,
     state: (
@@ -736,33 +671,13 @@ def _check_exit(
     ),
     hierarchical_state_name: str,
 ) -> list[str]:
-    ...
-
-
-def _check_exit(
-    *,
-    state_machine: Optional[state_machine_pb2.StateMachine] = None,
-    state: (
-        state_machine_pb2.StateMachine.Interruptible.State |
-        state_machine_pb2.StateMachine.Uninterruptible.State | None
-    ) = None,
-    hierarchical_state_name: Optional[str] = None,
-) -> list[str]:
-    """Returns every problem with the `exit` of `state_machine`, or of
-    `state`, and of every state within it: each action of it is a
-    `call` or a `generate`, and none of the state machine's own
-    generates an event.
+    """Returns every problem with the `exit` of `state` and of every
+    state within it: each action of it is a `call` or a `generate`.
     `hierarchical_state_name` is that of `state`."""
-    # `subject` is what a message calls the state machine or the state.
-    if state_machine is not None:
-        subject = "the state machine"
-        exit_actions = state_machine.exit.actions
-        substates = state_machine.states
-    else:
-        assert state is not None and hierarchical_state_name is not None
-        subject = f"state `{hierarchical_state_name}`"
-        exit_actions = exit_of(state).actions
-        substates = substates_of(state)
+    # `subject` is what a message calls the state.
+    subject = f"state `{hierarchical_state_name}`"
+    exit_actions = exit_of(state).actions
+    substates = substates_of(state)
 
     problems: list[str] = []
 
@@ -779,19 +694,6 @@ def _check_exit(
                     f"an action of the `exit` of {subject} is neither a "
                     "`call` nor a `generate`",
                 )
-
-    # The state machine is exited when it has entered a final state of
-    # its own, and a final state has no transitions: none would fire
-    # for an event that is generated then.
-    if state_machine is not None and any(
-        action.HasField("generate") or
-        (action.HasField("call") and len(action.call.inline.generates) > 0)
-        for action in exit_actions
-    ):
-        problems.append(
-            "the state machine cannot generate an event in an `exit`: it is "
-            "in a final state by then, so no transition fires for the event",
-        )
 
     for substate in substates:
         problems.extend(
@@ -913,9 +815,8 @@ def hierarchical_state_name_and_superstate_names(
 def _entry_actions(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Entry.Action]:
-    """Yields every action of the `entry` of `state_machine` and of
-    every state within it."""
-    yield from state_machine.entry.actions
+    """Yields every action of the `entry` of every state of
+    `state_machine`."""
     for state in _states_and_substates(state_machine.states):
         yield from entry_of(state).actions
 
@@ -923,9 +824,8 @@ def _entry_actions(
 def _exit_actions(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Exit.Action]:
-    """Yields every action of the `exit` of `state_machine` and of
-    every state within it."""
-    yield from state_machine.exit.actions
+    """Yields every action of the `exit` of every state of
+    `state_machine`."""
     for state in _states_and_substates(state_machine.states):
         yield from exit_of(state).actions
 
@@ -933,9 +833,7 @@ def _exit_actions(
 def _transitions(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Transition]:
-    """Yields every transition of `state_machine` and of every state
-    within it."""
-    yield from state_machine.transitions
+    """Yields every transition of every state of `state_machine`."""
     for state in _states_and_substates(state_machine.states):
         yield from transitions_of(state)
 
@@ -1450,10 +1348,9 @@ def _check_states_are_reachable(
                 )
 
             # A state that is not final has its own transitions and
-            # inherits those of every state it is within, and of the
-            # state machine, so each of them can fire.
-            transitions = list(state_machine.transitions)
-            transitions.extend(transitions_of(state))
+            # inherits those of every state it is within, so each of
+            # them can fire.
+            transitions = list(transitions_of(state))
             for hierarchical_superstate_name in hierarchical_superstate_names:
                 transitions.extend(
                     transitions_of(states[hierarchical_superstate_name]),
@@ -1500,19 +1397,43 @@ def check_state_machine(
 
     problems.extend(_check_state_names(state_machine=state_machine))
     problems.extend(_check_initial(state_machine=state_machine))
-    problems.extend(_check_entry(state_machine=state_machine))
-    problems.extend(_check_exit(state_machine=state_machine))
-    problems.extend(
-        _check_transitions(
-            state_machine=state_machine,
-            all_hierarchical_state_names=frozenset(
-                _hierarchical_state_names(
-                    state_machine.states,
+    for state in state_machine.states:
+        problems.extend(
+            _check_entry(
+                state=state,
+                hierarchical_state_name=make_hierarchical_state_name(
+                    name_of(state),
                     hierarchical_superstate_name=None,
                 ),
             ),
+        )
+    for state in state_machine.states:
+        problems.extend(
+            _check_exit(
+                state=state,
+                hierarchical_state_name=make_hierarchical_state_name(
+                    name_of(state),
+                    hierarchical_superstate_name=None,
+                ),
+            ),
+        )
+    all_hierarchical_state_names = frozenset(
+        _hierarchical_state_names(
+            state_machine.states,
+            hierarchical_superstate_name=None,
         ),
     )
+    for state in state_machine.states:
+        problems.extend(
+            _check_transitions(
+                state=state,
+                hierarchical_state_name=make_hierarchical_state_name(
+                    name_of(state),
+                    hierarchical_superstate_name=None,
+                ),
+                all_hierarchical_state_names=all_hierarchical_state_names,
+            ),
+        )
     for state in state_machine.states:
         problems.extend(
             _check_final(
