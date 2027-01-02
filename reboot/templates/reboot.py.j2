@@ -3672,23 +3672,22 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted | IMPORT_reboot_state_machines_interpreter.Rejected]:
             """Runs the state machine of the state that has `state_id`,
             with the methods of
-            `servicer`, on `state` as the method has left it: it
-            starts if it has not started, and the call of `method`
-            with `request`, if
-            there is one, is handled, by at most one transition. A
-            task is scheduled to take the next one if there is
+            `servicer`, on `state` as the method has left it: the call
+            of `method` with `request`, if
+            there is one, is handled, by at most one transition, after
+            the state machine starts if it has not started. A
+            task is scheduled to start it if there is no call and it
+            has not started, or to take the next transition if there is
             one. Returns a `Rejected` if the call was
             rejected, and then nothing has changed, an `Accepted` if it
             was accepted, and `None` if there is no call."""
             accepted: IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted] = None
 
             if method is None or request is None:
-                status = IMPORT_reboot_state_machines_interpreter.run(
-                    servicer=servicer,
-                    state_id=state_id,
-                    state=state,
-                    status=self._status,
-                )
+                # Without a call there is nothing to handle here: the
+                # task that is scheduled below starts the state machine
+                # and takes its transitions.
+                status: IMPORT_typing.Optional[rbt.v1alpha1.state_machines.state_machine_pb2.Status] = None
             else:
                 accepted_or_rejected = IMPORT_reboot_state_machines_interpreter.run(
                     servicer=servicer,
@@ -3778,13 +3777,20 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             state_id: str,
             state: {{ state.proto.name }}.State,
         ) -> None:
-            """Schedules the task that takes the next transition of
-            the state machine, unless the state machine has settled
-            or the task is scheduled already."""
+            """Schedules the task that starts the state machine or
+            takes its next transition, unless the state machine has
+            started and settled or the task is scheduled already."""
             if self._status.run_scheduled:
                 return
 
-            if self._is_settled(
+            # A state machine that has an `initial` and has not started
+            # is started by the task.
+            has_yet_to_start = (
+                not self._status.HasField("active") and
+                servicer.__state_machine__.WhichOneof("start") == "initial"
+            )
+
+            if not has_yet_to_start and self._is_settled(
                 servicer=servicer,
                 state_id=state_id,
                 state=state,

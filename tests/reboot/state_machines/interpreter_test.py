@@ -313,6 +313,30 @@ class RunTest(unittest.TestCase):
             servicer.called,
         )
 
+    def test_next_transition_of_state_machine_that_has_not_started_starts_it(
+        self,
+    ) -> None:
+        servicer = Servicer()
+        status = state_machine_pb2.Status()
+
+        status_after = interpreter.run_next(
+            servicer=servicer,
+            state_id="order",
+            # The `when` transition of `OPEN/UNPAID` would fire, and
+            # is left for the next transition.
+            state=order_pb2.Order(owed_cents=500, cancelled=True),
+            status=status,
+        )
+
+        self.assertEqual(
+            state_machine_pb2.Status(active="OPEN/UNPAID"),
+            status_after,
+        )
+        self.assertEqual(
+            [("enter_open",), ("enter_unpaid",)],
+            servicer.called,
+        )
+
     def test_state_machine_without_states_does_nothing(self) -> None:
         state_machine = text_format.Parse(
             """
@@ -1726,6 +1750,21 @@ class FactoryTest(unittest.TestCase):
         # No factory after the first that decides the call is tried.
         self.assertEqual(["pays_in_full", "close"], servicer.ran)
         self.assertIsNone(accepted.response)
+
+    def test_next_transition_does_not_start_state_machine_with_factories(
+        self,
+    ) -> None:
+        servicer = ServicerWithFactories()
+
+        status_after = interpreter.run_next(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(),
+        )
+
+        self.assertIsNone(status_after)
+        self.assertEqual([], servicer.ran)
 
     def test_factory_runs_its_actions_and_then_enters_down_to_its_to(
         self,

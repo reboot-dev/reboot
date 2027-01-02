@@ -155,6 +155,14 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
         self.context = self.rbt.create_external_context(name=self.id())
         self.order, _ = await Order.Create(self.context, "order")
 
+        # `Create` is a writer, so the state machine is started by a
+        # transaction of its own, once `Create` has returned.
+        async for status, _ in self.order.reactively().StatusFromReader(
+            self.context,
+        ):
+            if status == OPEN:
+                break
+
     async def asyncTearDown(self) -> None:
         await self.rbt.stop()
 

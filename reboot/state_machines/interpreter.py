@@ -992,16 +992,31 @@ def run_next(
     taken from the queue; one that no transition fires for is dropped.
     Each event that an action generated is queued.
 
+    A state machine that has not started and has an `initial` starts
+    there, and takes no transition.
+
     Returns the status that the state machine then has, or `None` if
     that is `status`, which is left as it is."""
     state_machine: state_machine_pb2.StateMachine = (
         servicer.__state_machine__
     )
 
-    # A state machine that has not started has nothing that could
-    # fire.
     if not status.HasField("active"):
-        return None
+        # Only a call of a factory starts a state machine that has
+        # factories, and one without states has nothing to start.
+        if state_machine.WhichOneof("start") != "initial":
+            return None
+
+        status, generated_events = _start(
+            state_machine,
+            state_machine.initial,
+            servicer=servicer,
+            state_id=state_id,
+            state=state,
+            status=status,
+        )
+
+        return _queue_events(status, generated_events)
 
     given_status = status
 
