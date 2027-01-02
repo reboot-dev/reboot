@@ -12,6 +12,10 @@ class GetResponse(Model):
     times_opened: int = Field(tag=1, default=0)
 
 
+class CreateRequest(Model):
+    starts_open: bool = Field(tag=1, default=False)
+
+
 class OpenRequest(Model):
     by: str = Field(tag=1)
 
@@ -42,7 +46,9 @@ class Alarmed(Model):
     pass
 
 
-# The state machine of a door. It is `CLOSED` until a call of `open`,
+# The state machine of a door, which `create`, a factory, starts: at
+# `OPEN` for a door that starts open, and at `CLOSED` otherwise. It is
+# `CLOSED` until a call of `open`,
 # and then `OPEN` until a `Closed`. A door that is locked while it is
 # `OPEN` is `ALARMED`, which is final. While it is `OPEN` it rejects
 # an `open` with `AlreadyOpen`, and while it is `CLOSED` its guard
@@ -54,7 +60,20 @@ STATE_MACHINE = text_format.Parse(
     """
     events: "tests.reboot.state_machines.door_api.Closed"
     events: "tests.reboot.state_machines.door_api.Alarmed"
-    initial: "CLOSED"
+    factories {
+      methods {
+        name: "create"
+        guard {
+          description: "The door starts open"
+          inline { method: "starts_open" }
+        }
+        accept { to: "OPEN" }
+      }
+      methods {
+        name: "create"
+        accept { to: "CLOSED" }
+      }
+    }
     states {
       idle {
         name: "CLOSED"
@@ -182,7 +201,7 @@ api = API(
         state_machine=STATE_MACHINE,
         methods=Methods(
             create=Writer(
-                request=None,
+                request=CreateRequest,
                 response=None,
                 factory=True,
                 mcp=None,

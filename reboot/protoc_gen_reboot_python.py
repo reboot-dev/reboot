@@ -39,6 +39,7 @@ from reboot.state_machines.validation import (
     calls,
     errors_of_inline_guard,
     event_methods,
+    factory_methods,
     inline_guards,
     maybe_guard_of_on,
     on_transitions,
@@ -317,7 +318,11 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                 ):
                     state_machine_event_models[message.name] = index
 
-            for method in sorted(event_methods(state_machine)):
+            # A factory method is an event method that creates the
+            # state.
+            for method in sorted(
+                event_methods(state_machine) | factory_methods(state_machine),
+            ):
                 rpc = rpcs_by_method[method]
                 if (
                     from_pydantic and
@@ -439,6 +444,88 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         if event_or_request_type not in event_or_request_types:
                             event_or_request_types.append(
                                 event_or_request_type,
+                            )
+
+            # What each factory adds: the methods that its guard and
+            # its response name, and the type of the request that
+            # those and its calls are given.
+            for factory in (
+                state_machine.factories.methods
+                if state_machine is not None else []
+            ):
+                rpc = rpcs_by_method[factory.name]
+                request_type = self._python_type_from_proto_type(
+                    rpc.input_type,
+                )
+                if factory.name in state_machine_event_method_request_models:
+                    request_type = f"{state.proto.name}.{rpc.name}Request"
+
+                for factory_inline in inline_guards(factory.guard):
+                    # A factory that has no guard has an empty one.
+                    if not factory_inline.method:
+                        continue
+                    state_machine_guard = state_machine_guards.setdefault(
+                        factory_inline.method,
+                        PythonStateMachineGuard(
+                            event_types=[],
+                            request_types=[],
+                        ),
+                    )
+                    if request_type not in state_machine_guard.request_types:
+                        state_machine_guard.request_types.append(request_type)
+                    for error in factory_inline.errors:
+                        # An error of a Pydantic API is named as its
+                        # model is imported, which is its type.
+                        error_type = (
+                            error if from_pydantic else
+                            self._python_type_from_proto_type(
+                                self.pool.FindMessageTypeByName(error),
+                            )
+                        )
+                        error_types = state_machine_guard_errors.setdefault(
+                            factory_inline.method,
+                            [],
+                        )
+                        if error_type not in error_types:
+                            error_types.append(error_type)
+
+                if factory.accept.HasField("response"):
+                    response_type = self._python_type_from_proto_type(
+                        rpc.output_type,
+                    )
+                    # A response of a Pydantic API that is a model is
+                    # that model.
+                    if (
+                        from_pydantic and
+                        self._analyze_has_non_none_request_or_response(
+                            rpc.output_type,
+                            from_pydantic,
+                        )
+                    ):
+                        state_machine_event_method_response_models[
+                            factory.name] = response_type
+                        response_type = (
+                            f"{state.proto.name}.{rpc.name}Response"
+                        )
+                    state_machine_response = state_machine_responses.setdefault(
+                        factory.accept.response.inline.method,
+                        PythonStateMachineResponse(
+                            request_types=[],
+                            response_type=response_type,
+                        ),
+                    )
+                    if request_type not in state_machine_response.request_types:
+                        state_machine_response.request_types.append(
+                            request_type,
+                        )
+
+                for action in factory.accept.actions:
+                    if action.WhichOneof("action") == "call":
+                        state_machine_call = state_machine_calls[
+                            action.call.inline.method]
+                        if request_type not in state_machine_call.request_types:
+                            state_machine_call.request_types.append(
+                                request_type,
                             )
 
         return PythonState(

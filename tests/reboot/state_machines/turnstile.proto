@@ -6,6 +6,17 @@ import "google/protobuf/empty.proto";
 import "rbt/v1alpha1/options.proto";
 import "rbt/v1alpha1/state_machines/state_machine.proto";
 
+message CreateRequest {
+  // How many coins the turnstile has counted already.
+  int32 coins = 1;
+  bool unlocked = 2;
+  bool out_of_order = 3;
+}
+
+message CreateResponse {
+  int32 coins = 1;
+}
+
 message InsertRequest {
   int32 cents = 1;
 }
@@ -25,13 +36,21 @@ message AlreadyUnlocked {
   string hint = 1;
 }
 
+// An error: the turnstile is out of order.
+message OutOfOrder {}
+
 // An error: the turnstile was pushed with too much force.
 message TooHard {
   int32 force = 1;
 }
 
 // A turnstile, whose state machine has transitions that the methods
-// `insert` and `push` trigger.
+// `insert` and `push` trigger, and which `create`, a factory, starts.
+//
+// A `create` of one that is out of order is rejected with
+// `OutOfOrder`, one of a turnstile that is unlocked starts it at
+// `UNLOCKED`, and any other sets the coins it has counted, starts it
+// at `LOCKED` and returns how many coins it has.
 //
 // It is `LOCKED` until an `insert` of at least 25 cents, which it
 // counts, and then `UNLOCKED`, where it is rotating, until a `push`.
@@ -41,7 +60,40 @@ message Turnstile {
   option (rbt.v1alpha1.state) = {
   };
   option (rbt.v1alpha1.state_machine) = {
-    initial: "LOCKED"
+    factories {
+      methods {
+        name: "create"
+        guard {
+          description: "It is out of order"
+          inline { method: "is_out_of_order" }
+        }
+        reject { error: "tests.reboot.state_machines.OutOfOrder" }
+      }
+      methods {
+        name: "create"
+        guard {
+          description: "It starts unlocked"
+          inline { method: "starts_unlocked" }
+        }
+        accept { to: "UNLOCKED" }
+      }
+      methods {
+        name: "create"
+        accept {
+          to: "LOCKED"
+          actions {
+            call {
+              description: "Set the coins"
+              inline { method: "set_coins" }
+            }
+          }
+          response {
+            description: "How many coins it has"
+            inline { method: "has_coins" }
+          }
+        }
+      }
+    }
     states {
       idle {
         name: "LOCKED"
@@ -116,9 +168,11 @@ message Turnstile {
 }
 
 service TurnstileMethods {
-  rpc Create(google.protobuf.Empty) returns (google.protobuf.Empty) {
-    option (rbt.v1alpha1.method).writer = {
-      constructor: {}
+  // A factory of the state machine.
+  rpc Create(CreateRequest) returns (CreateResponse) {
+    option (rbt.v1alpha1.method) = {
+      writer: { constructor: {} },
+      errors: [ "OutOfOrder" ],
     };
   }
 

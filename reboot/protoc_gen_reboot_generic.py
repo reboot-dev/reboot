@@ -44,6 +44,7 @@ from reboot.state_machines.validation import (
     calls,
     check_state_machine,
     event_methods,
+    factory_methods,
     inline_guards,
     maybe_guard_of_on,
     on_transitions,
@@ -560,11 +561,17 @@ class RebootProtocPlugin(ProtocPlugin):
         """Checks that no method that `state_machine`, which is that of
         `state`, names is also what an RPC of `state` is as a method,
         but for an event method, which is what an RPC is as a method:
-        the RPC of a writer that is no constructor."""
+        the RPC of a writer that is no factory, or, for a factory of
+        the state machine, that is one."""
         method_names = {
             inline.method for on in on_transitions(state_machine)
             if (guard := maybe_guard_of_on(on)) is not None
             for inline in inline_guards(guard)
+        }
+        method_names |= {
+            inline.method
+            for factory in state_machine.factories.methods
+            for inline in inline_guards(factory.guard)
         }
         method_names |= {
             when.condition.inline.method
@@ -580,8 +587,11 @@ class RebootProtocPlugin(ProtocPlugin):
         # has the `response`.
         response_types: dict[str, str] = {}
 
-        # Each event method that no RPC has been found for yet.
-        event_methods_without_rpc = event_methods(state_machine)
+        # Each event method that no RPC has been found for yet. A
+        # factory method is an event method that creates the state.
+        event_methods_without_rpc = (
+            event_methods(state_machine) | factory_methods(state_machine)
+        )
 
         for service_full_name in self._proto_state(state).implements:
             try:
@@ -599,16 +609,27 @@ class RebootProtocPlugin(ProtocPlugin):
                 if rpc_method_name in event_methods_without_rpc:
                     event_methods_without_rpc.remove(rpc_method_name)
                     method_options = get_method_options(rpc)
+                    is_factory = rpc_method_name in factory_methods(
+                        state_machine,
+                    )
                     if (
                         method_options.WhichOneof('kind') != 'writer' or
-                        method_options.writer.HasField('constructor') or
-                        rpc.client_streaming or rpc.server_streaming
+                        method_options.writer.HasField('constructor')
+                        != is_factory or rpc.client_streaming or
+                        rpc.server_streaming
                     ):
+                        if is_factory:
+                            raise UserProtoError(
+                                f"The state machine of '{state.full_name}' "
+                                f"has the factory '{rpc_method_name}', so the "
+                                f"RPC '{rpc.name}' of '{service_full_name}' "
+                                "must be a writer that is a factory.",
+                            )
                         raise UserProtoError(
                             f"The state machine of '{state.full_name}' has "
                             f"the event method '{rpc_method_name}', so the "
                             f"RPC '{rpc.name}' of '{service_full_name}' must "
-                            "be a writer that is no constructor.",
+                            "be a writer that is no factory.",
                         )
                     # A call of the event method only fails with an
                     # error that its RPC declares.
@@ -628,15 +649,21 @@ class RebootProtocPlugin(ProtocPlugin):
                                 rpc,
                             ).fields
                         }
-                    for on in on_transitions(state_machine):
-                        if on.method.name != rpc_method_name:
+                    # Each `on` transition that the method triggers,
+                    # and each factory that is for the method: what
+                    # decides a call of it.
+                    on_methods = [
+                        on.method for on in on_transitions(state_machine)
+                    ] + list(state_machine.factories.methods)
+                    for on_method in on_methods:
+                        if on_method.name != rpc_method_name:
                             continue
                         # A method returns one type of response, so
                         # every event method whose `response` names it
                         # must have that type of response.
-                        if on.method.accept.HasField("response"):
+                        if on_method.accept.HasField("response"):
                             response_method = (
-                                on.method.accept.response.inline.method
+                                on_method.accept.response.inline.method
                             )
                             response_type = response_types.setdefault(
                                 response_method,
@@ -653,11 +680,11 @@ class RebootProtocPlugin(ProtocPlugin):
                                 )
                         # Each error of the guard, at any depth.
                         errors = [
-                            error for inline in inline_guards(on.method.guard)
+                            error for inline in inline_guards(on_method.guard)
                             for error in inline.errors
                         ]
-                        if on.method.HasField("reject"):
-                            errors.append(on.method.reject.error)
+                        if on_method.HasField("reject"):
+                            errors.append(on_method.reject.error)
                         for error in errors:
                             if error not in declared_errors:
                                 raise UserProtoError(
@@ -672,6 +699,22 @@ class RebootProtocPlugin(ProtocPlugin):
                                     "or of its model as it is imported.",
                                 )
 
+                # Only a factory listed in `factories` starts the state
+                # machine, so a state that any other factory creates
+                # would never start.
+                if (
+                    state_machine.WhichOneof('start') == 'factories' and
+                    rpc_method_name not in factory_methods(state_machine) and
+                    self._is_method_constructor(rpc)
+                ):
+                    raise UserProtoError(
+                        f"The state machine of '{state.full_name}' has "
+                        f"`factories`, but the factory '{rpc.name}' of "
+                        f"'{service_full_name}' is not one of them; every "
+                        "factory must be listed in `factories` so that it "
+                        "starts the state machine.",
+                    )
+
                 if rpc_method_name in method_names:
                     raise UserProtoError(
                         f"The state machine of '{state.full_name}' names the "
@@ -682,12 +725,20 @@ class RebootProtocPlugin(ProtocPlugin):
                     )
 
         for method in sorted(event_methods_without_rpc):
+            if method in factory_methods(state_machine):
+                raise UserProtoError(
+                    f"The state machine of '{state.full_name}' has the "
+                    f"factory '{method}', but '{state.full_name}' does not "
+                    "declare an RPC for it; the implementation of a factory "
+                    "is provided, but it must still be declared as an RPC "
+                    "that is a writer and a factory.",
+                )
             raise UserProtoError(
                 f"The state machine of '{state.full_name}' has the event "
                 f"method '{method}', but '{state.full_name}' does not "
                 "declare an RPC for it; the implementation of an event "
                 "method is provided, but it must still be declared as an RPC "
-                "that is a writer and not a constructor.",
+                "that is a writer and not a factory.",
             )
 
     def _check_states(

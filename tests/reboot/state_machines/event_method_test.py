@@ -20,17 +20,11 @@ class TurnstileServicer(Turnstile.Servicer):
     with `TooHard`.
 
     It has `insert` and `push`, which are the event methods of the
-    state machine, and implements neither."""
+    state machine, and `create`, which is its factory, and implements
+    none of them."""
 
     def authorizer(self):
         return allow()
-
-    async def create(
-        self,
-        context: WriterContext,
-        request: Empty,
-    ) -> Empty:
-        return Empty()
 
     async def get(
         self,
@@ -45,6 +39,34 @@ class TurnstileServicer(Turnstile.Servicer):
         request: Empty,
     ) -> state_machine_pb2.Status:
         return self.state_machine(context).status()
+
+    def is_out_of_order(
+        self,
+        *,
+        request: turnstile_pb2.CreateRequest,
+    ) -> bool:
+        return request.out_of_order
+
+    def starts_unlocked(
+        self,
+        *,
+        request: turnstile_pb2.CreateRequest,
+    ) -> bool:
+        return request.unlocked
+
+    def set_coins(
+        self,
+        *,
+        request: turnstile_pb2.CreateRequest,
+    ) -> None:
+        self.state.coins = request.coins
+
+    def has_coins(
+        self,
+        *,
+        request: turnstile_pb2.CreateRequest,
+    ) -> turnstile_pb2.CreateResponse:
+        return turnstile_pb2.CreateResponse(coins=self.state.coins)
 
     def is_enough(
         self,
@@ -95,6 +117,41 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self) -> None:
         await self.rbt.stop()
+
+    async def test_factory_starts_state_machine_at_its_to(self) -> None:
+        # The factory that `setUp` called has no guard that holds.
+        self.assertEqual(
+            state_machine_pb2.Status(active="LOCKED"),
+            await self.turnstile.Status(self.context),
+        )
+
+        # The guard of this one does.
+        unlocked, _ = await Turnstile.Create(
+            self.context,
+            "unlocked",
+            unlocked=True,
+        )
+
+        self.assertEqual(
+            state_machine_pb2.Status(active="UNLOCKED"),
+            await unlocked.Status(self.context),
+        )
+
+    async def test_factory_runs_its_actions_and_returns_response(
+        self,
+    ) -> None:
+        used, response = await Turnstile.Create(self.context, "used", coins=7)
+
+        # `set_coins`, the action of the factory, is given the request,
+        # and the response is made after it.
+        self.assertEqual(turnstile_pb2.CreateResponse(coins=7), response)
+        self.assertEqual(7, (await used.Get(self.context)).coins)
+
+    async def test_factory_fails_with_error_of_reject(self) -> None:
+        with self.assertRaises(Turnstile.CreateAborted) as raised:
+            await Turnstile.Create(self.context, "broken", out_of_order=True)
+
+        self.assertEqual(turnstile_pb2.OutOfOrder(), raised.exception.error)
 
     async def test_event_method_fires_transition_and_returns_response(
         self,

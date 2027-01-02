@@ -141,7 +141,39 @@ failure_test(
         The state machine of 'tests.reboot.protoc.Echo' has the event
         method 'reply', so the RPC 'Reply' of
         'tests.reboot.protoc.EchoMethods' must be a writer that is no
-        constructor.
+        factory.
+    """,
+)
+
+failure_test(
+    name = "state_machine_with_factory_rpc_that_is_no_factory",
+    expected_error = """
+        Error processing 'tests/reboot/protoc/state_machine_with_factory_rpc_that_is_no_factory.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has the factory
+        'reply', so the RPC 'Reply' of 'tests.reboot.protoc.EchoMethods'
+        must be a writer that is a factory.
+    """,
+)
+
+failure_test(
+    name = "state_machine_with_factory_not_in_factories",
+    expected_error = """
+        Error processing 'tests/reboot/protoc/state_machine_with_factory_not_in_factories.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has `factories`,
+        but the factory 'Restore' of 'tests.reboot.protoc.EchoMethods'
+        is not one of them; every factory must be listed in `factories`
+        so that it starts the state machine.
+    """,
+)
+
+failure_test(
+    name = "state_machine_with_factory_without_rpc",
+    expected_error = """
+        Error processing 'tests/reboot/protoc/state_machine_with_factory_without_rpc.proto':
+        The state machine of 'tests.reboot.protoc.Echo' has the factory
+        'create', but 'tests.reboot.protoc.Echo' does not declare an RPC
+        for it; the implementation of a factory is provided, but it must
+        still be declared as an RPC that is a writer and a factory.
     """,
 )
 
@@ -153,7 +185,7 @@ failure_test(
         method 'shout', but 'tests.reboot.protoc.Echo' does not declare
         an RPC for it; the implementation of an event method is
         provided, but it must still be declared as an RPC that is a
-        writer and not a constructor.
+        writer and not a factory.
     """,
 )
 

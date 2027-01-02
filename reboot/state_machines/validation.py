@@ -283,8 +283,17 @@ def _check_initial(
             )
         elif kind in ("interruptible", "uninterruptible"):
             problems.append(f"{subject} is an `{kind}` but has no states")
+    elif (
+        state_machine is not None and
+        state_machine.WhichOneof("start") == "factories"
+    ):
+        # A state machine that a factory starts has no `initial`.
+        pass
     elif not initial:
-        problems.append(f"{subject} has states but no `initial`")
+        problems.append(
+            f"{subject} has states but no `initial`" +
+            (" and no `factories`" if state_machine is not None else ""),
+        )
     elif initial not in substate_names:
         problems.append(
             f"`initial: \"{initial}\"` of {subject} is not one of its states",
@@ -506,7 +515,12 @@ def _check_transitions(
                 accept = accept_of_on(transition.on)
                 guard = maybe_guard_of_on(transition.on)
                 if guard is not None:
-                    problems.extend(_check_guard(guard, subject=subject))
+                    problems.extend(
+                        _check_guard(
+                            guard,
+                            subject=f"an `on` transition of {subject}",
+                        ),
+                    )
                 if (
                     accept.HasField("to") and
                     accept.to not in all_hierarchical_state_names
@@ -636,6 +650,132 @@ def _check_transitions(
                 all_hierarchical_state_names=all_hierarchical_state_names,
             ),
         )
+
+    return problems
+
+
+def _check_factories(
+    state_machine: state_machine_pb2.StateMachine,
+    *,
+    all_hierarchical_state_names: frozenset[str],
+) -> list[str]:
+    """Returns every problem with the factories of `state_machine`:
+    there is one, each names a method, by a name that a method can
+    have, and has an `accept` or a `reject`, a `reject` has an error,
+    an `accept` has a `to` that is the hierarchical state name of a
+    state and no `resume`, its `response`, if it has one, has a
+    description and names a method, and each of its actions is a
+    `call` or a `generate`.
+    `all_hierarchical_state_names` are those of every state of the
+    state machine."""
+    problems: list[str] = []
+
+    if state_machine.WhichOneof("start") != "factories":
+        return problems
+
+    factories = state_machine.factories.methods
+
+    if len(factories) == 0:
+        problems.append("the state machine has `factories` but no factory")
+
+    for factory in factories:
+        # `subject` is what a message calls the factory.
+        subject = f"the factory `{factory.name}`"
+        if not factory.name:
+            subject = "a factory"
+            problems.append("a factory has no `name`")
+        else:
+            problem = _method_name_problem(factory.name)
+            if problem is not None:
+                problems.append(
+                    f"a factory has the method `{factory.name}`, which "
+                    f"{problem}",
+                )
+        if factory.HasField("guard"):
+            problems.extend(_check_guard(factory.guard, subject=subject))
+        match factory.WhichOneof("decision"):
+            case "reject":
+                if not factory.reject.error:
+                    problems.append(
+                        f"the `reject` of {subject} has no `error`",
+                    )
+            case "accept":
+                accept = factory.accept
+                # A factory starts the state machine, so it says where.
+                if not accept.to:
+                    problems.append(f"the `accept` of {subject} has no `to`")
+                elif accept.to not in all_hierarchical_state_names:
+                    problems.append(
+                        f"`to: \"{accept.to}\"` of {subject} is not the "
+                        "hierarchical state name of a state",
+                    )
+                # Nothing was active before, so there is no state to
+                # go back to.
+                if accept.resume:
+                    problems.append(
+                        f"the `accept` of {subject} has `resume`, but a "
+                        "factory starts the state machine, so there is "
+                        "nothing to resume",
+                    )
+                if accept.HasField("response"):
+                    response = accept.response
+                    if not response.description.strip():
+                        problems.append(
+                            f"the `response` of {subject} has no "
+                            "`description`",
+                        )
+                    if not response.inline.method:
+                        problems.append(
+                            f"the `response` of {subject} has no `method`",
+                        )
+                    else:
+                        problem = _method_name_problem(response.inline.method)
+                        if problem is not None:
+                            problems.append(
+                                f"the `response` of {subject} has the method "
+                                f"`{response.inline.method}`, which {problem}",
+                            )
+                for action in accept.actions:
+                    match action.WhichOneof("action"):
+                        case "call":
+                            for problem in _check_call(action.call):
+                                problems.append(f"in {subject}: {problem}")
+                        case "generate":
+                            for problem in _check_generate(action.generate):
+                                problems.append(f"in {subject}: {problem}")
+                        case _:
+                            problems.append(
+                                f"an action of {subject} is neither a `call` "
+                                "nor a `generate`",
+                            )
+            case _:
+                problems.append(
+                    f"{subject} has neither an `accept` nor a `reject`",
+                )
+
+    # A factory whose guard has `errors`, and a `reject` that has no
+    # guard, always decides the call, so no later factory for the same
+    # method is ever reached. Each method that is decided, with what
+    # decides it.
+    decided_by: dict[str, str] = {}
+    for factory in factories:
+        if not factory.name:
+            continue
+        if factory.name in decided_by:
+            problems.append(
+                f"a factory for the method `{factory.name}` is never "
+                f"reached: it comes after {decided_by[factory.name]}",
+            )
+        elif (
+            factory.HasField("guard") and
+            _guard_holds_or_fails_call(factory.guard)
+        ):
+            decided_by[factory.name] = "one whose `guard` has `errors`"
+        elif (
+            factory.WhichOneof("decision") == "reject" and
+            not factory.HasField("guard")
+        ):
+            decided_by[factory.name] = "a `reject` that has no `guard`"
 
     return problems
 
@@ -894,24 +1034,21 @@ def _check_guard(
     *,
     subject: str,
 ) -> list[str]:
-    """Returns every problem with `guard`, which is the guard of an
-    `on` transition of `subject` or is within it, and with each guard
-    within `guard`."""
+    """Returns every problem with `guard`, which is the guard of
+    `subject`, an `on` transition or a factory, or is within it, and
+    with each guard within `guard`."""
     problems: list[str] = []
 
     if not guard.description.strip():
-        problems.append(
-            "the `guard` of an `on` transition of "
-            f"{subject} has no `description`",
-        )
+        problems.append(f"the `guard` of {subject} has no `description`")
 
     match guard.WhichOneof("guard"):
         case "all" | "any" as all_or_any:
             guards = getattr(guard, all_or_any).guards
             if len(guards) < 2:
                 problems.append(
-                    f"the `{all_or_any}` of the `guard` of an `on` "
-                    f"transition of {subject} has fewer than two `guards`",
+                    f"the `{all_or_any}` of the `guard` of {subject} has "
+                    "fewer than two `guards`",
                 )
             # A guard that has `errors` holds or fails the call, so in
             # an `any` no guard after it is ever run.
@@ -922,32 +1059,27 @@ def _check_guard(
                         for inline in inline_guards(guard_before_last)
                     ):
                         problems.append(
-                            "the `any` of the `guard` of an `on` "
-                            f"transition of {subject} has a guard that has "
-                            "`errors` and is not the last of its `guards`",
+                            f"the `any` of the `guard` of {subject} has a "
+                            "guard that has `errors` and is not the last of "
+                            "its `guards`",
                         )
             for guard_within in guards:
                 problems.extend(_check_guard(guard_within, subject=subject))
         case _:
             guard_method = guard.inline.method
             if not guard_method:
-                problems.append(
-                    "the `guard` of an `on` transition of "
-                    f"{subject} has no `method`",
-                )
+                problems.append(f"the `guard` of {subject} has no `method`")
             else:
                 problem = _method_name_problem(guard_method)
                 if problem is not None:
                     problems.append(
-                        "the `guard` of an `on` transition of "
-                        f"{subject} has the method "
+                        f"the `guard` of {subject} has the method "
                         f"`{guard_method}`, which {problem}",
                     )
             if "" in errors_of_inline_guard(guard.inline):
                 problems.append(
-                    "the `guard` of an `on` transition of "
-                    f"{subject} has an error in `errors` that is "
-                    "empty",
+                    f"the `guard` of {subject} has an error in `errors` "
+                    "that is empty",
                 )
 
     return problems
@@ -957,8 +1089,8 @@ def _guard_holds_or_fails_call(
     guard: state_machine_pb2.StateMachine.On.Method.Guard,
 ) -> bool:
     """Returns whether `guard` always holds or fails the call with an
-    error, so that no later transition for its event method is ever
-    reached."""
+    error, so that no later transition or factory for its method is
+    ever reached."""
     match guard.WhichOneof("guard"):
         case "all":
             return len(guard.all.guards) > 0 and all(
@@ -1063,6 +1195,14 @@ def event_methods(
     }
 
 
+def factory_methods(
+    state_machine: state_machine_pb2.StateMachine,
+) -> set[str]:
+    """Returns each factory method of `state_machine`: each method that
+    a factory of it is for."""
+    return {factory.name for factory in state_machine.factories.methods}
+
+
 def when_transitions(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.When]:
@@ -1115,15 +1255,30 @@ def _when_calls(
                 yield action.call
 
 
+def _factory_calls(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` that is an action of a
+    factory."""
+    for factory in state_machine.factories.methods:
+        for action in factory.accept.actions:
+            if action.WhichOneof("action") == "call":
+                yield action.call
+
+
 def responses(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.On.Method.Accept.Response]:
     """Yields every `response` of `state_machine` and of every state
     within it: that of each `on` transition that an event method
-    triggers and that has one."""
+    triggers, and of each factory, that has one."""
     for on in on_transitions(state_machine):
         if on.method.accept.HasField("response"):
             yield on.method.accept.response
+
+    for factory in state_machine.factories.methods:
+        if factory.accept.HasField("response"):
+            yield factory.accept.response
 
 
 def calls(
@@ -1131,11 +1286,12 @@ def calls(
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
     """Yields every `call` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
-    `on` or a `when` transition."""
+    `on` or a `when` transition or of a factory."""
     yield from _entry_calls(state_machine)
     yield from _exit_calls(state_machine)
     yield from _on_calls(state_machine)
     yield from _when_calls(state_machine)
+    yield from _factory_calls(state_machine)
 
 
 def _generates(
@@ -1143,7 +1299,7 @@ def _generates(
 ) -> Iterator[state_machine_pb2.StateMachine.Generate]:
     """Yields every `generate` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
-    `on` or a `when` transition."""
+    `on` or a `when` transition or of a factory."""
     for entry_action in _entry_actions(state_machine):
         if entry_action.WhichOneof("action") == "generate":
             yield entry_action.generate
@@ -1159,6 +1315,11 @@ def _generates(
 
     for when in when_transitions(state_machine):
         for action in when.actions:
+            if action.WhichOneof("action") == "generate":
+                yield action.generate
+
+    for factory in state_machine.factories.methods:
+        for action in factory.accept.actions:
             if action.WhichOneof("action") == "generate":
                 yield action.generate
 
@@ -1223,6 +1384,9 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         if (guard := maybe_guard_of_on(on)) is not None
         for inline in inline_guards(guard)
     ]
+    for factory in state_machine.factories.methods:
+        if factory.HasField("guard"):
+            all_inline_guards.extend(inline_guards(factory.guard))
     guard_methods = {inline.method for inline in all_inline_guards}
     call_methods = {call.inline.method for call in calls(state_machine)}
     response_methods = {
@@ -1285,12 +1449,34 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
                     "same name",
                 )
 
+    # A factory method is an RPC of the state type too, and it creates
+    # the state, which an event method of an `on` transition does not.
+    for method in sorted(factory_methods(state_machine)):
+        if method == "":
+            continue
+        for other, other_methods in methods.items():
+            if method in other_methods:
+                problems.append(
+                    f"a factory specifies a method named `{method}` which "
+                    f"conflicts with a `{other}` with the same name",
+                )
+        if method in event_methods(state_machine):
+            problems.append(
+                f"a factory specifies a method named `{method}` which "
+                "conflicts with an `on` transition that specifies the same "
+                "method",
+            )
+
     # A `call` that is an action of an `on` transition is given the
     # event of the transition, and every other `call` is given no
     # event. A method takes an event or it does not, so every `call`
     # that names it must agree on whether it is given one.
     methods_given_event = {
         call.inline.method for call in _on_calls(state_machine)
+    }
+    # A `call` of a factory is given the request.
+    methods_given_request = {
+        call.inline.method for call in _factory_calls(state_machine)
     }
     methods_given_no_event = {
         call.inline.method for call in itertools.chain(
@@ -1307,6 +1493,13 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
                 "which is given the event, and a `call` of an `entry`, an "
                 "`exit` or a `when` transition, which is given no event",
             )
+    for method in sorted(methods_given_request & methods_given_no_event):
+        if method != "":
+            problems.append(
+                f"the method `{method}` is a `call` of a factory, which is "
+                "given the request, and a `call` of an `entry`, an `exit` or "
+                "a `when` transition, which is given no request",
+            )
 
     return problems
 
@@ -1317,7 +1510,8 @@ def _check_states_are_reachable(
     """Returns every problem with reaching the states of `state_machine`:
     each state is reachable. A state is reachable by being the
     `initial` of the state machine or of a state that a transition goes
-    to, by being the `to` of a transition that can fire, or by having
+    to, by being the `to` of a factory or of a transition that can
+    fire, or by having
     a reachable state within it. A transition can fire once a state
     that has it, or inherits it, is reachable: one that has no states
     within it and is not final. Whether a `guard` or a `condition`
@@ -1331,7 +1525,12 @@ def _check_states_are_reachable(
     followed: set[str] = set()
     to_follow: list[str] = []
     # A state machine without states has no `initial` to follow.
-    if len(state_machine.states) > 0:
+    if state_machine.WhichOneof("start") == "factories":
+        # A factory starts the state machine at its `to`.
+        for factory in state_machine.factories.methods:
+            if factory.WhichOneof("decision") == "accept":
+                to_follow.append(factory.accept.to)
+    elif len(state_machine.states) > 0:
         to_follow.append(state_machine.initial)
 
     while len(to_follow) > 0:
@@ -1404,7 +1603,10 @@ def _check_states_are_reachable(
         if hierarchical_state_name not in reachable:
             problems.append(
                 f"state `{hierarchical_state_name}` is unreachable: no "
-                "`initial` and no transition that can fire leads to it",
+                "`initial`" + (
+                    ", no factory"
+                    if state_machine.WhichOneof("start") == "factories" else ""
+                ) + " and no transition that can fire leads to it",
             )
 
     return problems
@@ -1458,6 +1660,12 @@ def check_state_machine(
                 all_hierarchical_state_names=all_hierarchical_state_names,
             ),
         )
+    problems.extend(
+        _check_factories(
+            state_machine,
+            all_hierarchical_state_names=all_hierarchical_state_names,
+        ),
+    )
     for state in state_machine.states:
         problems.extend(
             _check_final(

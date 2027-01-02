@@ -105,6 +105,13 @@ def rename_events(
     for state in renamed_state_machine.states:
         rename_entries_exits_and_transitions(state)
 
+    for factory in renamed_state_machine.factories.methods:
+        for action in factory.accept.actions:
+            if action.HasField("call"):
+                rename_call(action.call)
+            elif action.HasField("generate"):
+                action.generate.event = renamed(action.generate.event)
+
     return renamed_state_machine
 
 
@@ -129,5 +136,14 @@ def rename_errors(
                 inline.errors.extend(errors)
         if on.method.HasField("reject"):
             on.method.reject.error = renamed(on.method.reject.error)
+
+    for factory in renamed_state_machine.factories.methods:
+        if factory.HasField("guard"):
+            for inline in inline_guards(factory.guard):
+                errors = [renamed(error) for error in inline.errors]
+                del inline.errors[:]
+                inline.errors.extend(errors)
+        if factory.HasField("reject"):
+            factory.reject.error = renamed(factory.reject.error)
 
     return renamed_state_machine

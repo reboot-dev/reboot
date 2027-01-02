@@ -10,7 +10,7 @@ message Echo {
   };
   option (rbt.v1alpha1.state_machine) = {
     // TESTS: the RPC of an event method of a state machine must be a
-    //        writer that is no constructor.
+    //        writer that is no factory.
     initial: "QUIET"
     states {
       idle {

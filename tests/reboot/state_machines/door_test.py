@@ -5,7 +5,7 @@ from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
-from reboot.aio.contexts import ReaderContext, WriterContext
+from reboot.aio.contexts import ReaderContext
 from reboot.api import API, Methods, Model, Type, Writer
 from reboot.pydantic_api import api_of
 from reboot.pydantic_state_machine import model_of_name, rename_events
@@ -16,6 +16,7 @@ from tests.reboot.state_machines.door_api import (
     Alarmed,
     AlreadyOpen,
     Closed,
+    CreateRequest,
     DoorState,
     GetResponse,
     KnockRequest,
@@ -34,14 +35,19 @@ class DoorServicer(Door.singleton.Servicer):
     servicer, so each of those takes the state.
 
     It has `open`, which is an event method of the state machine, and
-    does not implement it."""
+    `create`, which is its factory, and implements neither."""
 
     def __init__(self) -> None:
         super().__init__()
         self.called: list[tuple[str, Model]] = []
 
-    async def create(self, context: WriterContext, state: DoorState) -> None:
-        pass
+    def starts_open(
+        self,
+        state: DoorState,
+        *,
+        request: CreateRequest,
+    ) -> bool:
+        return request.starts_open
 
     async def get(
         self,
@@ -105,8 +111,8 @@ class DoorPerStateServicer(Door.Servicer):
     def authorizer(self):
         return allow()
 
-    async def create(self, context: WriterContext) -> None:
-        pass
+    def starts_open(self, *, request: CreateRequest) -> bool:
+        return request.starts_open
 
     async def get(self, context: ReaderContext) -> GetResponse:
         return GetResponse(times_opened=self.state.times_opened)
@@ -370,6 +376,7 @@ class DoorTest(unittest.TestCase):
 
     def test_generated_servicer_has_methods_of_state_machine(self) -> None:
         for method in [
+            "starts_open",
             "is_allowed",
             "is_quiet",
             "is_locked",
@@ -384,13 +391,15 @@ class DoorTest(unittest.TestCase):
         self.assertIs(Alarmed, Door.Alarmed)
 
     def test_generated_servicer_has_each_model_by_message(self) -> None:
-        # The model of each event, of the request of `open` and of
-        # `knock`, which are event methods, and of the response of
-        # `knock`, which has a `response`.
+        # The model of each event, of the request of `create`, which is
+        # a factory, and of `open` and of `knock`, which are event
+        # methods, and of the response of `knock`, which has a
+        # `response`.
         self.assertEqual(
             {
                 door_api_pb2.Closed: Closed,
                 door_api_pb2.Alarmed: Alarmed,
+                door_api_pb2.DoorCreateRequest: CreateRequest,
                 door_api_pb2.DoorOpenRequest: OpenRequest,
                 door_api_pb2.DoorKnockRequest: KnockRequest,
                 door_api_pb2.DoorKnockResponse: KnockResponse,
@@ -431,11 +440,13 @@ class DoorTest(unittest.TestCase):
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
 
-        # Starts the state machine, which is `CLOSED` then.
+        # The factory starts the state machine, which is `CLOSED` then.
         state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
+            method="create",
+            request=door_api_pb2.DoorCreateRequest(),
         )
 
         accepted_or_rejected = state_machine._run(
@@ -469,6 +480,8 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            method="create",
+            request=door_api_pb2.DoorCreateRequest(),
         )
 
         accepted_or_rejected = state_machine._run(
@@ -494,6 +507,8 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            method="create",
+            request=door_api_pb2.DoorCreateRequest(),
         )
         state_machine._run(
             servicer=servicer,
@@ -528,6 +543,8 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            method="create",
+            request=door_api_pb2.DoorCreateRequest(),
         )
 
         accepted_or_rejected = state_machine._run(
@@ -554,6 +571,8 @@ class DoorTest(unittest.TestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            method="create",
+            request=door_api_pb2.DoorCreateRequest(),
         )
 
         accepted_or_rejected = state_machine._run(
@@ -595,10 +614,27 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
         await self.rbt.start()
         await self.rbt.up(Application(servicers=[DoorPerStateServicer]))
         self.context = self.rbt.create_external_context(name=self.id())
-        self.door, _ = await Door.create(self.context, "door")
+        self.door, _ = await Door.create(
+            self.context,
+            "door",
+            starts_open=False,
+        )
 
     async def asyncTearDown(self) -> None:
         await self.rbt.stop()
+
+    async def test_factory_starts_state_machine_at_its_to(self) -> None:
+        open_door, _ = await Door.create(
+            self.context,
+            "open door",
+            starts_open=True,
+        )
+
+        # The door is `OPEN`, which rejects an `open`.
+        with self.assertRaises(Door.OpenAborted) as raised:
+            await open_door.open(self.context, by="ada")
+
+        self.assertEqual(AlreadyOpen(hint="Walk in"), raised.exception.error)
 
     async def test_call_changes_state_and_change_of_guard_is_lost(
         self,

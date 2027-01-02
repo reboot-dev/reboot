@@ -184,7 +184,10 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(
             check_state_machine(state_machine),
-            ["the state machine has states but no `initial`"],
+            [
+                "the state machine has states but no `initial` and no "
+                "`factories`",
+            ],
         )
 
     def test_a_state_with_states_has_an_initial(self) -> None:
@@ -3239,8 +3242,396 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "the state machine has states but no `initial`",
+                "the state machine has states but no `initial` and no "
+                "`factories`",
                 "state `OPEN` has states but no `initial`",
+            ],
+        )
+
+    def test_factories_that_start_the_state_machine_have_no_problems(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Created"
+            factories {
+              methods {
+                name: "create"
+                guard {
+                  description: "It is paid for"
+                  inline { method: "is_prepaid" errors: "shop.v1.Refused" }
+                }
+                accept { to: "SHIPPING" }
+              }
+              methods {
+                name: "restore"
+                reject { error: "shop.v1.Refused" }
+              }
+              methods {
+                name: "reorder"
+                accept {
+                  to: "PAYING"
+                  actions {
+                    call { description: "Copy" inline { method: "copy" } }
+                  }
+                  actions { generate { event: "shop.v1.Created" } }
+                  response {
+                    description: "What is owed"
+                    inline { method: "owed" }
+                  }
+                }
+              }
+            }
+            states {
+              idle {
+                name: "PAYING"
+                description: "Waiting for payment"
+                transitions {
+                  on { event { name: "shop.v1.Created" accept {} } }
+                }
+              }
+            }
+            states {
+              idle { name: "SHIPPING" description: "Being shipped" }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_factories_have_a_factory(self) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {}
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine has `factories` but no factory",
+            ],
+        )
+
+    def test_a_factory_has_a_method_in_snake_case(self) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods { accept { to: "PAYING" } }
+              methods { name: "createOrder" accept { to: "PAYING" } }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "a factory has no `name`",
+                "a factory has the method `createOrder`, which is not in "
+                "snake case, as `is_paid_in_full` is",
+            ],
+        )
+
+    def test_a_factory_has_an_accept_or_a_reject_that_has_an_error(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods { name: "create" }
+              methods { name: "restore" reject {} }
+              methods { name: "reorder" accept { to: "PAYING" } }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the factory `create` has neither an `accept` nor a `reject`",
+                "the `reject` of the factory `restore` has no `error`",
+            ],
+        )
+
+    def test_the_accept_of_a_factory_has_no_resume(self) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods { name: "create" accept { to: "PAYING" resume: true } }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `accept` of the factory `create` has `resume`, but a "
+                "factory starts the state machine, so there is nothing to "
+                "resume",
+            ],
+        )
+
+    def test_the_accept_of_a_factory_has_a_to_that_is_a_state(self) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods { name: "create" accept {} }
+              methods { name: "restore" accept { to: "PAID" } }
+              methods { name: "reorder" accept { to: "PAYING" } }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `accept` of the factory `create` has no `to`",
+                "`to: \"PAID\"` of the factory `restore` is not the "
+                "hierarchical state name of a state",
+            ],
+        )
+
+    def test_the_guard_of_a_factory_has_a_description_and_a_method(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods {
+                name: "create"
+                guard { inline {} }
+                accept { to: "PAYING" }
+              }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `guard` of the factory `create` has no `description`",
+                "the `guard` of the factory `create` has no `method`",
+            ],
+        )
+
+    def test_the_response_of_a_factory_has_a_description_and_a_method(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods {
+                name: "create"
+                accept { to: "PAYING" response { inline {} } }
+              }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `response` of the factory `create` has no `description`",
+                "the `response` of the factory `create` has no `method`",
+            ],
+        )
+
+    def test_an_action_of_a_factory_says_what_it_does(self) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods {
+                name: "create"
+                accept {
+                  to: "PAYING"
+                  actions {}
+                  actions { call { inline { method: "copy" } } }
+                  actions { generate {} }
+                }
+              }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an action of the factory `create` is neither a `call` nor a "
+                "`generate`",
+                "in the factory `create`: the `call` has no `description`",
+                "in the factory `create`: the `generate` has no `event`",
+            ],
+        )
+
+    def test_a_factory_after_one_that_always_decides_is_never_reached(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods {
+                name: "create"
+                reject { error: "shop.v1.Refused" }
+              }
+              methods { name: "create" accept { to: "PAYING" } }
+              methods { name: "restore" accept { to: "PAYING" } }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "a factory for the method `create` is never reached: it "
+                "comes after a `reject` that has no `guard`",
+            ],
+        )
+
+    def test_a_factory_method_is_no_other_method_of_the_state_machine(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods {
+                name: "create"
+                guard {
+                  description: "It is paid for"
+                  inline { method: "pay" }
+                }
+                accept { to: "PAYING" }
+              }
+              methods { name: "pay" accept { to: "PAYING" } }
+            }
+            states {
+              idle {
+                name: "PAYING"
+                description: "Waiting for payment"
+                transitions { on { method { name: "create" accept {} } } }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "a factory specifies a method named `create` which conflicts "
+                "with an `on` transition that specifies the same method",
+                "a factory specifies a method named `pay` which conflicts "
+                "with a `guard` with the same name",
+            ],
+        )
+
+    def test_a_call_of_a_factory_is_given_the_request(self) -> None:
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods {
+                name: "create"
+                accept {
+                  to: "PAYING"
+                  actions {
+                    call { description: "Copy" inline { method: "copy" } }
+                  }
+                }
+              }
+            }
+            states {
+              idle {
+                name: "PAYING"
+                description: "Waiting for payment"
+                entry {
+                  actions {
+                    call { description: "Copy" inline { method: "copy" } }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `copy` is a `call` of a factory, which is "
+                "given the request, and a `call` of an `entry`, an `exit` or "
+                "a `when` transition, which is given no request",
+            ],
+        )
+
+    def test_an_event_that_a_factory_generates_has_an_on(self) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Created"
+            factories {
+              methods {
+                name: "create"
+                accept {
+                  to: "PAYING"
+                  actions { generate { event: "shop.v1.Created" } }
+                }
+              }
+            }
+            states {
+              idle { name: "PAYING" description: "Waiting for payment" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine generates the event `shop.v1.Created`, "
+                "but has no `on` transition for it",
+            ],
+        )
+
+    def test_a_state_that_no_factory_leads_to_is_unreachable(self) -> None:
+        # The factory starts the state machine at `OPEN/PAYING`, and
+        # not at the `initial` of `OPEN`.
+        state_machine = make_state_machine(
+            """
+            factories {
+              methods { name: "create" accept { to: "OPEN/PAYING" } }
+            }
+            states {
+              interruptible {
+                name: "OPEN"
+                description: "Not finished yet"
+                initial: "SHIPPING"
+                states {
+                  idle { name: "PAYING" description: "Waiting for payment" }
+                }
+                states {
+                  idle { name: "SHIPPING" description: "Being shipped" }
+                }
+              }
+            }
+            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "state `OPEN/SHIPPING` is unreachable: no `initial`, no "
+                "factory and no transition that can fire leads to it",
+                "state `CANCELLED` is unreachable: no `initial`, no factory "
+                "and no transition that can fire leads to it",
             ],
         )
 

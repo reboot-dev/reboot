@@ -1138,10 +1138,17 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
                     IMPORT_rbt_v1alpha1.errors_pb2.EventRejected(),
                     message=(
+                        {% if method.options.proto.constructor %}
+                        {# An event method that is a factory. #}
+                        "No factory of the state machine of "
+                        "'{{ state.proto.full_name }}' accepts a call of "
+                        "'{{ method.proto.name | to_snake }}'"
+                        {% else %}
                         "No transition of the state machine of "
                         "'{{ state.proto.full_name }}' fires for a call of "
                         "'{{ method.proto.name | to_snake }}' in the state "
                         f"'{state_machine._status.active}'"
+                        {% endif %}
                     ),
                     # Allow Reboot's own errors too.
                     error_types={{ state.proto.name }}.{{ method.proto.name }}Aborted.PROTOBUF_ERROR_TYPES,

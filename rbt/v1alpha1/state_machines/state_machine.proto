@@ -16,8 +16,8 @@ import "google/protobuf/struct.proto";
 //     which is what the method is called there.
 //
 // The state machine has states, each of a kind: an `Idle`, an
-// `Interruptible` or an `Uninterruptible`. `initial` names the state
-// it is entered at.
+// `Interruptible` or an `Uninterruptible`. It starts at `initial`, or
+// where a factory says.
 message StateMachine {
   // What a `When` waits on: a fact about the state.
   message Condition {
@@ -156,7 +156,7 @@ message StateMachine {
     // method of the state type that, when called, acts as an event,
     // with its request in place of the event. It is named in snake
     // case and is what an RPC of the state type is as a method: a
-    // writer that is no constructor, whose body is generated. A call
+    // writer that is no factory, whose body is generated. A call
     // of it that no transition fires for fails, having changed nothing.
     message Method {
       // What the transition is guarded by: a fact about the state and
@@ -335,8 +335,29 @@ message StateMachine {
     repeated State states = 6;
   }
 
-  // The state that the state machine is entered at.
-  string initial = 1;
+  // The factories of the state machine: each an event method that
+  // creates the state and starts the state machine, as an `On.Method`
+  // that no state carries. Its method is a writer that is a factory,
+  // whose body is generated. The factories of one method are tried in
+  // order, and the first that has no `guard`, or whose `guard` holds,
+  // decides the call. A call that none decides fails, and the state is
+  // not created, as it is not by a `reject`.
+  //
+  // The `accept` of a factory has a `to`, which is where the state
+  // machine starts, and no `resume`. Its actions are run once, before
+  // that state is entered.
+  message Factories {
+    repeated On.Method methods = 1;
+  }
+
+  // How the state machine starts.
+  oneof start {
+    // The state that the state machine is entered at, which it is the
+    // first time that a method of the state type is called.
+    string initial = 1;
+    // The state machine starts when a factory is called.
+    Factories factories = 4;
+  }
   repeated Uninterruptible.State states = 2;
   // Every event the state machine mentions.
   repeated string events = 3;

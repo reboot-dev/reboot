@@ -1505,5 +1505,298 @@ class ActionsOfEntryAndExitTest(unittest.TestCase):
         )
 
 
+# A state machine that a factory starts. A call of `create` is given a
+# first payment as its request. One that pays what is owed starts the
+# state machine at `CLOSED`, one of nothing is rejected, and any other
+# is noted, which generates a `Paid`, and starts it at `OPEN/UNPAID`,
+# which handles the `Paid`.
+STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.Paid"
+    factories {
+      methods {
+        name: "create"
+        guard {
+          description: "The payment is of what is owed"
+          inline { method: "pays_in_full" }
+        }
+        accept { to: "CLOSED" }
+      }
+      methods {
+        name: "create"
+        guard {
+          description: "The payment is of nothing"
+          inline { method: "pays_nothing" }
+        }
+        reject {
+          error: "tests.reboot.state_machines.Underpaid"
+          value {
+            fields {
+              key: "short_cents"
+              value { number_value: 500 }
+            }
+          }
+        }
+      }
+      methods {
+        name: "create"
+        accept {
+          to: "OPEN/UNPAID"
+          actions {
+            call {
+              description: "Note"
+              inline {
+                method: "note"
+                generates: "tests.reboot.state_machines.Paid"
+              }
+            }
+          }
+          response {
+            description: "What is still owed"
+            inline { method: "still_owed" }
+          }
+        }
+      }
+    }
+    states {
+      interruptible {
+        name: "OPEN"
+        description: "Not finished yet"
+        initial: "UNPAID"
+        entry {
+          actions {
+            call { description: "Enter" inline { method: "enter_open" } }
+          }
+        }
+        states {
+          idle {
+            name: "UNPAID"
+            description: "Not paid yet"
+            entry {
+              actions {
+                call {
+                  description: "Enter"
+                  inline { method: "enter_unpaid" }
+                }
+              }
+            }
+            transitions {
+              on {
+                event {
+                  name: "tests.reboot.state_machines.Paid"
+                  accept {
+                    actions {
+                      call { description: "Thank" inline { method: "thank" } }
+                    }
+                  }
+                }
+              }
+            }
+            transitions { on { method { name: "pay" accept {} } } }
+          }
+        }
+      }
+    }
+    states {
+      idle {
+        name: "CLOSED"
+        description: "Finished"
+        entry {
+          actions { call { description: "Close" inline { method: "close" } } }
+        }
+      }
+    }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class ServicerWithFactories:
+    """Has `STATE_MACHINE_WITH_FACTORIES`. Each method adds its name to
+    `ran`."""
+
+    def __init__(self) -> None:
+        self.__state_machine__ = STATE_MACHINE_WITH_FACTORIES
+        self.ran: list[str] = []
+
+    def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        state_id: str,
+        state: order_pb2.Order,
+        **keywords: Any,
+    ) -> Optional[bool | Message]:
+        self.ran.append(method)
+        match method:
+            case "pays_in_full":
+                return keywords["request"].cents >= state.owed_cents
+            case "pays_nothing":
+                return keywords["request"].cents == 0
+            case "note":
+                state.owed_cents -= keywords["request"].cents
+                return order_pb2.Paid(cents=keywords["request"].cents)
+            case "still_owed":
+                return order_pb2.PayResponse(owed_cents=state.owed_cents)
+        return None
+
+
+class FactoryTest(unittest.TestCase):
+    """Tests `run` with `STATE_MACHINE_WITH_FACTORIES`."""
+
+    def test_factory_whose_guard_holds_starts_state_machine_at_its_to(
+        self,
+    ) -> None:
+        servicer = ServicerWithFactories()
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(),
+            method="create",
+            request=order_pb2.PayRequest(cents=500),
+        )
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
+        self.assertEqual(
+            state_machine_pb2.Status(active="CLOSED"),
+            accepted.status,
+        )
+        # No factory after the first that decides the call is tried.
+        self.assertEqual(["pays_in_full", "close"], servicer.ran)
+        self.assertIsNone(accepted.response)
+
+    def test_factory_runs_its_actions_and_then_enters_down_to_its_to(
+        self,
+    ) -> None:
+        servicer = ServicerWithFactories()
+        state = order_pb2.Order(owed_cents=500)
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state_id="order",
+            state=state,
+            status=state_machine_pb2.Status(),
+            method="create",
+            request=order_pb2.PayRequest(cents=200),
+        )
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        accepted = accepted_or_rejected
+        self.assertEqual(
+            state_machine_pb2.Status(active="OPEN/UNPAID"),
+            accepted.status,
+        )
+        # The action of the factory is given the request and runs
+        # before a state is entered. The response is made once the
+        # state machine has started, before the event that the action
+        # generated is handled.
+        self.assertEqual(
+            [
+                "pays_in_full",
+                "pays_nothing",
+                "note",
+                "enter_open",
+                "enter_unpaid",
+                "still_owed",
+                "thank",
+            ],
+            servicer.ran,
+        )
+        self.assertEqual(
+            order_pb2.PayResponse(owed_cents=300),
+            accepted.response,
+        )
+        self.assertEqual(300, state.owed_cents)
+
+    def test_factory_that_rejects_leaves_state_machine_not_started(
+        self,
+    ) -> None:
+        servicer = ServicerWithFactories()
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(),
+            method="create",
+            request=order_pb2.PayRequest(cents=0),
+        )
+
+        self.assertEqual(
+            interpreter.Rejected(error=order_pb2.Underpaid(short_cents=500)),
+            accepted_or_rejected,
+        )
+        self.assertEqual(["pays_in_full", "pays_nothing"], servicer.ran)
+
+    def test_nothing_but_factory_starts_state_machine(self) -> None:
+        servicer = ServicerWithFactories()
+
+        # A method that returns, an event, and a call of a method that
+        # is no factory.
+        self.assertIsNone(
+            interpreter.run(
+                servicer=servicer,
+                state_id="order",
+                state=order_pb2.Order(owed_cents=500),
+                status=state_machine_pb2.Status(),
+            ),
+        )
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            interpreter.run(
+                servicer=servicer,
+                state_id="order",
+                state=order_pb2.Order(owed_cents=500),
+                status=state_machine_pb2.Status(),
+                event=order_pb2.Paid(cents=500),
+            ),
+        )
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            interpreter.run(
+                servicer=servicer,
+                state_id="order",
+                state=order_pb2.Order(owed_cents=500),
+                status=state_machine_pb2.Status(),
+                method="pay",
+                request=order_pb2.PayRequest(cents=500),
+            ),
+        )
+        self.assertEqual([], servicer.ran)
+
+    def test_call_of_factory_once_started_is_rejected(self) -> None:
+        servicer = ServicerWithFactories()
+
+        accepted_or_rejected = interpreter.run(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN/UNPAID"),
+            method="create",
+            request=order_pb2.PayRequest(cents=500),
+        )
+
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            accepted_or_rejected,
+        )
+        self.assertEqual([], servicer.ran)
+
+    def test_state_machine_that_factory_started_handles_call(self) -> None:
+        accepted_or_rejected = interpreter.run(
+            servicer=ServicerWithFactories(),
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN/UNPAID"),
+            method="pay",
+            request=order_pb2.PayRequest(cents=500),
+        )
+
+        self.assertIsInstance(accepted_or_rejected, interpreter.Accepted)
+
+
 if __name__ == "__main__":
     unittest.main()

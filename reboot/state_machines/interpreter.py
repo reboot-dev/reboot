@@ -199,6 +199,50 @@ def maybe_on_transition(
     return Rejected(error=None)
 
 
+def maybe_factory(
+    state_machine: state_machine_pb2.StateMachine,
+    *,
+    servicer: Any,
+    state_id: str,
+    state: Any,
+    method: str,
+    request: Message,
+) -> state_machine_pb2.StateMachine.On.Method.Accept | Rejected:
+    """Returns the `accept` of the factory of `state_machine` that
+    decides a call of `method` with `request`: the first for that
+    method that has no `guard`, or whose `guard` holds. `state_machine`
+    has no problems. Returns a `Rejected` instead if none decides it,
+    which then has no error, or, with the error, if that factory
+    rejects the call or its `guard` fails the call.
+
+    A `guard` is run as that of an `on` transition is."""
+    for factory in state_machine.factories.methods:
+        if factory.name != method:
+            continue
+        if factory.HasField("guard"):
+            holds_or_error = _run_guard(
+                factory.guard,
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+                keywords={
+                    "request": _maybe_to_model(request, servicer=servicer),
+                },
+            )
+            # The guard fails the call with an error.
+            if not isinstance(holds_or_error, bool):
+                return Rejected(error=holds_or_error)
+            if not holds_or_error:
+                continue
+        # A factory that rejects the call fails it with its error.
+        if factory.HasField("reject"):
+            return Rejected(error=_error_of_reject(factory.reject))
+        return factory.accept
+
+    # No factory decides the call.
+    return Rejected(error=None)
+
+
 def _run_guard(
     guard: (
         state_machine_pb2.StateMachine.On.Event.Guard |
@@ -627,6 +671,7 @@ def _exit_state(
 
 def _start(
     state_machine: state_machine_pb2.StateMachine,
+    hierarchical_state_name: str,
     *,
     servicer: Any,
     state_id: str,
@@ -634,16 +679,23 @@ def _start(
     status: state_machine_pb2.Status,
 ) -> tuple[state_machine_pb2.Status, list[Message]]:
     """Starts `state_machine`, which has states and, as `status` says, has
-    not started: enters its `initial` and on into the states within
-    that, outermost first.
+    not started, at the state that has `hierarchical_state_name`:
+    enters each state that it is within, then it, and on into the
+    states within it, outermost first.
 
     Returns the status that the state machine then has, which is that
     of `status` with the innermost of the states that were entered as
     the state that is active, and each event that an action generated.
     """
-    entered = [state_machine.initial] + _entered_substates(
+    entered = list(
+        reversed(
+            hierarchical_state_name_and_superstate_names(
+                hierarchical_state_name,
+            ),
+        ),
+    ) + _entered_substates(
         state_machine,
-        state_machine.initial,
+        hierarchical_state_name,
         resume=False,
         history=status.history,
     )
@@ -829,7 +881,10 @@ def run(
     `Rejected` if no transition fires for it or the call fails with an
     error, and then nothing else is done.
 
-    A state machine that has not started starts. Then
+    A state machine that has not started starts, at its `initial`. One
+    that has factories starts only by a call of one of them, which is
+    then what `method` and `request` are of: its actions are run, and
+    the state machine starts at its `to`. Then
     `event` or `request`, if there is one, is handled: the `on`
     transition that fires for it, if any, is taken. Then each event
     that an action generated is
@@ -868,9 +923,74 @@ def run(
     # handled, the next one first.
     queued_events: list[Message] = []
 
-    if not status.HasField("active"):
+    # The response of the call, if what accepts it has one.
+    response: Optional[Message] = None
+
+    # Whether the call is one of a factory, which then started the
+    # state machine.
+    started_by_factory = False
+
+    if (
+        not status.HasField("active") and
+        state_machine.WhichOneof("start") == "factories"
+    ):
+        # Nothing but a call of a factory starts the state machine.
+        if method is None or request is None:
+            if event is not None:
+                return Rejected(error=None)
+            return None
+
+        accept_or_rejected = maybe_factory(
+            state_machine,
+            servicer=servicer,
+            state_id=state_id,
+            state=state,
+            method=method,
+            request=request,
+        )
+
+        # No factory decides the call, or it fails with an error.
+        if isinstance(accept_or_rejected, Rejected):
+            return accept_or_rejected
+
+        accept = cast(
+            state_machine_pb2.StateMachine.On.Method.Accept,
+            accept_or_rejected,
+        )
+
+        # Run the actions of the factory, and then start where it says.
+        queued_events = _run_actions(
+            accept.actions,
+            servicer=servicer,
+            state_id=state_id,
+            state=state,
+            request=request,
+        )
         status, generated_events = _start(
             state_machine,
+            accept.to,
+            servicer=servicer,
+            state_id=state_id,
+            state=state,
+            status=status,
+        )
+        queued_events = queued_events + generated_events
+        started_by_factory = True
+
+        # Make the response now that the state machine has started,
+        # before any event that was generated is handled.
+        if accept.HasField("response"):
+            response = _run_response(
+                accept.response,
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+                request=request,
+            )
+    elif not status.HasField("active"):
+        status, generated_events = _start(
+            state_machine,
+            state_machine.initial,
             servicer=servicer,
             state_id=state_id,
             state=state,
@@ -891,13 +1011,10 @@ def run(
                 "keep being generated?",
             )
 
-    # The response of the call, if its transition has one.
-    response: Optional[Message] = None
-
     # Handle the event or the request we were given first: take the
     # transition that fires for it. The loop below does whatever
-    # follows.
-    if event is not None or request is not None:
+    # follows. The request of a factory has been handled already.
+    if (event is not None or request is not None) and not started_by_factory:
         on_or_rejected = maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
