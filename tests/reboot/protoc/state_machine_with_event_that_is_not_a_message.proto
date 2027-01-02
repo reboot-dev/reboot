@@ -16,7 +16,7 @@ message Echo {
     states {
       idle {
         name: "QUIET"
-        description: "Quiet"
+        description: "The echo is quiet."
         transitions {
           on {
             event {
@@ -27,7 +27,7 @@ message Echo {
         }
       }
     }
-    states { idle { name: "LOUD" description: "Loud" } }
+    states { idle { name: "LOUD" description: "The echo is loud." } }
   };
   Text last_message = 1;
 }

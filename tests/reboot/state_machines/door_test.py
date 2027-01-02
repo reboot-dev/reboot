@@ -296,7 +296,7 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "CLOSED"
-                description: "The door is closed"
+                description: "The door is closed."
                 transitions {
                   on {
                     event {
@@ -361,10 +361,10 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "OPEN"
-                description: "The door is open"
+                description: "The door is open."
                 transitions {
                   until {
-                    description: "The wind shuts it"
+                    description: "The wind shuts it."
                     method: "wind_shut_it"
                     generates: "door_test.Closed"
                     outcomes {
@@ -372,7 +372,7 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
                       to: "SHUT"
                       actions {
                         call {
-                          description: "Ring"
+                          description: "Ring the bell."
                           inline {
                             method: "ring"
                             generates: "door_test.Closed"
@@ -384,7 +384,7 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
                 }
               }
             }
-            states { idle { name: "SHUT" description: "The door is shut" } }
+            states { idle { name: "SHUT" description: "The door is shut." } }
             """,
             state_machine_pb2.StateMachine(),
         )
@@ -415,13 +415,13 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "OPEN"
-                description: "The door is open"
+                description: "The door is open."
                 transitions {
                   on {
                     method {
                       name: "knock"
                       guard {
-                        description: "The knock is quiet"
+                        description: "The knock is quiet."
                         inline {
                           method: "is_quiet"
                           errors: "tests.reboot.state_machines.door_test.TooLoud"

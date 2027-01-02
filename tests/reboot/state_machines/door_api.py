@@ -82,22 +82,22 @@ LIGHT_STATE_MACHINE = text_format.Parse(
     states {
       idle {
         name: "ON"
-        description: "The light is on"
+        description: "The light is on."
         transitions {
           after {
             name: "SWITCH_OFF"
-            description: "Nobody is there"
+            description: "Nobody is there."
             duration { nanos: 100000000 }
             to: "OFF"
             actions {
-              call { description: "Count" inline { method: "count_off" } }
+              call { description: "Count it." inline { method: "count_off" } }
             }
           }
         }
       }
     }
     states {
-      idle { name: "OFF" description: "The light is off" final: true }
+      idle { name: "OFF" description: "The light is off." final: true }
     }
     """,
     state_machine_pb2.StateMachine(),
@@ -121,7 +121,7 @@ STATE_MACHINE = text_format.Parse(
       methods {
         name: "create"
         guard {
-          description: "The door starts open"
+          description: "The door starts open."
           inline { method: "starts_open" }
         }
         accept { to: "OPEN" }
@@ -134,20 +134,20 @@ STATE_MACHINE = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
-        description: "The door is closed"
+        description: "The door is closed."
         transitions {
           on {
             method {
               name: "open"
               guard {
-                description: "The caller is allowed to open the door"
+                description: "The caller is allowed to open the door."
                 inline { method: "is_allowed" }
               }
               accept {
                 to: "OPEN"
                 actions {
                   call {
-                    description: "Count"
+                    description: "Count it."
                     inline {
                       method: "count"
                       generates: "tests.reboot.state_machines.door_api.Alarmed"
@@ -163,7 +163,7 @@ STATE_MACHINE = text_format.Parse(
             method {
               name: "knock"
               guard {
-                description: "The knock is quiet"
+                description: "The knock is quiet."
                 inline {
                   method: "is_quiet"
                   errors: "tests.reboot.state_machines.door_api.TooLoud"
@@ -171,7 +171,7 @@ STATE_MACHINE = text_format.Parse(
               }
               accept {
                 response {
-                  description: "How many times it heard"
+                  description: "It says how many times it heard."
                   inline { method: "heard" }
                 }
               }
@@ -183,7 +183,7 @@ STATE_MACHINE = text_format.Parse(
     states {
       interruptible {
         name: "OPEN"
-        description: "The door is open"
+        description: "The door is open."
         initial: "QUIET"
         exit {
           actions {
@@ -204,7 +204,10 @@ STATE_MACHINE = text_format.Parse(
               name: "tests.reboot.state_machines.door_api.Alarmed"
               accept {
                 actions {
-                  call { description: "Sound" inline { method: "sound" } }
+                  call {
+                    description: "Sound the alarm."
+                    inline { method: "sound" }
+                  }
                 }
               }
             }
@@ -228,22 +231,25 @@ STATE_MACHINE = text_format.Parse(
         }
         transitions {
           when {
-            description: "Locked"
+            description: "The door is locked."
             condition { inline { method: "is_locked" } }
             to: "ALARMED"
           }
         }
-        states { idle { name: "QUIET" description: "Quiet" } }
+        states { idle { name: "QUIET" description: "The alarm is quiet." } }
       }
     }
     states {
       idle {
         name: "ALARMED"
-        description: "The alarm has gone off"
+        description: "The alarm has gone off."
         final: true
         entry {
           actions {
-            call { description: "Report" inline { method: "report" } }
+            call {
+              description: "Report the alarm."
+              inline { method: "report" }
+            }
           }
         }
       }

@@ -76,7 +76,7 @@ message Turnstile {
       methods {
         name: "create"
         guard {
-          description: "It is out of order"
+          description: "It is out of order."
           inline { method: "is_out_of_order" }
         }
         reject { error: "tests.reboot.state_machines.OutOfOrder" }
@@ -84,7 +84,7 @@ message Turnstile {
       methods {
         name: "create"
         guard {
-          description: "It starts unlocked"
+          description: "It starts unlocked."
           inline { method: "starts_unlocked" }
         }
         accept { to: "UNLOCKED" }
@@ -95,12 +95,12 @@ message Turnstile {
           to: "LOCKED"
           actions {
             call {
-              description: "Set the coins"
+              description: "Set the coins."
               inline { method: "set_coins" }
             }
           }
           response {
-            description: "How many coins it has"
+            description: "It says how many coins it has."
             inline { method: "has_coins" }
           }
         }
@@ -109,25 +109,25 @@ message Turnstile {
     states {
       idle {
         name: "LOCKED"
-        description: "Locked"
+        description: "The turnstile is locked."
         transitions {
           on {
             method {
               name: "insert"
               guard {
-                description: "The coin is at least the fare"
+                description: "The coin is at least the fare."
                 inline { method: "is_enough" }
               }
               accept {
                 to: "UNLOCKED"
                 actions {
                   call {
-                    description: "Count"
+                    description: "Count the coin."
                     inline { method: "count" }
                   }
                 }
                 response {
-                  description: "How many coins it has counted"
+                  description: "It says how many coins it has counted."
                   inline { method: "counted" }
                 }
               }
@@ -139,13 +139,13 @@ message Turnstile {
     states {
       idle {
         name: "UNLOCKED"
-        description: "Unlocked"
+        description: "The turnstile is unlocked."
         transitions {
           on {
             method {
               name: "push"
               guard {
-                description: "The push is gentle"
+                description: "The push is gentle."
                 inline {
                   method: "is_gentle"
                   errors: "tests.reboot.state_machines.TooHard"
@@ -256,16 +256,16 @@ message Ticket {
     states {
       idle {
         name: "VALID"
-        description: "Valid"
+        description: "The ticket is valid."
         transitions {
           after {
             name: "EXPIRE"
-            description: "Its time is up"
+            description: "Its time is up."
             duration { nanos: 100000000 }
             to: "EXPIRED"
             actions {
               call {
-                description: "Expire"
+                description: "Expire the ticket."
                 inline { method: "expire" }
               }
             }
@@ -273,7 +273,13 @@ message Ticket {
         }
       }
     }
-    states { idle { name: "EXPIRED" description: "Expired" final: true } }
+    states {
+      idle {
+        name: "EXPIRED"
+        description: "The ticket has expired."
+        final: true
+      }
+    }
   };
 
   bool expired = 1;

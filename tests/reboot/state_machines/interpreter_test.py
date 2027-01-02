@@ -30,30 +30,42 @@ STATE_MACHINE = text_format.Parse(
     states {
       interruptible {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         initial: "UNPAID"
         entry {
           actions {
-            call { description: "Enter" inline { method: "enter_open" } }
+            call {
+              description: "Record the entry."
+              inline { method: "enter_open" }
+            }
           }
         }
         exit {
           actions {
-            call { description: "Exit" inline { method: "exit_open" } }
+            call {
+              description: "Record the exit."
+              inline { method: "exit_open" }
+            }
           }
         }
         states {
           idle {
             name: "UNPAID"
-            description: "Not paid yet"
+            description: "The order is not paid yet."
             entry {
               actions {
-                call { description: "Enter" inline { method: "enter_unpaid" } }
+                call {
+                  description: "Record the entry."
+                  inline { method: "enter_unpaid" }
+                }
               }
             }
             exit {
               actions {
-                call { description: "Exit" inline { method: "exit_unpaid" } }
+                call {
+                  description: "Record the exit."
+                  inline { method: "exit_unpaid" }
+                }
               }
               actions {
                 generate { event: "tests.reboot.state_machines.Settled" }
@@ -64,13 +76,13 @@ STATE_MACHINE = text_format.Parse(
                 event {
                   name: "tests.reboot.state_machines.Paid"
                   guard {
-                    description: "The coin is at least the fare"
+                    description: "The coin is at least the fare."
                     inline { method: "is_enough" }
                   }
                   accept {
                     actions {
                       call {
-                        description: "Record"
+                        description: "Record the event."
                         inline {
                           method: "record"
                           generates: "tests.reboot.state_machines.Refunded"
@@ -84,10 +96,13 @@ STATE_MACHINE = text_format.Parse(
             }
             transitions {
               when {
-                description: "Cancelled"
+                description: "The order is cancelled."
                 condition { inline { method: "is_cancelled" } }
                 actions {
-                  call { description: "Void" inline { method: "void" } }
+                  call {
+                    description: "Void the order."
+                    inline { method: "void" }
+                  }
                 }
                 to: "CLOSED"
               }
@@ -99,10 +114,13 @@ STATE_MACHINE = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
-        description: "Finished"
+        description: "The order is finished."
         entry {
           actions {
-            call { description: "Enter" inline { method: "enter_closed" } }
+            call {
+              description: "Record the entry."
+              inline { method: "enter_closed" }
+            }
           }
         }
         transitions {
@@ -111,7 +129,10 @@ STATE_MACHINE = text_format.Parse(
               name: "tests.reboot.state_machines.Paid"
               accept {
                 actions {
-                  call { description: "Late" inline { method: "pay_late" } }
+                  call {
+                    description: "Record the late payment."
+                    inline { method: "pay_late" }
+                  }
                 }
               }
             }
@@ -123,7 +144,10 @@ STATE_MACHINE = text_format.Parse(
               name: "tests.reboot.state_machines.Refunded"
               accept {
                 actions {
-                  call { description: "Refund" inline { method: "refund" } }
+                  call {
+                    description: "Refund the payment."
+                    inline { method: "refund" }
+                  }
                 }
               }
             }
@@ -135,7 +159,10 @@ STATE_MACHINE = text_format.Parse(
               name: "tests.reboot.state_machines.Settled"
               accept {
                 actions {
-                  call { description: "Settle" inline { method: "settle" } }
+                  call {
+                    description: "Settle the payment."
+                    inline { method: "settle" }
+                  }
                 }
               }
             }
@@ -720,7 +747,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 entry {
                   actions {
                     generate {
@@ -741,7 +768,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
                       accept {
                         actions {
                           call {
-                            description: "Late"
+                            description: "Record the late payment."
                             inline { method: "pay_late" }
                           }
                         }
@@ -790,13 +817,16 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     actions {
-                      call { description: "Void" inline { method: "void" } }
+                      call {
+                        description: "Void the order."
+                        inline { method: "void" }
+                      }
                     }
                   }
                 }
@@ -838,7 +868,7 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     states {
       idle {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         transitions {
           on {
             event {
@@ -852,11 +882,14 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
-        description: "Finished"
+        description: "The order is finished."
         final: true
         entry {
           actions {
-            call { description: "Enter" inline { method: "enter_closed" } }
+            call {
+              description: "Record the entry."
+              inline { method: "enter_closed" }
+            }
           }
         }
       }
@@ -921,7 +954,7 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
     states {
       idle {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         transitions {
           on {
             event {
@@ -935,13 +968,16 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
             method {
               name: "pay"
               guard {
-                description: "The payment is at least what is owed"
+                description: "The payment is at least what is owed."
                 inline { method: "is_enough" }
               }
               accept {
                 to: "CLOSED"
                 actions {
-                  call { description: "Record" inline { method: "record" } }
+                  call {
+                    description: "Record the event."
+                    inline { method: "record" }
+                  }
                 }
               }
             }
@@ -949,8 +985,8 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
         }
       }
     }
-    states { idle { name: "CLOSED" description: "Finished" } }
-    states { idle { name: "VOID" description: "Void" } }
+    states { idle { name: "CLOSED" description: "The order is finished." } }
+    states { idle { name: "VOID" description: "The order is void." } }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -1102,7 +1138,7 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
     states {
       idle {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         transitions {
           on {
             method {
@@ -1111,7 +1147,7 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
                 to: "CLOSED"
                 actions {
                   call {
-                    description: "Note"
+                    description: "Note the event."
                     inline {
                       method: "note"
                       generates: "tests.reboot.state_machines.Paid"
@@ -1119,7 +1155,7 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
                   }
                 }
                 response {
-                  description: "What is still owed"
+                  description: "It says what is still owed."
                   inline { method: "still_owed" }
                 }
               }
@@ -1132,9 +1168,11 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
-        description: "Finished"
+        description: "The order is finished."
         entry {
-          actions { call { description: "Close" inline { method: "close" } } }
+          actions {
+            call { description: "Close the order." inline { method: "close" } }
+          }
         }
         transitions {
           on {
@@ -1142,7 +1180,10 @@ STATE_MACHINE_THAT_RESPONDS = text_format.Parse(
               name: "tests.reboot.state_machines.Paid"
               accept {
                 actions {
-                  call { description: "Thank" inline { method: "thank" } }
+                  call {
+                    description: "Thank the customer."
+                    inline { method: "thank" }
+                  }
                 }
               }
             }
@@ -1257,24 +1298,24 @@ STATE_MACHINE_THAT_COMBINES_GUARDS = text_format.Parse(
     states {
       idle {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         transitions {
           on {
             method {
               name: "pay"
               guard {
-                description: "All of them"
+                description: "All of them hold."
                 all {
-                  guards { description: "A" inline { method: "a" } }
+                  guards { description: "A holds." inline { method: "a" } }
                   guards {
-                    description: "B or C"
+                    description: "B or C holds."
                     any {
-                      guards { description: "B" inline { method: "b" } }
-                      guards { description: "C" inline { method: "c" } }
+                      guards { description: "B holds." inline { method: "b" } }
+                      guards { description: "C holds." inline { method: "c" } }
                     }
                   }
                   guards {
-                    description: "D"
+                    description: "D holds."
                     inline {
                       method: "d"
                       errors: "tests.reboot.state_machines.Underpaid"
@@ -1291,10 +1332,10 @@ STATE_MACHINE_THAT_COMBINES_GUARDS = text_format.Parse(
             event {
               name: "tests.reboot.state_machines.Paid"
               guard {
-                description: "A or B"
+                description: "A or B holds."
                 any {
-                  guards { description: "A" inline { method: "a" } }
-                  guards { description: "B" inline { method: "b" } }
+                  guards { description: "A holds." inline { method: "a" } }
+                  guards { description: "B holds." inline { method: "b" } }
                 }
               }
               accept { to: "CLOSED" }
@@ -1303,7 +1344,7 @@ STATE_MACHINE_THAT_COMBINES_GUARDS = text_format.Parse(
         }
       }
     }
-    states { idle { name: "CLOSED" description: "Finished" } }
+    states { idle { name: "CLOSED" description: "The order is finished." } }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -1436,13 +1477,13 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
     states {
       idle {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         transitions {
           on {
             method {
               name: "pay"
               guard {
-                description: "The payment is at least what is owed"
+                description: "The payment is at least what is owed."
                 inline {
                   method: "pays_in_full"
                   errors: "tests.reboot.state_machines.Underpaid"
@@ -1451,7 +1492,10 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
               accept {
                 to: "CLOSED"
                 actions {
-                  call { description: "Record" inline { method: "record" } }
+                  call {
+                    description: "Record the event."
+                    inline { method: "record" }
+                  }
                 }
               }
             }
@@ -1462,7 +1506,7 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
-        description: "Finished"
+        description: "The order is finished."
         transitions {
           on {
             method {
@@ -1642,21 +1686,33 @@ STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
     states {
       idle {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         entry {
           actions {
-            call { description: "Enter" inline { method: "enter_open" } }
+            call {
+              description: "Record the entry."
+              inline { method: "enter_open" }
+            }
           }
           actions {
-            call { description: "Enter" inline { method: "enter_unpaid" } }
+            call {
+              description: "Record the entry."
+              inline { method: "enter_unpaid" }
+            }
           }
         }
         exit {
           actions {
-            call { description: "Exit" inline { method: "exit_unpaid" } }
+            call {
+              description: "Record the exit."
+              inline { method: "exit_unpaid" }
+            }
           }
           actions {
-            call { description: "Exit" inline { method: "exit_open" } }
+            call {
+              description: "Record the exit."
+              inline { method: "exit_open" }
+            }
           }
         }
         transitions {
@@ -1669,7 +1725,7 @@ STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
         }
       }
     }
-    states { idle { name: "CLOSED" description: "Finished" } }
+    states { idle { name: "CLOSED" description: "The order is finished." } }
     """,
     state_machine_pb2.StateMachine(),
 )
@@ -1738,7 +1794,7 @@ STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
       methods {
         name: "create"
         guard {
-          description: "The payment is of what is owed"
+          description: "The payment is of what is owed."
           inline { method: "pays_in_full" }
         }
         accept { to: "CLOSED" }
@@ -1746,7 +1802,7 @@ STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
       methods {
         name: "create"
         guard {
-          description: "The payment is of nothing"
+          description: "The payment is of nothing."
           inline { method: "pays_nothing" }
         }
         reject {
@@ -1765,7 +1821,7 @@ STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
           to: "OPEN/UNPAID"
           actions {
             call {
-              description: "Note"
+              description: "Note the event."
               inline {
                 method: "note"
                 generates: "tests.reboot.state_machines.Paid"
@@ -1773,7 +1829,7 @@ STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
             }
           }
           response {
-            description: "What is still owed"
+            description: "It says what is still owed."
             inline { method: "still_owed" }
           }
         }
@@ -1782,21 +1838,24 @@ STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
     states {
       interruptible {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         initial: "UNPAID"
         entry {
           actions {
-            call { description: "Enter" inline { method: "enter_open" } }
+            call {
+              description: "Record the entry."
+              inline { method: "enter_open" }
+            }
           }
         }
         states {
           idle {
             name: "UNPAID"
-            description: "Not paid yet"
+            description: "The order is not paid yet."
             entry {
               actions {
                 call {
-                  description: "Enter"
+                  description: "Record the entry."
                   inline { method: "enter_unpaid" }
                 }
               }
@@ -1807,7 +1866,10 @@ STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
                   name: "tests.reboot.state_machines.Paid"
                   accept {
                     actions {
-                      call { description: "Thank" inline { method: "thank" } }
+                      call {
+                        description: "Thank the customer."
+                        inline { method: "thank" }
+                      }
                     }
                   }
                 }
@@ -1821,9 +1883,11 @@ STATE_MACHINE_WITH_FACTORIES = text_format.Parse(
     states {
       idle {
         name: "CLOSED"
-        description: "Finished"
+        description: "The order is finished."
         entry {
-          actions { call { description: "Close" inline { method: "close" } } }
+          actions {
+            call { description: "Close the order." inline { method: "close" } }
+          }
         }
       }
     }
@@ -2076,19 +2140,22 @@ STATE_MACHINE_WITH_AFTER = text_format.Parse(
     states {
       interruptible {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         initial: "UNPAID"
         states {
           idle {
             name: "UNPAID"
-            description: "Not paid yet"
+            description: "The order is not paid yet."
             transitions {
               after {
                 name: "REMIND"
-                description: "Still not paid"
+                description: "The order is still not paid."
                 duration { seconds: 60 }
                 actions {
-                  call { description: "Remind" inline { method: "remind" } }
+                  call {
+                    description: "Remind the customer."
+                    inline { method: "remind" }
+                  }
                 }
               }
             }
@@ -2105,7 +2172,7 @@ STATE_MACHINE_WITH_AFTER = text_format.Parse(
         states {
           idle {
             name: "PAID"
-            description: "Paid"
+            description: "The order is paid."
             transitions {
               on {
                 event {
@@ -2119,17 +2186,19 @@ STATE_MACHINE_WITH_AFTER = text_format.Parse(
         transitions {
           after {
             name: "CLOSE"
-            description: "Too late"
+            description: "It is too late."
             duration { seconds: 3600 }
             actions {
-              call { description: "Void" inline { method: "void" } }
+              call { description: "Void the order." inline { method: "void" } }
             }
             to: "CLOSED"
           }
         }
       }
     }
-    states { idle { name: "CLOSED" description: "Finished" final: true } }
+    states {
+      idle { name: "CLOSED" description: "The order is finished." final: true }
+    }
     """,
     state_machine_pb2.StateMachine(),
 )

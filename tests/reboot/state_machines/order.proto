@@ -53,11 +53,11 @@ message Order {
     states {
       idle {
         name: "OPEN"
-        description: "Not finished yet"
+        description: "The order is not finished yet."
         exit {
           actions {
             call {
-              description: "Stop the reminders"
+              description: "Stop the reminders."
               inline { method: "stop_reminders" }
             }
           }
@@ -67,7 +67,7 @@ message Order {
             method {
               name: "pay"
               guard {
-                description: "The order has been paid in full"
+                description: "The order has been paid in full."
                 inline { method: "is_settled" }
               }
               accept { to: "CLOSED" }
@@ -81,7 +81,7 @@ message Order {
               accept {
                 actions {
                   call {
-                    description: "Record the payment"
+                    description: "Record the payment."
                     inline {
                       method: "record_payment"
                       generates: "tests.reboot.state_machines.Settled"
@@ -113,7 +113,7 @@ message Order {
             method {
               name: "refund"
               guard {
-                description: "The order has been paid in full"
+                description: "The order has been paid in full."
                 inline { method: "is_settled" }
               }
               accept { to: "CLOSED" }
@@ -122,11 +122,11 @@ message Order {
         }
         transitions {
           when {
-            description: "cancelled"
+            description: "The order is cancelled."
             condition { inline { method: "is_cancelled" } }
             actions {
               call {
-                description: "Void the order"
+                description: "Void the order."
                 inline { method: "void" }
               }
             }
@@ -138,11 +138,11 @@ message Order {
     states {
       idle {
         name: "CLOSED"
-        description: "Finished"
+        description: "The order is finished."
         entry {
           actions {
             call {
-              description: "Send the receipt"
+              description: "Send the receipt."
               inline { method: "send_receipt" }
             }
           }

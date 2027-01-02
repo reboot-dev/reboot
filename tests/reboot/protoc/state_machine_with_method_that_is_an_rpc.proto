@@ -17,13 +17,13 @@ message Echo {
     states {
       idle {
         name: "QUIET"
-        description: "Quiet"
+        description: "The echo is quiet."
         transitions {
           on {
             event {
               name: "tests.reboot.protoc.Text"
               guard {
-                description: "The greeter has replied"
+                description: "The greeter has replied."
                 inline { method: "reply" }
               }
               accept { to: "LOUD" }
@@ -32,7 +32,7 @@ message Echo {
         }
       }
     }
-    states { idle { name: "LOUD" description: "Loud" } }
+    states { idle { name: "LOUD" description: "The echo is loud." } }
   };
   Text last_message = 1;
 }

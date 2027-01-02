@@ -76,7 +76,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -89,7 +89,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   idle {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     transitions {
                       on {
                         event {
@@ -101,12 +101,19 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                   }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
               }
             }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -142,7 +149,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -155,7 +162,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   idle {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     transitions {
                       on {
                         event {
@@ -167,12 +174,19 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                   }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
               }
             }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -198,7 +212,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -211,7 +225,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   idle {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     transitions {
                       on {
                         event {
@@ -223,12 +237,19 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                   }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
               }
             }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -264,7 +285,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -275,15 +296,25 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                   }
                 }
                 states {
-                  idle { name: "PAYING" description: "Waiting for payment" }
+                  idle {
+                    name: "PAYING"
+                    description: "The order is waiting for payment."
+                  }
                 }
               }
             }
             states {
-              idle { name: "CHARGING" description: "Charging the card" }
+              idle {
+                name: "CHARGING"
+                description: "The card is being charged."
+              }
             }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -330,7 +361,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -343,7 +374,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   idle {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     transitions {
                       on {
                         event {
@@ -355,17 +386,26 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                   }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
                 states {
                   idle {
-                    name: "DELIVERED" description: "Delivered" final: true
+                    name: "DELIVERED"
+                    description: "The order is delivered."
+                    final: true
                   }
                 }
               }
             }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -388,13 +428,13 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline { method: "is_paid_in_full" }
                       }
                       accept { to: "SHIPPING" }
@@ -413,9 +453,24 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
-            states { idle { name: "PARTLY_PAID" description: "Paid in part" } }
-            states { idle { name: "REFUNDING" description: "Being refunded" } }
+            states {
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
+            states {
+              idle {
+                name: "PARTLY_PAID"
+                description: "The order is paid in part."
+              }
+            }
+            states {
+              idle {
+                name: "REFUNDING"
+                description: "The order is being refunded."
+              }
+            }
             """,
         )
         on_or_rejected = await maybe_on_transition(
@@ -450,13 +505,13 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline { method: "is_paid_in_full" }
                       }
                       accept { to: "SHIPPING" }
@@ -475,9 +530,24 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
-            states { idle { name: "PARTLY_PAID" description: "Paid in part" } }
-            states { idle { name: "REFUNDING" description: "Being refunded" } }
+            states {
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
+            states {
+              idle {
+                name: "PARTLY_PAID"
+                description: "The order is paid in part."
+              }
+            }
+            states {
+              idle {
+                name: "REFUNDING"
+                description: "The order is being refunded."
+              }
+            }
             """,
         )
         on_or_rejected = await maybe_on_transition(
@@ -508,13 +578,13 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline { method: "is_paid_in_full" }
                       }
                       accept { to: "SHIPPING" }
@@ -523,7 +593,12 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states {
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
             """,
         )
         on_or_rejected = await maybe_on_transition(
@@ -546,7 +621,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -556,7 +631,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   idle {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     transitions {
                       on {
                         event {
@@ -576,12 +651,22 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                   }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
               }
             }
-            states { idle { name: "REFUNDING" description: "Being refunded" } }
-            states { idle { name: "CLOSED" description: "Finished" } }
+            states {
+              idle {
+                name: "REFUNDING"
+                description: "The order is being refunded."
+              }
+            }
+            states {
+              idle { name: "CLOSED" description: "The order is finished." }
+            }
             """,
         )
         on_or_rejected = await maybe_on_transition(
@@ -614,7 +699,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -622,7 +707,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       accept {
                         actions {
                           call {
-                            description: "Record the payment"
+                            description: "Record the payment."
                             inline { method: "record_payment" }
                           }
                         }
@@ -671,7 +756,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "CLOSED"
-                description: "Finished"
+                description: "The order is finished."
                 transitions {
                   on {
                     event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
@@ -682,7 +767,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -692,7 +777,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   interruptible {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     initial: "WAITING"
                     transitions {
                       on {
@@ -705,7 +790,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                     states {
                       idle {
                         name: "WAITING"
-                        description: "Waiting"
+                        description: "It is waiting."
                         transitions {
                           on {
                             event {
@@ -717,7 +802,10 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "CHARGING" description: "Charging the card" }
+                      idle {
+                        name: "CHARGING"
+                        description: "The card is being charged."
+                      }
                     }
                   }
                 }
@@ -762,7 +850,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "CLOSED"
-                description: "Finished"
+                description: "The order is finished."
                 transitions {
                   on {
                     event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
@@ -773,7 +861,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -783,7 +871,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   interruptible {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     initial: "WAITING"
                     transitions {
                       on {
@@ -796,7 +884,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                     states {
                       idle {
                         name: "WAITING"
-                        description: "Waiting"
+                        description: "It is waiting."
                         transitions {
                           on {
                             event {
@@ -808,7 +896,10 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "CHARGING" description: "Charging the card" }
+                      idle {
+                        name: "CHARGING"
+                        description: "The card is being charged."
+                      }
                     }
                   }
                 }
@@ -851,7 +942,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "CLOSED"
-                description: "Finished"
+                description: "The order is finished."
                 transitions {
                   on {
                     event { name: "shop.v1.Reopened" accept { to: "OPEN" } }
@@ -862,7 +953,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -872,7 +963,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 states {
                   interruptible {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     initial: "WAITING"
                     transitions {
                       on {
@@ -885,7 +976,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                     states {
                       idle {
                         name: "WAITING"
-                        description: "Waiting"
+                        description: "It is waiting."
                         transitions {
                           on {
                             event {
@@ -897,7 +988,10 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "CHARGING" description: "Charging the card" }
+                      idle {
+                        name: "CHARGING"
+                        description: "The card is being charged."
+                      }
                     }
                   }
                 }
@@ -941,7 +1035,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -949,16 +1043,25 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                   }
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
+            states {
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -977,7 +1080,10 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             history={},
         )
         assert isinstance(transition, state_machine_pb2.StateMachine.When)
-        self.assertEqual(transition.description, "Cancelled")
+        self.assertEqual(
+            transition.description,
+            "The order is cancelled.",
+        )
         self.assertEqual(exited, ["PENDING"])
         self.assertEqual(entered, ["CANCELLED"])
 
@@ -991,7 +1097,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -999,16 +1105,25 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                   }
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
+            states {
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -1031,7 +1146,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -1039,16 +1154,25 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                   }
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
+            states {
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -1080,7 +1204,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event { name: "shop.v1.Paid" accept { to: "SHIPPING" } }
@@ -1088,7 +1212,12 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states {
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
             """,
         )
         transition = await maybe_when_transition(
@@ -1113,7 +1242,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PAUSED"
-                description: "Paused"
+                description: "The order is paused."
                 transitions {
                   on {
                     event {
@@ -1127,12 +1256,12 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 states {
                   interruptible {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     initial: "WAITING"
                     transitions {
                       on {
@@ -1145,7 +1274,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                     states {
                       idle {
                         name: "WAITING"
-                        description: "Waiting"
+                        description: "It is waiting."
                         transitions {
                           on {
                             event {
@@ -1157,19 +1286,22 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "CHARGING" description: "Charging the card" }
+                      idle {
+                        name: "CHARGING"
+                        description: "The card is being charged."
+                      }
                     }
                   }
                 }
                 states {
                   interruptible {
                     name: "SHIPPING"
-                    description: "Being shipped"
+                    description: "The order is being shipped."
                     initial: "PACKING"
                     states {
                       idle {
                         name: "PACKING"
-                        description: "Being packed"
+                        description: "The order is being packed."
                         transitions {
                           on {
                             event {
@@ -1181,7 +1313,10 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "LABELLING" description: "Being labelled" }
+                      idle {
+                        name: "LABELLING"
+                        description: "The order is being labelled."
+                      }
                     }
                   }
                 }
@@ -1228,7 +1363,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PAUSED"
-                description: "Paused"
+                description: "The order is paused."
                 transitions {
                   on {
                     event {
@@ -1242,12 +1377,12 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 states {
                   interruptible {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     initial: "WAITING"
                     transitions {
                       on {
@@ -1260,7 +1395,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                     states {
                       idle {
                         name: "WAITING"
-                        description: "Waiting"
+                        description: "It is waiting."
                         transitions {
                           on {
                             event {
@@ -1272,19 +1407,22 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "CHARGING" description: "Charging the card" }
+                      idle {
+                        name: "CHARGING"
+                        description: "The card is being charged."
+                      }
                     }
                   }
                 }
                 states {
                   interruptible {
                     name: "SHIPPING"
-                    description: "Being shipped"
+                    description: "The order is being shipped."
                     initial: "PACKING"
                     states {
                       idle {
                         name: "PACKING"
-                        description: "Being packed"
+                        description: "The order is being packed."
                         transitions {
                           on {
                             event {
@@ -1296,7 +1434,10 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "LABELLING" description: "Being labelled" }
+                      idle {
+                        name: "LABELLING"
+                        description: "The order is being labelled."
+                      }
                     }
                   }
                 }
@@ -1340,7 +1481,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               idle {
                 name: "PAUSED"
-                description: "Paused"
+                description: "The order is paused."
                 transitions {
                   on { event { name: "shop.v1.Resumed" accept { to: "OPEN" } } }
                 }
@@ -1349,12 +1490,12 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 states {
                   interruptible {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     initial: "WAITING"
                     transitions {
                       on {
@@ -1367,7 +1508,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                     states {
                       idle {
                         name: "WAITING"
-                        description: "Waiting"
+                        description: "It is waiting."
                         transitions {
                           on {
                             event {
@@ -1379,19 +1520,22 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "CHARGING" description: "Charging the card" }
+                      idle {
+                        name: "CHARGING"
+                        description: "The card is being charged."
+                      }
                     }
                   }
                 }
                 states {
                   interruptible {
                     name: "SHIPPING"
-                    description: "Being shipped"
+                    description: "The order is being shipped."
                     initial: "PACKING"
                     states {
                       idle {
                         name: "PACKING"
-                        description: "Being packed"
+                        description: "The order is being packed."
                         transitions {
                           on {
                             event {
@@ -1403,7 +1547,10 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                       }
                     }
                     states {
-                      idle { name: "LABELLING" description: "Being labelled" }
+                      idle {
+                        name: "LABELLING"
+                        description: "The order is being labelled."
+                      }
                     }
                   }
                 }

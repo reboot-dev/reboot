@@ -15,14 +15,14 @@ message Echo {
     states {
       idle {
         name: "QUIET"
-        description: "Quiet"
+        description: "The echo is quiet."
         transitions {
           on {
             method {
               name: "reply"
               accept {
                 response {
-                  description: "The last message"
+                  description: "It is the last message."
                   inline { method: "last" }
                 }
               }
@@ -35,7 +35,7 @@ message Echo {
               name: "clear"
               accept {
                 response {
-                  description: "The last message"
+                  description: "It is the last message."
                   inline { method: "last" }
                 }
               }

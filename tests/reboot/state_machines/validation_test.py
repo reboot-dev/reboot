@@ -26,13 +26,23 @@ def make_state_machine_with_transitions_of_charging(
         states {{
           idle {{
             name: "CHARGING"
-            description: "Charging"
+            description: "The card is being charged."
             {transitions}
           }}
         }}
-        states {{ idle {{ name: "PAID" description: "Paid" final: true }} }}
         states {{
-          idle {{ name: "FAILED" description: "Failed" final: true }}
+          idle {{
+            name: "PAID"
+            description: "The order is paid."
+            final: true
+          }}
+        }}
+        states {{
+          idle {{
+            name: "FAILED"
+            description: "The payment failed."
+            final: true
+          }}
         }}
         """,
     )
@@ -56,7 +66,7 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 transitions {
                   on {
@@ -67,16 +77,21 @@ class ValidationTest(unittest.TestCase):
                   }
                 }
                 states {
-                  idle { name: "PAYING" description: "Waiting for payment" }
+                  idle {
+                    name: "PAYING"
+                    description: "The order is waiting for payment."
+                  }
                 }
               }
             }
             states {
               uninterruptible {
                 name: "CHARGING"
-                description: "Charging the card"
+                description: "The card is being charged."
                 initial: "WAITING"
-                states { idle { name: "WAITING" description: "Waiting" } }
+                states {
+                  idle { name: "WAITING" description: "It is waiting." }
+                }
               }
             }
             """,
@@ -90,10 +105,13 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 states {
-                  idle { name: "PAYING" description: "Waiting for payment" }
+                  idle {
+                    name: "PAYING"
+                    description: "The order is waiting for payment."
+                  }
                 }
                 states {}
               }
@@ -118,10 +136,16 @@ class ValidationTest(unittest.TestCase):
             """
             initial: "OPEN"
             states {
-              interruptible { name: "OPEN" description: "Not finished yet" }
+              interruptible {
+                name: "OPEN"
+                description: "The order is not finished yet."
+              }
             }
             states {
-              uninterruptible { name: "CLOSED" description: "Finished" }
+              uninterruptible {
+                name: "CLOSED"
+                description: "The order is finished."
+              }
             }
             """,
         )
@@ -148,7 +172,9 @@ class ValidationTest(unittest.TestCase):
               uninterruptible {
                 name: "CHARGING"
                 initial: "WAITING"
-                states { idle { name: "WAITING" description: "Waiting" } }
+                states {
+                  idle { name: "WAITING" description: "It is waiting." }
+                }
               }
             }
             """,
@@ -171,12 +197,12 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PENDING"
                 states {
                   idle {
                     name: "PENDING"
-                    description: "Not handled yet"
+                    description: "The order is not handled yet."
                     transitions {
                       on {
                         event {
@@ -188,7 +214,10 @@ class ValidationTest(unittest.TestCase):
                   }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
                 transitions {
                   on {
@@ -197,7 +226,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -205,8 +236,15 @@ class ValidationTest(unittest.TestCase):
     def test_a_state_machine_with_states_has_an_initial(self) -> None:
         state_machine = make_state_machine(
             """
-            states { idle { name: "PENDING" description: "Not handled yet" } }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -224,12 +262,18 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 states {
-                  idle { name: "PENDING" description: "Not handled yet" }
+                  idle {
+                    name: "PENDING"
+                    description: "The order is not handled yet."
+                  }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
               }
             }
@@ -244,8 +288,15 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDNG"
-            states { idle { name: "PENDING" description: "Not handled yet" } }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -265,14 +316,19 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "SHIPPED"
                 states {
-                  idle { name: "PENDING" description: "Not handled yet" }
+                  idle {
+                    name: "PENDING"
+                    description: "The order is not handled yet."
+                  }
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -289,7 +345,9 @@ class ValidationTest(unittest.TestCase):
             initial: "PENDING"
             states {
               interruptible {
-                name: "PENDING" description: "Not handled yet" initial: "NEW"
+                name: "PENDING"
+                description: "The order is not handled yet."
+                initial: "NEW"
               }
             }
             """,
@@ -303,7 +361,12 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            states { idle { name: "PENDING" description: "Not handled yet" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
             states { idle {} }
             """,
         )
@@ -316,9 +379,21 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            states { idle { name: "PENDING" description: "Not handled yet" } }
-            states { idle { name: "PENDING" description: "Not handled yet" } }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -333,13 +408,19 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PENDING"
                 states {
-                  idle { name: "PENDING" description: "Not handled yet" }
+                  idle {
+                    name: "PENDING"
+                    description: "The order is not handled yet."
+                  }
                 }
                 states {
-                  idle { name: "PENDING" description: "Not handled yet" }
+                  idle {
+                    name: "PENDING"
+                    description: "The order is not handled yet."
+                  }
                 }
               }
             }
@@ -358,9 +439,11 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "WAITING"
-                states { idle { name: "WAITING" description: "Waiting" } }
+                states {
+                  idle { name: "WAITING" description: "It is waiting." }
+                }
                 transitions {
                   on {
                     event { name: "shop.v1.Closed" accept { to: "CLOSED" } }
@@ -371,9 +454,11 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "CLOSED"
-                description: "Finished"
+                description: "The order is finished."
                 initial: "WAITING"
-                states { idle { name: "WAITING" description: "Waiting" } }
+                states {
+                  idle { name: "WAITING" description: "It is waiting." }
+                }
               }
             }
             """,
@@ -390,21 +475,25 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "SHIPPED" } } }
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                   }
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -419,14 +508,16 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "SHIPPED" } } }
                 }
                 transitions {}
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -444,11 +535,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions { on { event { accept { to: "SHIPPED" } } } }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -463,7 +556,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   when {
                     description: "  "
@@ -473,7 +566,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -490,13 +585,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
-                  when { description: "Paid" condition {} to: "SHIPPED" }
+                  when {
+                    description: "The order is paid."
+                    condition { }
+                    to: "SHIPPED"
+                  }
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -511,17 +612,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   when {
-                    description: "Paid"
+                    description: "The order is paid."
                     condition { inline {} }
                     to: "SHIPPED"
                   }
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -542,13 +645,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline { method: "paid_in_full" }
                       }
                       accept { to: "SHIPPED" }
@@ -557,7 +660,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -570,7 +675,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -582,7 +687,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -601,13 +708,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline {}
                       }
                       accept { to: "SHIPPED" }
@@ -616,7 +723,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -637,7 +746,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -649,7 +758,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(
@@ -670,10 +781,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry {
                   actions {
-                    call { description: "Open" inline { method: "open" } }
+                    call {
+                      description: "Open the order."
+                      inline { method: "open" }
+                    }
                   }
                   actions { generate { event: "shop.v1.Opened" } }
                 }
@@ -693,16 +807,22 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry {
                   actions {
-                    call { description: "Open" inline { method: "open" } }
+                    call {
+                      description: "Open the order."
+                      inline { method: "open" }
+                    }
                   }
-                  actions { call { description: "Count" inline {} } }
+                  actions { call { description: "Count it." inline {} } }
                 }
                 exit {
                   actions {
-                    call { description: "Close" inline { method: "close" } }
+                    call {
+                      description: "Close the order."
+                      inline { method: "close" }
+                    }
                   }
                   actions { generate {} }
                 }
@@ -726,7 +846,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry { actions {} }
               }
             }
@@ -748,10 +868,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit {
                   actions {
-                    call { description: "Close" inline { method: "close" } }
+                    call {
+                      description: "Close the order."
+                      inline { method: "close" }
+                    }
                   }
                   actions { generate { event: "shop.v1.Left" } }
                 }
@@ -769,7 +892,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit { actions {} }
               }
             }
@@ -792,7 +915,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -801,7 +924,7 @@ class ValidationTest(unittest.TestCase):
                         to: "CANCELLED"
                         actions {
                           call {
-                            description: "Record the payment"
+                            description: "Record the payment."
                             inline { method: "record_payment" }
                           }
                         }
@@ -814,7 +937,7 @@ class ValidationTest(unittest.TestCase):
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                     actions { generate { event: "shop.v1.Refunded" } }
@@ -822,7 +945,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -835,7 +960,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -846,7 +971,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -864,10 +991,10 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                     actions {}
@@ -875,7 +1002,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(
@@ -893,7 +1022,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry { actions { call { inline { method: "open" } } } }
               }
             }
@@ -914,7 +1043,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit {
                   actions {
                     call { description: " " inline { method: "close" } }
@@ -940,7 +1069,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -954,7 +1083,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -972,10 +1103,10 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                     actions { call { inline { method: "refund" } } }
@@ -983,7 +1114,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(
@@ -1001,8 +1134,12 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
-                entry { actions { call { description: "Open" inline {} } } }
+                description: "The order is not handled yet."
+                entry {
+                  actions {
+                    call { description: "Open the order." inline { } }
+                  }
+                }
               }
             }
             """,
@@ -1019,8 +1156,8 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
-                exit { actions { call { description: "Close" } } }
+                description: "The order is not handled yet."
+                exit { actions { call { description: "Close the order." } } }
               }
             }
             """,
@@ -1037,7 +1174,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry { actions { generate {} } }
               }
             }
@@ -1058,7 +1195,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit { actions { generate {} } }
               }
             }
@@ -1080,7 +1217,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -1091,7 +1228,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -1109,10 +1248,10 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                     actions { generate {} }
@@ -1120,7 +1259,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(
@@ -1138,11 +1279,14 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "SHIPPED"
-                description: "Shipped"
+                description: "The order has shipped."
                 final: true
                 entry {
                   actions {
-                    call { description: "Thank" inline { method: "thank" } }
+                    call {
+                      description: "Thank the customer."
+                      inline { method: "thank" }
+                    }
                   }
                 }
               }
@@ -1159,7 +1303,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAYING"
-                description: "Waiting for payment"
+                description: "The order is waiting for payment."
                 transitions {
                   on {
                     event {
@@ -1173,7 +1317,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "CANCELLED"
-                description: "Cancelled"
+                description: "The order is cancelled."
                 entry { actions { generate { event: "shop.v1.Refunded" } } }
                 final: true
               }
@@ -1193,7 +1337,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAYING"
-                description: "Waiting for payment"
+                description: "The order is waiting for payment."
                 transitions {
                   on {
                     event {
@@ -1207,11 +1351,11 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "CANCELLED"
-                description: "Cancelled"
+                description: "The order is cancelled."
                 entry {
                   actions {
                     call {
-                      description: "Refund"
+                      description: "Refund the payment."
                       inline { method: "refund" generates: "shop.v1.Refunded" }
                     }
                   }
@@ -1236,7 +1380,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAYING"
-                description: "Waiting for payment"
+                description: "The order is waiting for payment."
                 transitions {
                   on {
                     event {
@@ -1250,12 +1394,12 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "CANCELLED"
-                description: "Cancelled"
+                description: "The order is cancelled."
                 entry {
                   actions { generate { event: "shop.v1.Refunded" } }
                   actions {
                     call {
-                      description: "Refund"
+                      description: "Refund the payment."
                       inline { method: "refund" generates: "shop.v1.Refunded" }
                     }
                   }
@@ -1277,12 +1421,12 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "CANCELLED"
-                description: "Cancelled"
+                description: "The order is cancelled."
                 final: true
                 exit {
                   actions {
                     call {
-                      description: "Release stock"
+                      description: "Release the stock."
                       inline { method: "release_stock" }
                     }
                   }
@@ -1304,7 +1448,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAYING"
-                description: "Waiting for payment"
+                description: "The order is waiting for payment."
                 transitions {
                   on {
                     event {
@@ -1318,11 +1462,11 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "CANCELLED"
-                description: "Cancelled"
+                description: "The order is cancelled."
                 exit {
                   actions {
                     call {
-                      description: "Release stock"
+                      description: "Release the stock."
                       inline { method: "release_stock" }
                     }
                   }
@@ -1343,11 +1487,16 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Reopened"
             initial: "PENDING"
-            states { idle { name: "PENDING" description: "Not handled yet" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
             states {
               idle {
                 name: "CANCELLED"
-                description: "Cancelled"
+                description: "The order is cancelled."
                 final: true
                 transitions {
                   on {
@@ -1371,13 +1520,15 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "SHIPPED" } } }
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -1395,7 +1546,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit { actions { generate { event: "shop.v1.Left" } } }
                 transitions { on { event { name: "shop.v1.Left" accept {} } } }
               }
@@ -1418,7 +1569,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -1426,7 +1577,7 @@ class ValidationTest(unittest.TestCase):
                       accept {
                         actions {
                           call {
-                            description: "Record the payment"
+                            description: "Record the payment."
                             inline {
                               method: "record_payment"
                               generates: "shop.v1.PaidInFull"
@@ -1459,7 +1610,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -1478,7 +1629,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(
@@ -1498,17 +1651,23 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "FOO"
-                description: "Foo"
+                description: "It is foo."
                 initial: "CREATING"
                 states {
-                  idle { name: "CREATING" description: "Being created" }
+                  idle {
+                    name: "CREATING"
+                    description: "The order is being created."
+                  }
                 }
                 states {
                   interruptible {
                     name: "WAITING"
-                    description: "Waiting"
+                    description: "It is waiting."
                     states {
-                      idle { name: "PATIENTLY" description: "Patiently" }
+                      idle {
+                        name: "PATIENTLY"
+                        description: "It waits patiently."
+                      }
                     }
                   }
                 }
@@ -1517,9 +1676,11 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "BAR"
-                description: "Bar"
+                description: "It is bar."
                 initial: "WAITING"
-                states { idle { name: "WAITING" description: "Waiting" } }
+                states {
+                  idle { name: "WAITING" description: "It is waiting." }
+                }
               }
             }
             """,
@@ -1535,7 +1696,9 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "FOO/WAITING"
-            states { idle { name: "FOO/WAITING" description: "Waiting" } }
+            states {
+              idle { name: "FOO/WAITING" description: "It is waiting." }
+            }
             """,
         )
         self.assertEqual(
@@ -1550,7 +1713,7 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "Waiting"
-            states { idle { name: "Waiting" description: "Waiting" } }
+            states { idle { name: "Waiting" description: "It is waiting." } }
             """,
         )
         self.assertEqual(
@@ -1569,9 +1732,14 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "FOO"
-                description: "Foo"
+                description: "It is foo."
                 initial: "NOT/YET"
-                states { idle { name: "NOT/YET" description: "Not yet" } }
+                states {
+                  idle {
+                    name: "NOT/YET"
+                    description: "The order is not ready yet."
+                  }
+                }
               }
             }
             """,
@@ -1588,7 +1756,12 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            states { idle { name: "PENDING" description: "Not handled yet" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
             states { idle {} }
             states { idle {} }
             """,
@@ -1609,12 +1782,12 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "FOO"
-                description: "Foo"
+                description: "It is foo."
                 initial: "CREATING"
                 states {
                   idle {
                     name: "CREATING"
-                    description: "Being created"
+                    description: "The order is being created."
                     transitions {
                       on {
                         event {
@@ -1628,7 +1801,7 @@ class ValidationTest(unittest.TestCase):
                 states {
                   idle {
                     name: "WAITING"
-                    description: "Waiting"
+                    description: "It is waiting."
                     transitions {
                       on {
                         event { name: "shop.v1.Finished" accept { to: "BAR" } }
@@ -1638,7 +1811,7 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "BAR" description: "Bar" } }
+            states { idle { name: "BAR" description: "It is bar." } }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -1653,12 +1826,12 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "FOO"
-                description: "Foo"
+                description: "It is foo."
                 initial: "CREATING"
                 states {
                   idle {
                     name: "CREATING"
-                    description: "Being created"
+                    description: "The order is being created."
                     transitions {
                       on {
                         event {
@@ -1669,7 +1842,9 @@ class ValidationTest(unittest.TestCase):
                     }
                   }
                 }
-                states { idle { name: "WAITING" description: "Waiting" } }
+                states {
+                  idle { name: "WAITING" description: "It is waiting." }
+                }
               }
             }
             """,
@@ -1690,13 +1865,18 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "SHIPING" } } }
                 }
               }
             }
-            states { idle { name: "SHIPPING" description: "Being shipped" } }
+            states {
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
+            }
             """,
         )
         self.assertEqual(
@@ -1714,17 +1894,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELED"
                   }
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(
@@ -1743,7 +1925,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions { on { event { name: "shop.v1.Paid" accept {} } } }
               }
             }
@@ -1759,7 +1941,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit { actions { generate { event: "shop.v1.Left" } } }
               }
             }
@@ -1782,7 +1964,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -1790,7 +1972,7 @@ class ValidationTest(unittest.TestCase):
                       accept {
                         actions {
                           call {
-                            description: "Record the payment"
+                            description: "Record the payment."
                             inline {
                               method: "record_payment"
                               generates: "shop.v1.PaidInFull"
@@ -1824,7 +2006,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit { actions { generate { event: "shop.v1.TimedOut" } } }
                 transitions {
                   on {
@@ -1836,12 +2018,12 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "CLOSING"
-                description: "Closing"
+                description: "The order is closing."
                 initial: "EXPIRING"
                 states {
                   idle {
                     name: "EXPIRING"
-                    description: "Expiring"
+                    description: "The order is expiring."
                     transitions {
                       on { event { name: "shop.v1.TimedOut" accept {} } }
                     }
@@ -1861,14 +2043,14 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit { actions { generate { event: "shop.v1.Left" } } }
               }
             }
             states {
               idle {
                 name: "SHIPPING"
-                description: "Being shipped"
+                description: "The order is being shipped."
                 exit { actions { generate { event: "shop.v1.Left" } } }
               }
             }
@@ -1889,27 +2071,27 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "In stock, and paid or sold"
+                        description: "The order is in stock, and paid or sold."
                         all {
                           guards {
-                            description: "In stock"
+                            description: "The order is in stock."
                             inline { method: "is_in_stock" }
                           }
                           guards {
-                            description: "Paid or sold"
+                            description: "The order is paid or sold."
                             any {
                               guards {
-                                description: "Paid"
+                                description: "The order is paid."
                                 inline { method: "is_paid" }
                               }
                               guards {
-                                description: "Sold"
+                                description: "The order is sold."
                                 inline {
                                   method: "is_sold"
                                   errors: "shop.v1.SoldOut"
@@ -1939,16 +2121,16 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "In stock"
+                        description: "The order is in stock."
                         all {
                           guards {
-                            description: "In stock"
+                            description: "The order is in stock."
                             inline { method: "is_in_stock" }
                           }
                         }
@@ -1978,16 +2160,16 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "In stock or paid"
+                        description: "The order is in stock or paid."
                         any {
                           guards {
-                            description: "In stock"
+                            description: "The order is in stock."
                             inline { method: "is_in_stock" }
                           }
                           guards {}
@@ -2018,23 +2200,23 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "Sold or paid"
+                        description: "The order is sold or paid."
                         any {
                           guards {
-                            description: "Sold"
+                            description: "The order is sold."
                             inline {
                               method: "is_sold"
                               errors: "shop.v1.SoldOut"
                             }
                           }
                           guards {
-                            description: "Paid"
+                            description: "The order is paid."
                             inline { method: "is_paid" }
                           }
                         }
@@ -2065,20 +2247,20 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "Paid or sold"
+                        description: "The order is paid or sold."
                         any {
                           guards {
-                            description: "Paid"
+                            description: "The order is paid."
                             inline { method: "is_paid" }
                           }
                           guards {
-                            description: "Sold"
+                            description: "The order is sold."
                             inline {
                               method: "is_sold"
                               errors: "shop.v1.SoldOut"
@@ -2113,20 +2295,20 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "In stock and paid"
+                        description: "The order is in stock and paid."
                         all {
                           guards {
-                            description: "In stock"
+                            description: "The order is in stock."
                             inline { method: "is_in_stock" }
                           }
                           guards {
-                            description: "Paid"
+                            description: "The order is paid."
                             inline { method: "is_paid" }
                           }
                         }
@@ -2142,7 +2324,7 @@ class ValidationTest(unittest.TestCase):
                       accept {
                         actions {
                           call {
-                            description: "Paid"
+                            description: "Record that the order is paid."
                             inline { method: "is_paid" }
                           }
                         }
@@ -2168,14 +2350,14 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       accept {
                         response {
-                          description: "What is still owed"
+                          description: "It says what is still owed."
                           inline { method: "still_owed" }
                         }
                       }
@@ -2198,7 +2380,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
@@ -2228,18 +2410,18 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "Something is owed"
+                        description: "Something is owed."
                         inline { method: "owed" }
                       }
                       accept {
                         response {
-                          description: "What is still owed"
+                          description: "It says what is still owed."
                           inline { method: "owed" }
                         }
                       }
@@ -2265,19 +2447,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid"
+                        description: "The order has been paid."
                         inline { method: "pay" }
                       }
                       accept {
                         actions {
                           call {
-                            description: "Record the payment"
+                            description: "Record the payment."
                             inline { method: "pay" }
                           }
                         }
@@ -2308,10 +2490,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 exit {
                   actions {
-                    call { description: "Close" inline { method: "close" } }
+                    call {
+                      description: "Close the order."
+                      inline { method: "close" }
+                    }
                   }
                 }
                 transitions {
@@ -2321,7 +2506,7 @@ class ValidationTest(unittest.TestCase):
                       accept {
                         actions {
                           call {
-                            description: "Record the payment"
+                            description: "Record the payment."
                             inline { method: "record" }
                           }
                         }
@@ -2332,10 +2517,13 @@ class ValidationTest(unittest.TestCase):
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     actions {
-                      call { description: "Close" inline { method: "close" } }
+                      call {
+                        description: "Close the order."
+                        inline { method: "close" }
+                      }
                     }
                     to: "PAID"
                   }
@@ -2345,13 +2533,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAID"
-                description: "Paid"
+                description: "The order is paid."
                 entry {
                   actions {
-                    call { description: "Record" inline { method: "record" } }
+                    call {
+                      description: "Record the event."
+                      inline { method: "record" }
+                    }
                   }
                   actions {
-                    call { description: "Close" inline { method: "close" } }
+                    call {
+                      description: "Close the order."
+                      inline { method: "close" }
+                    }
                   }
                 }
               }
@@ -2377,20 +2571,20 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline { method: "is_paid_in_full" }
                       }
                       accept {
                         to: "PAID"
                         actions {
                           call {
-                            description: "Record"
+                            description: "Record the event."
                             inline { method: "record" }
                           }
                         }
@@ -2400,7 +2594,7 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "PAID" description: "Paid" } }
+            states { idle { name: "PAID" description: "The order is paid." } }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -2412,7 +2606,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions { on { method { accept {} } } }
                 transitions { on { method { name: "refund" } } }
               }
@@ -2438,13 +2632,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "The order is in stock"
+                        description: "The order is in stock."
                         inline {
                           method: "is_in_stock"
                           errors: "shop.v1.SoldOut"
@@ -2459,13 +2653,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAID"
-                description: "Paid"
+                description: "The order is paid."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "The order has shipped"
+                        description: "The order has shipped."
                         inline { method: "has_shipped" }
                       }
                       reject {
@@ -2496,7 +2690,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions { on { method { name: "pay" reject {} } } }
               }
             }
@@ -2517,13 +2711,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "The order is in stock"
+                        description: "The order is in stock."
                         inline { method: "is_in_stock" errors: "" }
                       }
                       accept {}
@@ -2549,13 +2743,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "The order is in stock"
+                        description: "The order is in stock."
                         inline {
                           method: "is_in_stock"
                           errors: "shop.v1.SoldOut"
@@ -2587,7 +2781,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { method { name: "pay" reject { error: "shop.v1.Paid" } } }
                 }
@@ -2612,13 +2806,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "The order is in stock"
+                        description: "The order is in stock."
                         inline {
                           method: "is_in_stock"
                           errors: "shop.v1.SoldOut"
@@ -2633,7 +2827,7 @@ class ValidationTest(unittest.TestCase):
                     method {
                       name: "reserve"
                       guard {
-                        description: "The order is in stock"
+                        description: "The order is in stock."
                         inline { method: "is_in_stock" }
                       }
                       accept {}
@@ -2660,7 +2854,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions { on { event { name: "shop.v1.Paid" } } }
               }
             }
@@ -2681,7 +2875,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions { on { method { name: "Pay" accept {} } } }
               }
             }
@@ -2702,7 +2896,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { method { name: "pay" accept { to: "PAYED" } } }
                 }
@@ -2725,13 +2919,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { method { name: "pay" accept { to: "PAID" } } }
                 }
               }
             }
-            states { idle { name: "PAID" description: "Paid" } }
+            states { idle { name: "PAID" description: "The order is paid." } }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -2744,7 +2938,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
@@ -2772,13 +2966,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     method {
                       name: "pay"
                       guard {
-                        description: "The order has been paid"
+                        description: "The order has been paid."
                         inline { method: "pay" }
                       }
                       accept {}
@@ -2807,15 +3001,21 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry {
                   actions {
-                    call { description: "Check" inline { method: "check" } }
+                    call {
+                      description: "Check the order."
+                      inline { method: "check" }
+                    }
                   }
                 }
                 exit {
                   actions {
-                    call { description: "Check" inline { method: "check" } }
+                    call {
+                      description: "Check the order."
+                      inline { method: "check" }
+                    }
                   }
                 }
                 transitions {
@@ -2823,7 +3023,7 @@ class ValidationTest(unittest.TestCase):
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order is in order"
+                        description: "The order is in order."
                         inline { method: "check" }
                       }
                       accept {}
@@ -2832,7 +3032,7 @@ class ValidationTest(unittest.TestCase):
                 }
                 transitions {
                   when {
-                    description: "Checked"
+                    description: "The order is checked."
                     condition { inline { method: "check" } }
                   }
                 }
@@ -2856,15 +3056,21 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry {
                   actions {
-                    call { description: "Notify" inline { method: "notify" } }
+                    call {
+                      description: "Notify the customer."
+                      inline { method: "notify" }
+                    }
                   }
                 }
                 exit {
                   actions {
-                    call { description: "Notify" inline { method: "notify" } }
+                    call {
+                      description: "Notify the customer."
+                      inline { method: "notify" }
+                    }
                   }
                 }
               }
@@ -2882,13 +3088,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The shop is open"
+                        description: "The shop is open."
                         inline { method: "is_open" }
                       }
                       accept {}
@@ -2900,7 +3106,7 @@ class ValidationTest(unittest.TestCase):
                     event {
                       name: "shop.v1.Refunded"
                       guard {
-                        description: "The shop is open"
+                        description: "The shop is open."
                         inline { method: "is_open" }
                       }
                       accept {}
@@ -2922,7 +3128,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "SHIPPED" } } }
                 }
@@ -2931,7 +3137,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PACKING"
-                description: "Being packed"
+                description: "The order is being packed."
                 transitions {
                   on {
                     event { name: "shop.v1.Packed" accept { to: "SHIPPED" } }
@@ -2940,7 +3146,11 @@ class ValidationTest(unittest.TestCase):
               }
             }
             states {
-              idle { name: "SHIPPED" description: "Shipped" final: true }
+              idle {
+                name: "SHIPPED"
+                description: "The order has shipped."
+                final: true
+              }
             }
             """,
         )
@@ -2962,14 +3172,16 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "PAYING"
                 states {
                   interruptible {
                     name: "PAYING"
-                    description: "Waiting for payment"
+                    description: "The order is waiting for payment."
                     initial: "WAITING"
-                    states { idle { name: "WAITING" description: "Waiting" } }
+                    states {
+                      idle { name: "WAITING" description: "It is waiting." }
+                    }
                   }
                 }
               }
@@ -2988,7 +3200,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -3002,13 +3214,19 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "CLOSED"
-                description: "Finished"
+                description: "The order is finished."
                 initial: "ARCHIVING"
                 states {
-                  idle { name: "ARCHIVING" description: "Being archived" }
+                  idle {
+                    name: "ARCHIVING"
+                    description: "The order is being archived."
+                  }
                 }
                 states {
-                  idle { name: "REFUNDING" description: "Being refunded" }
+                  idle {
+                    name: "REFUNDING"
+                    description: "The order is being refunded."
+                  }
                 }
               }
             }
@@ -3031,11 +3249,16 @@ class ValidationTest(unittest.TestCase):
             """
             events: "shop.v1.Packed"
             initial: "PENDING"
-            states { idle { name: "PENDING" description: "Not handled yet" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
             states {
               idle {
                 name: "PACKING"
-                description: "Being packed"
+                description: "The order is being packed."
                 transitions {
                   on {
                     event { name: "shop.v1.Packed" accept { to: "SHIPPED" } }
@@ -3043,7 +3266,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "SHIPPED" description: "Shipped" } }
+            states {
+              idle { name: "SHIPPED" description: "The order has shipped." }
+            }
             """,
         )
         self.assertEqual(
@@ -3062,14 +3287,22 @@ class ValidationTest(unittest.TestCase):
         state_machine = make_state_machine(
             """
             initial: "PENDING"
-            states { idle { name: "PENDING" description: "Not handled yet" } }
+            states {
+              idle {
+                name: "PENDING"
+                description: "The order is not handled yet."
+              }
+            }
             states {
               interruptible {
                 name: "CLOSED"
-                description: "Finished"
+                description: "The order is finished."
                 initial: "ARCHIVING"
                 states {
-                  idle { name: "ARCHIVING" description: "Being archived" }
+                  idle {
+                    name: "ARCHIVING"
+                    description: "The order is being archived."
+                  }
                 }
               }
             }
@@ -3095,10 +3328,14 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "CLOSED"
-                description: "Finished"
+                description: "The order is finished."
                 initial: "ARCHIVED"
                 states {
-                  idle { name: "ARCHIVED" description: "Archived" final: true }
+                  idle {
+                    name: "ARCHIVED"
+                    description: "The order is archived."
+                    final: true
+                  }
                 }
                 transitions {
                   on {
@@ -3107,7 +3344,12 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "OPEN" description: "Not finished yet" } }
+            states {
+              idle {
+                name: "OPEN"
+                description: "The order is not finished yet."
+              }
+            }
             """,
         )
         self.assertEqual(
@@ -3126,13 +3368,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline { method: "IsPaidInFull" }
                       }
                       accept {}
@@ -3159,10 +3401,10 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "isCancelled" } }
                   }
                 }
@@ -3187,10 +3429,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry {
                   actions {
-                    call { description: "Open" inline { method: "2nd_open" } }
+                    call {
+                      description: "Open the order."
+                      inline { method: "2nd_open" }
+                    }
                   }
                 }
               }
@@ -3213,10 +3458,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry {
                   actions {
-                    call { description: "Pass" inline { method: "pass" } }
+                    call {
+                      description: "Let it pass."
+                      inline { method: "pass" }
+                    }
                   }
                 }
               }
@@ -3239,19 +3487,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "The order has been paid in full"
+                        description: "The order has been paid in full."
                         inline { method: "is_paid_in_full" }
                       }
                       accept {
                         actions {
                           call {
-                            description: "Record the payment"
+                            description: "Record the payment."
                             inline { method: "record_payment" }
                           }
                         }
@@ -3261,7 +3509,7 @@ class ValidationTest(unittest.TestCase):
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                   }
                 }
@@ -3277,9 +3525,12 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 states {
-                  idle { name: "PENDING" description: "Not handled yet" }
+                  idle {
+                    name: "PENDING"
+                    description: "The order is not handled yet."
+                  }
                 }
               }
             }
@@ -3304,7 +3555,7 @@ class ValidationTest(unittest.TestCase):
               methods {
                 name: "create"
                 guard {
-                  description: "It is paid for"
+                  description: "It is paid for."
                   inline { method: "is_prepaid" errors: "shop.v1.Refused" }
                 }
                 accept { to: "SHIPPING" }
@@ -3318,11 +3569,14 @@ class ValidationTest(unittest.TestCase):
                 accept {
                   to: "PAYING"
                   actions {
-                    call { description: "Copy" inline { method: "copy" } }
+                    call {
+                      description: "Copy the order."
+                      inline { method: "copy" }
+                    }
                   }
                   actions { generate { event: "shop.v1.Created" } }
                   response {
-                    description: "What is owed"
+                    description: "It says what is owed."
                     inline { method: "owed" }
                   }
                 }
@@ -3331,14 +3585,17 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAYING"
-                description: "Waiting for payment"
+                description: "The order is waiting for payment."
                 transitions {
                   on { event { name: "shop.v1.Created" accept {} } }
                 }
               }
             }
             states {
-              idle { name: "SHIPPING" description: "Being shipped" }
+              idle {
+                name: "SHIPPING"
+                description: "The order is being shipped."
+              }
             }
             """,
         )
@@ -3349,7 +3606,10 @@ class ValidationTest(unittest.TestCase):
             """
             factories {}
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3368,7 +3628,10 @@ class ValidationTest(unittest.TestCase):
               methods { name: "createOrder" accept { to: "PAYING" } }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3392,7 +3655,10 @@ class ValidationTest(unittest.TestCase):
               methods { name: "reorder" accept { to: "PAYING" } }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3411,7 +3677,10 @@ class ValidationTest(unittest.TestCase):
               methods { name: "create" accept { to: "PAYING" resume: true } }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3433,7 +3702,10 @@ class ValidationTest(unittest.TestCase):
               methods { name: "reorder" accept { to: "PAYING" } }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3459,7 +3731,10 @@ class ValidationTest(unittest.TestCase):
               }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3483,7 +3758,10 @@ class ValidationTest(unittest.TestCase):
               }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3510,7 +3788,10 @@ class ValidationTest(unittest.TestCase):
               }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3538,7 +3819,10 @@ class ValidationTest(unittest.TestCase):
               methods { name: "restore" accept { to: "PAYING" } }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3559,7 +3843,7 @@ class ValidationTest(unittest.TestCase):
               methods {
                 name: "create"
                 guard {
-                  description: "It is paid for"
+                  description: "It is paid for."
                   inline { method: "pay" }
                 }
                 accept { to: "PAYING" }
@@ -3569,7 +3853,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAYING"
-                description: "Waiting for payment"
+                description: "The order is waiting for payment."
                 transitions { on { method { name: "create" accept {} } } }
               }
             }
@@ -3594,7 +3878,10 @@ class ValidationTest(unittest.TestCase):
                 accept {
                   to: "PAYING"
                   actions {
-                    call { description: "Copy" inline { method: "copy" } }
+                    call {
+                      description: "Copy the order."
+                      inline { method: "copy" }
+                    }
                   }
                 }
               }
@@ -3602,10 +3889,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PAYING"
-                description: "Waiting for payment"
+                description: "The order is waiting for payment."
                 entry {
                   actions {
-                    call { description: "Copy" inline { method: "copy" } }
+                    call {
+                      description: "Copy the order."
+                      inline { method: "copy" }
+                    }
                   }
                 }
               }
@@ -3636,7 +3926,10 @@ class ValidationTest(unittest.TestCase):
               }
             }
             states {
-              idle { name: "PAYING" description: "Waiting for payment" }
+              idle {
+                name: "PAYING"
+                description: "The order is waiting for payment."
+              }
             }
             """,
         )
@@ -3659,17 +3952,25 @@ class ValidationTest(unittest.TestCase):
             states {
               interruptible {
                 name: "OPEN"
-                description: "Not finished yet"
+                description: "The order is not finished yet."
                 initial: "SHIPPING"
                 states {
-                  idle { name: "PAYING" description: "Waiting for payment" }
+                  idle {
+                    name: "PAYING"
+                    description: "The order is waiting for payment."
+                  }
                 }
                 states {
-                  idle { name: "SHIPPING" description: "Being shipped" }
+                  idle {
+                    name: "SHIPPING"
+                    description: "The order is being shipped."
+                  }
                 }
               }
             }
-            states { idle { name: "CANCELLED" description: "Cancelled" } }
+            states {
+              idle { name: "CANCELLED" description: "The order is cancelled." }
+            }
             """,
         )
         self.assertEqual(
@@ -3693,7 +3994,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -3740,7 +4041,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 entry { actions { generate { event: "shop.v1.Paid" } } }
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "PACKING" } } }
@@ -3750,7 +4051,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PACKING"
-                description: "Being packed"
+                description: "The order is being packed."
                 entry { actions { generate { event: "shop.v1.Paid" } } }
                 transitions {
                   on { event { name: "shop.v1.Paid" accept { to: "PENDING" } } }
@@ -3777,13 +4078,13 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
                       name: "shop.v1.Paid"
                       guard {
-                        description: "More is owed"
+                        description: "More is owed."
                         inline { method: "owes_more" }
                       }
                       accept {
@@ -3817,7 +4118,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -3825,7 +4126,7 @@ class ValidationTest(unittest.TestCase):
                       accept {
                         actions {
                           call {
-                            description: "Pack"
+                            description: "Pack the order."
                             inline {
                               method: "pack"
                               generates: "shop.v1.Packed"
@@ -3862,7 +4163,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -3875,7 +4176,7 @@ class ValidationTest(unittest.TestCase):
                 }
                 transitions {
                   when {
-                    description: "Cancelled"
+                    description: "The order is cancelled."
                     condition { inline { method: "is_cancelled" } }
                     to: "CANCELLED"
                   }
@@ -3883,7 +4184,11 @@ class ValidationTest(unittest.TestCase):
               }
             }
             states {
-              idle { name: "CANCELLED" description: "Cancelled" final: true }
+              idle {
+                name: "CANCELLED"
+                description: "The order is cancelled."
+                final: true
+              }
             }
             """,
         )
@@ -3896,15 +4201,15 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     actions {
                       call {
-                        description: "Release"
+                        description: "Release the stock."
                         inline { method: "release" }
                       }
                     }
@@ -3913,7 +4218,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
@@ -3925,17 +4232,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     to: "EXPIRED"
                   }
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -3950,18 +4259,20 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "Expire"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     to: "EXPIRED"
                   }
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -3980,11 +4291,11 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     to: "EXPIRED"
                   }
@@ -3992,14 +4303,16 @@ class ValidationTest(unittest.TestCase):
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Still nobody paid"
+                    description: "Still nobody paid."
                     duration { seconds: 1209600 }
                     to: "EXPIRED"
                   }
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4017,7 +4330,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
@@ -4028,7 +4341,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4043,17 +4358,19 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     to: "EXPIRED"
                   }
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4068,18 +4385,20 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration {}
                     to: "EXPIRED"
                   }
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4097,18 +4416,20 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     to: "EXPIERD"
                   }
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4126,11 +4447,11 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     actions { call { inline { method: "release" } } }
                     to: "EXPIRED"
@@ -4138,7 +4459,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4158,11 +4481,11 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     actions { generate { event: "shop.v1.Expired" } }
                     to: "EXPIRED"
@@ -4170,7 +4493,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4193,7 +4518,7 @@ class ValidationTest(unittest.TestCase):
             states {
               idle {
                 name: "PENDING"
-                description: "Not handled yet"
+                description: "The order is not handled yet."
                 transitions {
                   on {
                     event {
@@ -4201,7 +4526,7 @@ class ValidationTest(unittest.TestCase):
                       accept {
                         actions {
                           call {
-                            description: "Release"
+                            description: "Release the stock."
                             inline { method: "release" }
                           }
                         }
@@ -4213,11 +4538,11 @@ class ValidationTest(unittest.TestCase):
                 transitions {
                   after {
                     name: "EXPIRE"
-                    description: "Nobody paid"
+                    description: "Nobody paid."
                     duration { seconds: 604800 }
                     actions {
                       call {
-                        description: "Release"
+                        description: "Release the stock."
                         inline { method: "release" }
                       }
                     }
@@ -4226,7 +4551,9 @@ class ValidationTest(unittest.TestCase):
                 }
               }
             }
-            states { idle { name: "EXPIRED" description: "Expired" } }
+            states {
+              idle { name: "EXPIRED" description: "The order has expired." }
+            }
             """,
         )
         self.assertEqual(
@@ -4245,19 +4572,22 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
                 outcomes {
                   events: "shop.v1.Captured"
                   guard {
-                    description: "In full"
+                    description: "The payment is in full."
                     inline { method: "is_in_full" }
                   }
                   to: "PAID"
                   actions {
-                    call { description: "Thank" inline { method: "thank" } }
+                    call {
+                      description: "Thank the customer."
+                      inline { method: "thank" }
+                    }
                   }
                 }
                 outcomes {
@@ -4283,7 +4613,7 @@ class ValidationTest(unittest.TestCase):
             }
             transitions {
               until {
-                description: "The payment fails"
+                description: "The payment fails."
                 method: "payment_failed"
                 generates: "shop.v1.Declined"
                 outcomes { events: "shop.v1.Declined" to: "FAILED" }
@@ -4301,7 +4631,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
                 outcomes { events: "shop.v1.Captured" to: "PAID" }
@@ -4320,7 +4650,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "paymentSettled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4344,7 +4674,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment is captured"
+                description: "The payment is captured."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 outcomes { events: "shop.v1.Captured" to: "PAID" }
@@ -4352,7 +4682,7 @@ class ValidationTest(unittest.TestCase):
             }
             transitions {
               until {
-                description: "The payment is declined"
+                description: "The payment is declined."
                 method: "payment_settled"
                 generates: "shop.v1.Declined"
                 outcomes { events: "shop.v1.Declined" to: "FAILED" }
@@ -4373,13 +4703,13 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
               }
             }
             transitions {
               until {
-                description: "The payment is over"
+                description: "The payment is over."
                 method: "payment_is_over"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4399,7 +4729,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4426,7 +4756,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 outcomes { events: "shop.v1.Captured" to: "PAID" }
@@ -4451,14 +4781,14 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
                 outcomes {
                   events: "shop.v1.Captured"
                   guard {
-                    description: "In full"
+                    description: "The payment is in full."
                     inline { method: "is_in_full" }
                   }
                   to: "PAID"
@@ -4484,7 +4814,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4512,7 +4842,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4522,7 +4852,7 @@ class ValidationTest(unittest.TestCase):
             }
             transitions {
               until {
-                description: "The payment fails"
+                description: "The payment fails."
                 method: "payment_failed"
                 generates: "shop.v1.Declined"
                 outcomes { events: "shop.v1.Declined" to: "FAILED" }
@@ -4543,7 +4873,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4569,7 +4899,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4602,7 +4932,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4631,7 +4961,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Refunded"
@@ -4657,7 +4987,7 @@ class ValidationTest(unittest.TestCase):
             entry { actions { generate { event: "shop.v1.Declined" } } }
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4687,7 +5017,7 @@ class ValidationTest(unittest.TestCase):
             }
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4711,7 +5041,7 @@ class ValidationTest(unittest.TestCase):
             """
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4720,7 +5050,7 @@ class ValidationTest(unittest.TestCase):
                   to: "PAID"
                   actions {
                     call {
-                      description: "Settle"
+                      description: "Settle the payment."
                       inline { method: "payment_settled" }
                     }
                   }
@@ -4745,7 +5075,7 @@ class ValidationTest(unittest.TestCase):
             }
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4773,12 +5103,15 @@ class ValidationTest(unittest.TestCase):
             """
             entry {
               actions {
-                call { description: "Record" inline { method: "record" } }
+                call {
+                  description: "Record the event."
+                  inline { method: "record" }
+                }
               }
             }
             transitions {
               until {
-                description: "The payment settles"
+                description: "The payment settles."
                 method: "payment_settled"
                 generates: "shop.v1.Captured"
                 generates: "shop.v1.Declined"
@@ -4786,7 +5119,10 @@ class ValidationTest(unittest.TestCase):
                   events: "shop.v1.Captured"
                   to: "PAID"
                   actions {
-                    call { description: "Record" inline { method: "record" } }
+                    call {
+                      description: "Record the event."
+                      inline { method: "record" }
+                    }
                   }
                 }
                 outcomes { events: "shop.v1.Declined" to: "FAILED" }

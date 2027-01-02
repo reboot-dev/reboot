@@ -10,7 +10,7 @@ message Echo {
   };
   option (rbt.v1alpha1.state_machine) = {
     initial: "QUIET"
-    states { idle { name: "QUIET" description: "Quiet" } }
+    states { idle { name: "QUIET" description: "The echo is quiet." } }
   };
   Text last_message = 1;
 }

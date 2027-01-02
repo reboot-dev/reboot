@@ -15,7 +15,7 @@ message Echo {
     states {
       idle {
         name: "QUIET"
-        description: "Quiet"
+        description: "The echo is quiet."
         transitions {
           on {
             method {

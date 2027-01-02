@@ -306,7 +306,7 @@ message StateMachine {
       bool resume = 5;
     }
 
-    // What is waited for, such as "the payment settles". Required.
+    // What is waited for, as a sentence: "The payment settles." Required.
     string description = 1;
     // A function of other Reboot state, returning an event or nothing
     // yet, that the state type's implementation provides. Required,
