@@ -1255,9 +1255,9 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                     transaction_context=context,
                     reader_context=reader_context,
                     # Set if this is the task of an `after` timer.
-                    after_timer_task_uuid=(
-                        request.after_timer_task_uuid
-                        if request.HasField("after_timer_task_uuid") else None
+                    active_after_task_uuid=(
+                        request.active_after_task_uuid
+                        if request.HasField("active_after_task_uuid") else None
                     ),
                 )
             finally:
@@ -3771,7 +3771,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 self._status = status
                 self._status_modified = True
 
-            self._schedule_after_timers(
+            self._schedule_active_afters(
                 servicer=servicer,
                 state_id=state_id,
                 status_before=status_before,
@@ -3793,7 +3793,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             state: {{ state.proto.name }}.State,
             transaction_context: IMPORT_reboot_aio_contexts.TransactionContext,
             reader_context: IMPORT_reboot_aio_contexts.ReaderContext,
-            after_timer_task_uuid: IMPORT_typing.Optional[bytes] = None,
+            active_after_task_uuid: IMPORT_typing.Optional[bytes] = None,
         ) -> None:
             """Takes the next transition of the state machine of the
             state that has `state_id`, if there is one, with the
@@ -3801,7 +3801,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             take the one after it if there is one. The calls of the
             state machine are given `transaction_context`, and its
             guards `reader_context`. The task of an `after` timer
-            gives its uuid as `after_timer_task_uuid`, and that timer
+            gives its uuid as `active_after_task_uuid`, and that timer
             has then elapsed."""
             status_before = self._status
 
@@ -3811,7 +3811,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             # The task that was scheduled to take the next transition
             # is the one that is running, unless this is the task of
             # an `after` timer.
-            if after_timer_task_uuid is None:
+            if active_after_task_uuid is None:
                 status.run_scheduled = False
 
             status_after = await IMPORT_reboot_state_machines_interpreter.run_next(
@@ -3821,13 +3821,13 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 state_id=state_id,
                 state=state,
                 status=status,
-                after_timer_task_uuid=after_timer_task_uuid,
+                active_after_task_uuid=active_after_task_uuid,
             )
 
             self._status = status_after if status_after is not None else status
             self._status_modified = True
 
-            self._schedule_after_timers(
+            self._schedule_active_afters(
                 servicer=servicer,
                 state_id=state_id,
                 status_before=status_before,
@@ -3903,7 +3903,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             self._status = status
             self._status_modified = True
 
-        def _schedule_after_timers(
+        def _schedule_active_afters(
             self,
             *,
             servicer: {{ state.proto.name }}BaseServicer,
@@ -3913,7 +3913,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             """Schedules the task of each `after` timer that has
             started since the state machine was where `status_before`
             says, for when the timer elapses."""
-            for task_uuid, duration in IMPORT_reboot_state_machines_interpreter.after_timers_started(
+            for task_uuid, duration in IMPORT_reboot_state_machines_interpreter.active_afters_started(
                 servicer.__state_machine__,
                 status_before=status_before,
                 status_after=self._status,
@@ -3930,7 +3930,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                         # so that the task of a timer that has been
                         # dropped does nothing.
                         request=rbt.v1alpha1.state_machines.state_machine_pb2.RunStateMachineRequest(
-                            after_timer_task_uuid=task_uuid,
+                            active_after_task_uuid=task_uuid,
                         ),
                         task_uuid=task_uuid,
                         schedule=IMPORT_reboot_time_DateTimeWithTimeZone.now() + duration,

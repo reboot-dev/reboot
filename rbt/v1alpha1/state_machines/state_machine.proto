@@ -423,21 +423,22 @@ message StateMachine {
 message RunStateMachineRequest {
   // Set by the task of the timer of an `after` transition: the uuid
   // of that task.
-  optional bytes after_timer_task_uuid = 1;
+  optional bytes active_after_task_uuid = 1;
 }
 
 // Where a state machine is: what is kept of it between events.
 message Status {
-  // The timer of an `after` transition of a state that is active.
-  message AfterTimer {
+  // An `after` transition of a state that is active, which has a
+  // timer.
+  message ActiveAfter {
     // The hierarchical state name of the state that has the
     // transition.
     string state = 1;
     // The `name` of the transition.
-    string after = 2;
+    string name = 2;
     // The uuid of the task that is scheduled for when the timer
-    // elapses. The task of a timer that has been dropped finds no
-    // timer with its uuid, and does nothing.
+    // elapses. The task of one that has been dropped finds none with
+    // its uuid, and does nothing.
     bytes task_uuid = 3;
     // Whether the timer has elapsed, so that its transition is to be
     // taken once no event is queued.
@@ -479,9 +480,9 @@ message Status {
   // has yet to run.
   bool run_scheduled = 4;
 
-  // The timer of each `after` transition of each state that is
-  // active, in the order that the timers started.
-  repeated AfterTimer after_timers = 5;
+  // Each `after` transition of each state that is active, in the
+  // order that the states were entered.
+  repeated ActiveAfter active_afters = 5;
 
   // Each `until` transition of each state that is active, in the
   // order that the states were entered.

@@ -2239,7 +2239,7 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
         servicer: ServicerWithAfter,
         status: state_machine_pb2.Status,
         *,
-        after_timer_task_uuid: Optional[bytes] = None,
+        active_after_task_uuid: Optional[bytes] = None,
     ) -> Optional[state_machine_pb2.Status]:
         return await interpreter.run_next(
             servicer=servicer,
@@ -2248,7 +2248,7 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
             state_id="order",
             state=order_pb2.Order(),
             status=status,
-            after_timer_task_uuid=after_timer_task_uuid,
+            active_after_task_uuid=active_after_task_uuid,
         )
 
     async def run_event(
@@ -2294,19 +2294,22 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             [("OPEN", "CLOSE", False), ("OPEN/UNPAID", "REMIND", False)],
             [
-                (after_timer.state, after_timer.after, after_timer.elapsed)
-                for after_timer in status.after_timers
+                (active_after.state, active_after.name, active_after.elapsed)
+                for active_after in status.active_afters
             ],
         )
-        (timer_of_open, timer_of_unpaid) = status.after_timers
-        self.assertNotEqual(timer_of_open.task_uuid, timer_of_unpaid.task_uuid)
+        (active_after_of_open, active_after_of_unpaid) = status.active_afters
+        self.assertNotEqual(
+            active_after_of_open.task_uuid,
+            active_after_of_unpaid.task_uuid,
+        )
         # Each is to be scheduled, for the duration of its transition.
         self.assertEqual(
             [
-                (timer_of_open.task_uuid, timedelta(hours=1)),
-                (timer_of_unpaid.task_uuid, timedelta(minutes=1)),
+                (active_after_of_open.task_uuid, timedelta(hours=1)),
+                (active_after_of_unpaid.task_uuid, timedelta(minutes=1)),
             ],
-            interpreter.after_timers_started(
+            interpreter.active_afters_started(
                 STATE_MACHINE_WITH_AFTER,
                 status_before=state_machine_pb2.Status(),
                 status_after=status,
@@ -2325,26 +2328,29 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
     async def test_after_whose_timer_elapsed_fires_and_stays(self) -> None:
         servicer = ServicerWithAfter()
         status = await self.started(servicer)
-        (timer_of_open, timer_of_unpaid) = status.after_timers
+        (active_after_of_open, active_after_of_unpaid) = status.active_afters
 
         status_after = await self.run_next(
             servicer,
             status,
-            after_timer_task_uuid=timer_of_unpaid.task_uuid,
+            active_after_task_uuid=active_after_of_unpaid.task_uuid,
         )
 
         assert status_after is not None
         self.assertEqual([("remind",)], servicer.called)
         # The state machine is where it was, and the timer is spent.
         self.assertEqual("OPEN/UNPAID", status_after.active)
-        self.assertEqual([timer_of_open], list(status_after.after_timers))
+        self.assertEqual(
+            [active_after_of_open],
+            list(status_after.active_afters),
+        )
 
         # The task of a timer that is spent does nothing.
         self.assertIsNone(
             await self.run_next(
                 servicer,
                 status_after,
-                after_timer_task_uuid=timer_of_unpaid.task_uuid,
+                active_after_task_uuid=active_after_of_unpaid.task_uuid,
             ),
         )
         self.assertEqual([("remind",)], servicer.called)
@@ -2352,38 +2358,38 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
     async def test_after_whose_timer_elapsed_fires_and_leaves(self) -> None:
         servicer = ServicerWithAfter()
         status = await self.started(servicer)
-        (timer_of_open, _) = status.after_timers
+        (active_after_of_open, _) = status.active_afters
 
         # The `after` of `OPEN` is inherited by `OPEN/UNPAID`.
         status_after = await self.run_next(
             servicer,
             status,
-            after_timer_task_uuid=timer_of_open.task_uuid,
+            active_after_task_uuid=active_after_of_open.task_uuid,
         )
 
         assert status_after is not None
         self.assertEqual([("void",)], servicer.called)
         self.assertEqual("CLOSED", status_after.active)
         # The timer of each state that was exited is dropped.
-        self.assertEqual([], list(status_after.after_timers))
+        self.assertEqual([], list(status_after.active_afters))
 
     async def test_timer_is_dropped_when_its_state_is_exited(self) -> None:
         servicer = ServicerWithAfter()
         status = await self.started(servicer)
-        (timer_of_open, timer_of_unpaid) = status.after_timers
+        (active_after_of_open, active_after_of_unpaid) = status.active_afters
 
         status = await self.run_event(servicer, status, order_pb2.Paid())
 
         # `OPEN/UNPAID` was exited, and `OPEN` was not.
         self.assertEqual("OPEN/PAID", status.active)
-        self.assertEqual([timer_of_open], list(status.after_timers))
+        self.assertEqual([active_after_of_open], list(status.active_afters))
 
         # The task of the timer that was dropped does nothing.
         self.assertIsNone(
             await self.run_next(
                 servicer,
                 status,
-                after_timer_task_uuid=timer_of_unpaid.task_uuid,
+                active_after_task_uuid=active_after_of_unpaid.task_uuid,
             ),
         )
         self.assertEqual([], servicer.called)
@@ -2391,26 +2397,26 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
     async def test_timer_of_earlier_entry_of_state_does_nothing(self) -> None:
         servicer = ServicerWithAfter()
         status = await self.started(servicer)
-        (_, earlier_timer_of_unpaid) = status.after_timers
+        (_, earlier_of_unpaid) = status.active_afters
 
         # Leave `OPEN/UNPAID` and enter it again.
         status = await self.run_event(servicer, status, order_pb2.Paid())
         status = await self.run_event(servicer, status, order_pb2.Refunded())
 
         self.assertEqual("OPEN/UNPAID", status.active)
-        (_, timer_of_unpaid) = status.after_timers
-        self.assertEqual("OPEN/UNPAID", timer_of_unpaid.state)
+        (_, active_after_of_unpaid) = status.active_afters
+        self.assertEqual("OPEN/UNPAID", active_after_of_unpaid.state)
         self.assertNotEqual(
-            earlier_timer_of_unpaid.task_uuid,
-            timer_of_unpaid.task_uuid,
+            earlier_of_unpaid.task_uuid,
+            active_after_of_unpaid.task_uuid,
         )
         # Only the timer that started on the later entry is new.
         self.assertEqual(
-            [(timer_of_unpaid.task_uuid, timedelta(minutes=1))],
-            interpreter.after_timers_started(
+            [(active_after_of_unpaid.task_uuid, timedelta(minutes=1))],
+            interpreter.active_afters_started(
                 STATE_MACHINE_WITH_AFTER,
                 status_before=state_machine_pb2.Status(
-                    after_timers=[status.after_timers[0]],
+                    active_afters=[status.active_afters[0]],
                 ),
                 status_after=status,
             ),
@@ -2420,7 +2426,7 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
             await self.run_next(
                 servicer,
                 status,
-                after_timer_task_uuid=earlier_timer_of_unpaid.task_uuid,
+                active_after_task_uuid=earlier_of_unpaid.task_uuid,
             ),
         )
         self.assertEqual([], servicer.called)
@@ -2428,7 +2434,7 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
         status_after = await self.run_next(
             servicer,
             status,
-            after_timer_task_uuid=timer_of_unpaid.task_uuid,
+            active_after_task_uuid=active_after_of_unpaid.task_uuid,
         )
 
         assert status_after is not None
@@ -2439,7 +2445,7 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         servicer = ServicerWithAfter()
         status = await self.started(servicer)
-        (timer_of_open, _) = status.after_timers
+        (active_after_of_open, _) = status.active_afters
         paid = any_pb2.Any()
         paid.Pack(order_pb2.Paid())
         status.queued_events.append(paid)
@@ -2449,19 +2455,19 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
         status_after = await self.run_next(
             servicer,
             status,
-            after_timer_task_uuid=timer_of_open.task_uuid,
+            active_after_task_uuid=active_after_of_open.task_uuid,
         )
 
         assert status_after is not None
         self.assertEqual([], servicer.called)
         self.assertEqual("OPEN/PAID", status_after.active)
         self.assertEqual(0, len(status_after.queued_events))
-        (elapsed_timer_of_open,) = status_after.after_timers
+        (elapsed_active_after_of_open,) = status_after.active_afters
         self.assertEqual(
-            timer_of_open.task_uuid,
-            elapsed_timer_of_open.task_uuid,
+            active_after_of_open.task_uuid,
+            elapsed_active_after_of_open.task_uuid,
         )
-        self.assertTrue(elapsed_timer_of_open.elapsed)
+        self.assertTrue(elapsed_active_after_of_open.elapsed)
         # An `after` that is to be taken leaves the state machine not
         # settled.
         self.assertFalse(
