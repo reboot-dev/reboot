@@ -382,7 +382,9 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(check_state_machine(state_machine), [])
 
-    def test_a_transition_of_a_state_is_an_on_or_a_when(self) -> None:
+    def test_a_transition_of_a_state_is_an_on_a_when_or_an_after(
+        self,
+    ) -> None:
         state_machine = make_state_machine(
             """
             events: "shop.v1.Paid"
@@ -403,8 +405,8 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             [
-                "a transition of state `PENDING` is neither an `on` nor a "
-                "`when`"
+                "a transition of state `PENDING` is neither an `on`, a "
+                "`when` nor an `after`"
             ],
         )
 
@@ -2318,7 +2320,8 @@ class ValidationTest(unittest.TestCase):
             [
                 "the method `record` is a `call` of an `on` transition, "
                 "which is given the event, and a `call` of an `entry`, an "
-                "`exit` or a `when` transition, which is given no event",
+                "`exit`, or a `when` or an `after` transition, which is "
+                "given no event",
             ],
         )
 
@@ -3570,8 +3573,9 @@ class ValidationTest(unittest.TestCase):
             check_state_machine(state_machine),
             [
                 "the method `copy` is a `call` of a factory, which is "
-                "given the request, and a `call` of an `entry`, an `exit` or "
-                "a `when` transition, which is given no request",
+                "given the request, and a `call` of an `entry`, an `exit`, "
+                "or a `when` or an `after` transition, which is given no "
+                "request",
             ],
         )
 
@@ -3841,6 +3845,326 @@ class ValidationTest(unittest.TestCase):
             """,
         )
         self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_an_after_transition_has_no_problems(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    actions {
+                      call {
+                        description: "Release"
+                        inline { method: "release" }
+                      }
+                    }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_an_after_of_a_state_has_a_name(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["an `after` transition of state `PENDING` has no `name`"],
+        )
+
+    def test_the_name_of_an_after_is_unique_in_its_state(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    to: "EXPIRED"
+                  }
+                }
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Still nobody paid"
+                    duration { seconds: 1209600 }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "state `PENDING` has more than one `after` transition named "
+                "'EXPIRE'",
+            ],
+        )
+
+    def test_an_after_of_a_state_has_a_description(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "  "
+                    duration { seconds: 604800 }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["an `after` transition of state `PENDING` has no `description`"],
+        )
+
+    def test_an_after_of_a_state_has_a_duration(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["an `after` transition of state `PENDING` has no `duration`"],
+        )
+
+    def test_the_duration_of_an_after_is_more_than_zero(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    duration {}
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `duration` of an `after` transition of state `PENDING` "
+                "must be more than zero"
+            ],
+        )
+
+    def test_a_to_of_an_after_is_a_state(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    to: "EXPIERD"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "`to: \"EXPIERD\"` of an `after` transition of state "
+                "`PENDING` is not the hierarchical state name of a state"
+            ],
+        )
+
+    def test_a_call_in_an_after_has_a_description(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    actions { call { inline { method: "release" } } }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "in an `after` transition of state `PENDING`: the `call` has "
+                "no `description`"
+            ],
+        )
+
+    def test_an_event_that_an_after_generates_has_an_on_transition(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    actions { generate { event: "shop.v1.Expired" } }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine mentions the event `shop.v1.Expired`, "
+                "which is not one of its `events`",
+                "the state machine generates the event `shop.v1.Expired`, "
+                "but has no `on` transition for it",
+            ],
+        )
+
+    def test_a_call_of_an_after_is_given_no_event(self) -> None:
+        # `release` is an action of an `on`, which is given the event,
+        # and of an `after`, which is given no event.
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Cancelled"
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Cancelled"
+                      accept {
+                        actions {
+                          call {
+                            description: "Release"
+                            inline { method: "release" }
+                          }
+                        }
+                        to: "EXPIRED"
+                      }
+                    }
+                  }
+                }
+                transitions {
+                  after {
+                    name: "EXPIRE"
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    actions {
+                      call {
+                        description: "Release"
+                        inline { method: "release" }
+                      }
+                    }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `release` is a `call` of an `on` transition, "
+                "which is given the event, and a `call` of an `entry`, an "
+                "`exit`, or a `when` or an `after` transition, which is "
+                "given no event",
+            ],
+        )
 
 
 if __name__ == "__main__":

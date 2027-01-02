@@ -35,9 +35,10 @@ from tests.reboot.state_machines.door_api import (
     KnockResponse,
     OpenRequest,
     RingsResponse,
+    TimesSwitchedOffResponse,
     TooLoud,
 )
-from tests.reboot.state_machines.door_api_rbt import Bell, Door
+from tests.reboot.state_machines.door_api_rbt import Bell, Door, Light
 from typing import Literal, Optional, cast
 
 # Stand-ins for the contexts that an application has: they are only
@@ -218,6 +219,25 @@ class BellServicer(Bell.Servicer):
         return RingsResponse(rings=self.state.rings)
 
 
+class LightServicer(Light.Servicer):
+    """A light that counts how many times it was switched off."""
+
+    def authorizer(self):
+        return allow()
+
+    async def switch_on(self, context: WriterContext) -> None:
+        pass
+
+    async def times_switched_off(
+        self,
+        context: ReaderContext,
+    ) -> TimesSwitchedOffResponse:
+        return TimesSwitchedOffResponse(times=self.state.times_switched_off)
+
+    async def count_off(self, context: TransactionContext) -> None:
+        self.state.times_switched_off += 1
+
+
 class DoorTest(unittest.IsolatedAsyncioTestCase):
     """Tests the state machine that a state type of a Pydantic API is
     given, with the `Door` of `door_api.py`."""
@@ -243,8 +263,9 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
     def test_state_type_of_api_has_state_machine_as_api_declares_it(
         self,
     ) -> None:
-        # The door, and the bell, which has no state machine.
-        (state_type, _) = api_of(
+        # The door, and the bell and the light, which are not looked
+        # at.
+        (state_type, _, _) = api_of(
             door_api.api,
             filename="tests/reboot/state_machines/door_api.py",
         ).state_types
@@ -782,7 +803,9 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
         self.rbt = Reboot()
         await self.rbt.start()
         await self.rbt.up(
-            Application(servicers=[DoorPerStateServicer, BellServicer]),
+            Application(
+                servicers=[DoorPerStateServicer, BellServicer, LightServicer],
+            ),
         )
         self.context = self.rbt.create_external_context(name=self.id())
         self.door, _ = await Door.create(
@@ -834,6 +857,19 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
             RingsResponse(rings=1),
             await Bell.ref("bell").rings(self.context),
         )
+
+    async def test_after_transition_fires_once_its_duration_has_passed(
+        self,
+    ) -> None:
+        light = Light.ref("light")
+        await light.switch_on(self.context)
+
+        # The action of the transition counts.
+        async for response, _ in light.reactively().times_switched_off(
+            self.context,
+        ):
+            if response.times == 1:
+                break
 
     async def test_call_whose_guard_does_not_hold_is_rejected(self) -> None:
         with self.assertRaises(Door.OpenAborted) as raised:

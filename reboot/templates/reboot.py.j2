@@ -1254,6 +1254,11 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                     state=typed_state,
                     transaction_context=context,
                     reader_context=reader_context,
+                    # Set if this is the task of an `after` timer.
+                    after_timer_task_uuid=(
+                        request.after_timer_task_uuid
+                        if request.HasField("after_timer_task_uuid") else None
+                    ),
                 )
             finally:
                 # Each state that a guard read takes part in the
@@ -3696,9 +3701,11 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             # Whether the method has changed `_status`.
             self._status_modified = False
 
-            # The task that takes the next transition, if the method
-            # has scheduled it. The effects of the method have it, so
-            # that it runs only if the method completes.
+            # Each task that the method has scheduled for the state
+            # machine: the one that takes the next transition, and
+            # that of each `after` timer that started. The effects of
+            # the method have them, so that they run only if the
+            # method completes.
             self._tasks: list[IMPORT_reboot_aio_tasks.TaskEffect] = []
 
         async def _run(
@@ -3727,6 +3734,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             `transaction_context`, which the calls of the state
             machine are given; its guards are given `reader_context`."""
             accepted: IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted] = None
+
+            status_before = self._status
 
             if method is None or request is None:
                 # Without a call there is nothing to handle here: the
@@ -3762,6 +3771,12 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 self._status = status
                 self._status_modified = True
 
+            self._schedule_after_timers(
+                servicer=servicer,
+                state_id=state_id,
+                status_before=status_before,
+            )
+
             await self._maybe_schedule_run_next(
                 servicer=servicer,
                 state_id=state_id,
@@ -3778,17 +3793,26 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             state: {{ state.proto.name }}.State,
             transaction_context: IMPORT_reboot_aio_contexts.TransactionContext,
             reader_context: IMPORT_reboot_aio_contexts.ReaderContext,
+            after_timer_task_uuid: IMPORT_typing.Optional[bytes] = None,
         ) -> None:
             """Takes the next transition of the state machine of the
             state that has `state_id`, if there is one, with the
             methods of `servicer`, on `state`. A task is scheduled to
             take the one after it if there is one. The calls of the
             state machine are given `transaction_context`, and its
-            guards `reader_context`."""
-            # The task that was scheduled is the one that is running.
+            guards `reader_context`. The task of an `after` timer
+            gives its uuid as `after_timer_task_uuid`, and that timer
+            has then elapsed."""
+            status_before = self._status
+
             status = rbt.v1alpha1.state_machines.state_machine_pb2.Status()
             status.CopyFrom(self._status)
-            status.run_scheduled = False
+
+            # The task that was scheduled to take the next transition
+            # is the one that is running, unless this is the task of
+            # an `after` timer.
+            if after_timer_task_uuid is None:
+                status.run_scheduled = False
 
             status_after = await IMPORT_reboot_state_machines_interpreter.run_next(
                 servicer=servicer,
@@ -3797,10 +3821,17 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 state_id=state_id,
                 state=state,
                 status=status,
+                after_timer_task_uuid=after_timer_task_uuid,
             )
 
             self._status = status_after if status_after is not None else status
             self._status_modified = True
+
+            self._schedule_after_timers(
+                servicer=servicer,
+                state_id=state_id,
+                status_before=status_before,
+            )
 
             await self._maybe_schedule_run_next(
                 servicer=servicer,
@@ -3817,8 +3848,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         ) -> bool:
             """Returns whether the state machine of the state that has
             `state_id` has settled, with the methods of `servicer`, on
-            `state`: no event is queued and no `when` transition
-            fires."""
+            `state`: no event is queued, no `when` transition fires
+            and no timer of an `after` transition has elapsed."""
             return await IMPORT_reboot_state_machines_interpreter.is_settled(
                 servicer=servicer,
                 state_id=state_id,
@@ -3861,7 +3892,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                         IMPORT_reboot_aio_types.StateId(state_id),
                     ),
                     method_name='{{ RUN_STATE_MACHINE_METHOD }}',
-                    request=IMPORT_google_protobuf_empty_pb2_Empty(),
+                    request=rbt.v1alpha1.state_machines.state_machine_pb2.RunStateMachineRequest(),
                 ),
             )
 
@@ -3871,6 +3902,40 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
             self._status = status
             self._status_modified = True
+
+        def _schedule_after_timers(
+            self,
+            *,
+            servicer: {{ state.proto.name }}BaseServicer,
+            state_id: str,
+            status_before: rbt.v1alpha1.state_machines.state_machine_pb2.Status,
+        ) -> None:
+            """Schedules the task of each `after` timer that has
+            started since the state machine was where `status_before`
+            says, for when the timer elapses."""
+            for task_uuid, duration in IMPORT_reboot_state_machines_interpreter.after_timers_started(
+                servicer.__state_machine__,
+                status_before=status_before,
+                status_after=self._status,
+            ):
+                self._tasks.append(
+                    IMPORT_reboot_aio_tasks.TaskEffect(
+                        state_type=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+                        state_ref=IMPORT_reboot_aio_types.StateRef.from_id(
+                            IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+                            IMPORT_reboot_aio_types.StateId(state_id),
+                        ),
+                        method_name='{{ RUN_STATE_MACHINE_METHOD }}',
+                        # The task gives its uuid, which the timer has,
+                        # so that the task of a timer that has been
+                        # dropped does nothing.
+                        request=rbt.v1alpha1.state_machines.state_machine_pb2.RunStateMachineRequest(
+                            after_timer_task_uuid=task_uuid,
+                        ),
+                        task_uuid=task_uuid,
+                        schedule=IMPORT_reboot_time_DateTimeWithTimeZone.now() + duration,
+                    ),
+                )
 
     # The state machine for the method that is being called in the
     # current asyncio context.

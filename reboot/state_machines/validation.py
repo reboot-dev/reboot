@@ -11,6 +11,7 @@ from __future__ import annotations
 import itertools
 import keyword
 import re
+from datetime import timedelta
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from typing import (
     Any,
@@ -456,6 +457,9 @@ def _check_transitions(
 
     problems: list[str] = []
 
+    # The name of each `after` transition so far.
+    after_names: set[str] = set()
+
     for transition in transitions:
         match transition.WhichOneof("transition"):
             case "on":
@@ -616,10 +620,65 @@ def _check_transitions(
                                 f"{subject} is neither a `call` nor a "
                                 "`generate`",
                             )
+            case "after":
+                if not transition.after.name:
+                    problems.append(
+                        f"an `after` transition of {subject} has no `name`",
+                    )
+                elif transition.after.name in after_names:
+                    problems.append(
+                        f"{subject} has more than one `after` transition "
+                        f"named '{transition.after.name}'",
+                    )
+                after_names.add(transition.after.name)
+                if not transition.after.description.strip():
+                    problems.append(
+                        f"an `after` transition of {subject} has no "
+                        "`description`",
+                    )
+                if not transition.after.HasField("duration"):
+                    problems.append(
+                        f"an `after` transition of {subject} has no "
+                        "`duration`",
+                    )
+                elif transition.after.duration.ToTimedelta() <= timedelta():
+                    problems.append(
+                        f"the `duration` of an `after` transition of "
+                        f"{subject} must be more than zero",
+                    )
+                if (
+                    transition.after.HasField("to") and
+                    transition.after.to not in all_hierarchical_state_names
+                ):
+                    problems.append(
+                        f"`to: \"{transition.after.to}\"` of an `after` "
+                        f"transition of {subject} is not the hierarchical "
+                        "state name of a state",
+                    )
+                for action in transition.after.actions:
+                    match action.WhichOneof("action"):
+                        case "call":
+                            for problem in _check_call(action.call):
+                                problems.append(
+                                    f"in an `after` transition of {subject}: "
+                                    f"{problem}",
+                                )
+                        case "generate":
+                            for problem in _check_generate(action.generate):
+                                problems.append(
+                                    f"in an `after` transition of {subject}: "
+                                    f"{problem}",
+                                )
+                        case _:
+                            problems.append(
+                                "an action of an `after` transition of "
+                                f"{subject} is neither a `call` nor a "
+                                "`generate`",
+                            )
             case _:
                 problems.append(
-                    f"a transition of {subject} is neither an `on` nor a "
-                    "`when`",
+                    f"a transition of {subject} is neither an `on`, a "
+                    "`when` nor an `after`",
                 )
 
     # A transition whose guard has `errors`, and a `reject` that has
@@ -1221,6 +1280,16 @@ def when_transitions(
             yield transition.when
 
 
+def after_transitions(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.After]:
+    """Yields every `after` transition of `state_machine` and of every
+    state within it."""
+    for transition in _transitions(state_machine):
+        if transition.WhichOneof("transition") == "after":
+            yield transition.after
+
+
 def _entry_calls(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
@@ -1263,6 +1332,17 @@ def _when_calls(
                 yield action.call
 
 
+def _after_calls(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` and of every state within
+    it that is an action of an `after` transition."""
+    for after in after_transitions(state_machine):
+        for action in after.actions:
+            if action.WhichOneof("action") == "call":
+                yield action.call
+
+
 def _factory_calls(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
@@ -1294,11 +1374,12 @@ def calls(
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
     """Yields every `call` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
-    `on` or a `when` transition or of a factory."""
+    `on`, a `when` or an `after` transition or of a factory."""
     yield from _entry_calls(state_machine)
     yield from _exit_calls(state_machine)
     yield from _on_calls(state_machine)
     yield from _when_calls(state_machine)
+    yield from _after_calls(state_machine)
     yield from _factory_calls(state_machine)
 
 
@@ -1307,7 +1388,7 @@ def _generates(
 ) -> Iterator[state_machine_pb2.StateMachine.Generate]:
     """Yields every `generate` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
-    `on` or a `when` transition or of a factory."""
+    `on`, a `when` or an `after` transition or of a factory."""
     for entry_action in _entry_actions(state_machine):
         if entry_action.WhichOneof("action") == "generate":
             yield entry_action.generate
@@ -1323,6 +1404,11 @@ def _generates(
 
     for when in when_transitions(state_machine):
         for action in when.actions:
+            if action.WhichOneof("action") == "generate":
+                yield action.generate
+
+    for after in after_transitions(state_machine):
+        for action in after.actions:
             if action.WhichOneof("action") == "generate":
                 yield action.generate
 
@@ -1491,6 +1577,7 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             _entry_calls(state_machine),
             _exit_calls(state_machine),
             _when_calls(state_machine),
+            _after_calls(state_machine),
         )
     }
     for method in sorted(methods_given_event & methods_given_no_event):
@@ -1499,14 +1586,16 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             problems.append(
                 f"the method `{method}` is a `call` of an `on` transition, "
                 "which is given the event, and a `call` of an `entry`, an "
-                "`exit` or a `when` transition, which is given no event",
+                "`exit`, or a `when` or an `after` transition, which is "
+                "given no event",
             )
     for method in sorted(methods_given_request & methods_given_no_event):
         if method != "":
             problems.append(
                 f"the method `{method}` is a `call` of a factory, which is "
-                "given the request, and a `call` of an `entry`, an `exit` or "
-                "a `when` transition, which is given no request",
+                "given the request, and a `call` of an `entry`, an `exit`, "
+                "or a `when` or an `after` transition, which is given no "
+                "request",
             )
 
     return problems
@@ -1549,7 +1638,9 @@ def states_exited_and_entered_from_transition(
     *,
     hierarchical_state_name: str,
     transition: (
-        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
+        state_machine_pb2.StateMachine.On |
+        state_machine_pb2.StateMachine.When |
+        state_machine_pb2.StateMachine.After
     ),
     history: Mapping[str, str],
 ) -> tuple[list[str], list[str]]:
@@ -1569,13 +1660,16 @@ def states_exited_and_entered_from_transition(
     a state from its history in place of at its `initial`."""
     # The `to` and the `resume` of the transition, which are those of
     # its accept if it is an `on`.
-    accept_or_when = (
+    accept_when_or_after = (
         accept_of_on(transition)
         if isinstance(transition, state_machine_pb2.StateMachine.On) else
         transition
     )
-    to = accept_or_when.to if accept_or_when.HasField("to") else None
-    resume = accept_or_when.resume
+    to = (
+        accept_when_or_after.to
+        if accept_when_or_after.HasField("to") else None
+    )
+    resume = accept_when_or_after.resume
 
     if to is None:
         return ([], [])
@@ -1699,6 +1793,9 @@ def _check_states_are_reachable(
                     case "when":
                         if transition.when.HasField("to"):
                             to_follow.append(transition.when.to)
+                    case "after":
+                        if transition.after.HasField("to"):
+                            to_follow.append(transition.after.to)
 
     # A state is reachable if an `initial` or a `to` led to it or to a
     # state within it.

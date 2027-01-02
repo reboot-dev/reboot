@@ -3,6 +3,7 @@ syntax = "proto3";
 package rbt.v1alpha1.state_machines;
 
 import "google/protobuf/any.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 
 // A state machine: the lifecycle of a state type, declared as data.
@@ -268,10 +269,30 @@ message StateMachine {
     bool resume = 5;
   }
 
+  // A transition that fires once the state that carries it has been
+  // active for a duration. Its timer starts each time that state is
+  // entered and is dropped when that state is exited, so it fires at
+  // most once each time the state is entered.
+  message After {
+    // Unique among the `after` transitions of its state. Required.
+    string name = 1;
+    // Labels the arrow. Required.
+    string description = 2;
+    // How long the state has to have been active. Required, and more
+    // than zero.
+    google.protobuf.Duration duration = 3;
+    // The state to go to, as for an `On.Event.Accept`.
+    optional string to = 4;
+    repeated Action actions = 5;
+    // As for an `On.Event.Accept`.
+    bool resume = 6;
+  }
+
   message Transition {
     oneof transition {
       On on = 1;
       When when = 2;
+      After after = 3;
     }
   }
 
@@ -365,8 +386,32 @@ message StateMachine {
   repeated string events = 3;
 }
 
+// The request of the internal method that takes the next transition
+// of a state machine.
+message RunStateMachineRequest {
+  // Set by the task of the timer of an `after` transition: the uuid
+  // of that task.
+  optional bytes after_timer_task_uuid = 1;
+}
+
 // Where a state machine is: what is kept of it between events.
 message Status {
+  // The timer of an `after` transition of a state that is active.
+  message AfterTimer {
+    // The hierarchical state name of the state that has the
+    // transition.
+    string state = 1;
+    // The `name` of the transition.
+    string after = 2;
+    // The uuid of the task that is scheduled for when the timer
+    // elapses. The task of a timer that has been dropped finds no
+    // timer with its uuid, and does nothing.
+    bytes task_uuid = 3;
+    // Whether the timer has elapsed, so that its transition is to be
+    // taken once no event is queued.
+    bool elapsed = 4;
+  }
+
   // The hierarchical state name of the innermost active state. Left
   // out for a state machine that has not started.
   optional string active = 1;
@@ -384,4 +429,8 @@ message Status {
   // Whether a task that takes the next transition is scheduled and
   // has yet to run.
   bool run_scheduled = 4;
+
+  // The timer of each `after` transition of each state that is
+  // active, in the order that the timers started.
+  repeated AfterTimer after_timers = 5;
 }

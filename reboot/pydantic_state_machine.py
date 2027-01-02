@@ -83,8 +83,10 @@ def rename_events(
                 if on.WhichOneof("trigger") == "event":
                     on.event.name = renamed(on.event.name)
                 actions = accept_of_on(on).actions
-            else:
+            elif transition.HasField("when"):
                 actions = transition.when.actions
+            else:
+                actions = transition.after.actions
 
             for action in actions:
                 if action.HasField("call"):

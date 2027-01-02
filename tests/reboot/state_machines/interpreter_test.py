@@ -1,4 +1,5 @@
 import unittest
+from datetime import timedelta
 from google.protobuf import any_pb2, text_format
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
@@ -2063,6 +2064,352 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertIsInstance(accepted_or_rejected, interpreter.Accepted)
+
+
+# `OPEN/UNPAID` reminds after a minute and stays, and `OPEN` expires
+# after an hour, wherever the state machine is within it.
+STATE_MACHINE_WITH_AFTER = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.Paid"
+    events: "tests.reboot.state_machines.Refunded"
+    initial: "OPEN"
+    states {
+      interruptible {
+        name: "OPEN"
+        description: "Not finished yet"
+        initial: "UNPAID"
+        states {
+          idle {
+            name: "UNPAID"
+            description: "Not paid yet"
+            transitions {
+              after {
+                name: "REMIND"
+                description: "Still not paid"
+                duration { seconds: 60 }
+                actions {
+                  call { description: "Remind" inline { method: "remind" } }
+                }
+              }
+            }
+            transitions {
+              on {
+                event {
+                  name: "tests.reboot.state_machines.Paid"
+                  accept { to: "OPEN/PAID" }
+                }
+              }
+            }
+          }
+        }
+        states {
+          idle {
+            name: "PAID"
+            description: "Paid"
+            transitions {
+              on {
+                event {
+                  name: "tests.reboot.state_machines.Refunded"
+                  accept { to: "OPEN/UNPAID" }
+                }
+              }
+            }
+          }
+        }
+        transitions {
+          after {
+            name: "CLOSE"
+            description: "Too late"
+            duration { seconds: 3600 }
+            actions {
+              call { description: "Void" inline { method: "void" } }
+            }
+            to: "CLOSED"
+          }
+        }
+      }
+    }
+    states { idle { name: "CLOSED" description: "Finished" final: true } }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class ServicerWithAfter:
+    """Has each method that `STATE_MACHINE_WITH_AFTER` names. Each call
+    adds what it is to `called`."""
+
+    def __init__(self) -> None:
+        self.__state_machine__ = STATE_MACHINE_WITH_AFTER
+        self.called: list[tuple] = []
+
+    async def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        context: Any = None,
+        state_id: str,
+        state: order_pb2.Order,
+        **keywords: Any,
+    ) -> Any:
+        return await getattr(self, method)(state, **keywords)
+
+    async def remind(self, state: order_pb2.Order) -> None:
+        self.called.append(("remind",))
+
+    async def void(self, state: order_pb2.Order) -> None:
+        self.called.append(("void",))
+
+
+class AfterTest(unittest.IsolatedAsyncioTestCase):
+    """Tests `after` transitions with `STATE_MACHINE_WITH_AFTER` and a
+    `ServicerWithAfter`."""
+
+    async def run_next(
+        self,
+        servicer: ServicerWithAfter,
+        status: state_machine_pb2.Status,
+        *,
+        after_timer_task_uuid: Optional[bytes] = None,
+    ) -> Optional[state_machine_pb2.Status]:
+        return await interpreter.run_next(
+            servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
+            state_id="order",
+            state=order_pb2.Order(),
+            status=status,
+            after_timer_task_uuid=after_timer_task_uuid,
+        )
+
+    async def run_event(
+        self,
+        servicer: ServicerWithAfter,
+        status: state_machine_pb2.Status,
+        event: Message,
+    ) -> state_machine_pb2.Status:
+        """Returns the status after `event`, which is accepted."""
+        accepted_or_rejected = await interpreter.run(
+            servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
+            state_id="order",
+            state=order_pb2.Order(),
+            status=status,
+            event=event,
+        )
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        assert accepted_or_rejected.status is not None
+        return accepted_or_rejected.status
+
+    async def started(
+        self,
+        servicer: ServicerWithAfter,
+    ) -> state_machine_pb2.Status:
+        """Returns the status of the state machine once it has started,
+        in `OPEN/UNPAID`."""
+        status = await self.run_next(servicer, state_machine_pb2.Status())
+        assert status is not None
+        return status
+
+    async def test_timer_of_after_starts_when_its_state_is_entered(
+        self,
+    ) -> None:
+        servicer = ServicerWithAfter()
+
+        status = await self.started(servicer)
+
+        self.assertEqual("OPEN/UNPAID", status.active)
+        # One timer for each `after` of each state that was entered,
+        # outermost first.
+        self.assertEqual(
+            [("OPEN", "CLOSE", False), ("OPEN/UNPAID", "REMIND", False)],
+            [
+                (after_timer.state, after_timer.after, after_timer.elapsed)
+                for after_timer in status.after_timers
+            ],
+        )
+        (timer_of_open, timer_of_unpaid) = status.after_timers
+        self.assertNotEqual(timer_of_open.task_uuid, timer_of_unpaid.task_uuid)
+        # Each is to be scheduled, for the duration of its transition.
+        self.assertEqual(
+            [
+                (timer_of_open.task_uuid, timedelta(hours=1)),
+                (timer_of_unpaid.task_uuid, timedelta(minutes=1)),
+            ],
+            interpreter.after_timers_started(
+                STATE_MACHINE_WITH_AFTER,
+                status_before=state_machine_pb2.Status(),
+                status_after=status,
+            ),
+        )
+        # A timer that has not elapsed leaves the state machine settled.
+        self.assertTrue(
+            await interpreter.is_settled(
+                servicer=servicer,
+                state_id="order",
+                state=order_pb2.Order(),
+                status=status,
+            ),
+        )
+
+    async def test_after_whose_timer_elapsed_fires_and_stays(self) -> None:
+        servicer = ServicerWithAfter()
+        status = await self.started(servicer)
+        (timer_of_open, timer_of_unpaid) = status.after_timers
+
+        status_after = await self.run_next(
+            servicer,
+            status,
+            after_timer_task_uuid=timer_of_unpaid.task_uuid,
+        )
+
+        assert status_after is not None
+        self.assertEqual([("remind",)], servicer.called)
+        # The state machine is where it was, and the timer is spent.
+        self.assertEqual("OPEN/UNPAID", status_after.active)
+        self.assertEqual([timer_of_open], list(status_after.after_timers))
+
+        # The task of a timer that is spent does nothing.
+        self.assertIsNone(
+            await self.run_next(
+                servicer,
+                status_after,
+                after_timer_task_uuid=timer_of_unpaid.task_uuid,
+            ),
+        )
+        self.assertEqual([("remind",)], servicer.called)
+
+    async def test_after_whose_timer_elapsed_fires_and_leaves(self) -> None:
+        servicer = ServicerWithAfter()
+        status = await self.started(servicer)
+        (timer_of_open, _) = status.after_timers
+
+        # The `after` of `OPEN` is inherited by `OPEN/UNPAID`.
+        status_after = await self.run_next(
+            servicer,
+            status,
+            after_timer_task_uuid=timer_of_open.task_uuid,
+        )
+
+        assert status_after is not None
+        self.assertEqual([("void",)], servicer.called)
+        self.assertEqual("CLOSED", status_after.active)
+        # The timer of each state that was exited is dropped.
+        self.assertEqual([], list(status_after.after_timers))
+
+    async def test_timer_is_dropped_when_its_state_is_exited(self) -> None:
+        servicer = ServicerWithAfter()
+        status = await self.started(servicer)
+        (timer_of_open, timer_of_unpaid) = status.after_timers
+
+        status = await self.run_event(servicer, status, order_pb2.Paid())
+
+        # `OPEN/UNPAID` was exited, and `OPEN` was not.
+        self.assertEqual("OPEN/PAID", status.active)
+        self.assertEqual([timer_of_open], list(status.after_timers))
+
+        # The task of the timer that was dropped does nothing.
+        self.assertIsNone(
+            await self.run_next(
+                servicer,
+                status,
+                after_timer_task_uuid=timer_of_unpaid.task_uuid,
+            ),
+        )
+        self.assertEqual([], servicer.called)
+
+    async def test_timer_of_earlier_entry_of_state_does_nothing(self) -> None:
+        servicer = ServicerWithAfter()
+        status = await self.started(servicer)
+        (_, earlier_timer_of_unpaid) = status.after_timers
+
+        # Leave `OPEN/UNPAID` and enter it again.
+        status = await self.run_event(servicer, status, order_pb2.Paid())
+        status = await self.run_event(servicer, status, order_pb2.Refunded())
+
+        self.assertEqual("OPEN/UNPAID", status.active)
+        (_, timer_of_unpaid) = status.after_timers
+        self.assertEqual("OPEN/UNPAID", timer_of_unpaid.state)
+        self.assertNotEqual(
+            earlier_timer_of_unpaid.task_uuid,
+            timer_of_unpaid.task_uuid,
+        )
+        # Only the timer that started on the later entry is new.
+        self.assertEqual(
+            [(timer_of_unpaid.task_uuid, timedelta(minutes=1))],
+            interpreter.after_timers_started(
+                STATE_MACHINE_WITH_AFTER,
+                status_before=state_machine_pb2.Status(
+                    after_timers=[status.after_timers[0]],
+                ),
+                status_after=status,
+            ),
+        )
+
+        self.assertIsNone(
+            await self.run_next(
+                servicer,
+                status,
+                after_timer_task_uuid=earlier_timer_of_unpaid.task_uuid,
+            ),
+        )
+        self.assertEqual([], servicer.called)
+
+        status_after = await self.run_next(
+            servicer,
+            status,
+            after_timer_task_uuid=timer_of_unpaid.task_uuid,
+        )
+
+        assert status_after is not None
+        self.assertEqual([("remind",)], servicer.called)
+
+    async def test_queued_event_is_handled_before_after_that_elapsed(
+        self,
+    ) -> None:
+        servicer = ServicerWithAfter()
+        status = await self.started(servicer)
+        (timer_of_open, _) = status.after_timers
+        paid = any_pb2.Any()
+        paid.Pack(order_pb2.Paid())
+        status.queued_events.append(paid)
+
+        # The timer of `OPEN` elapses while an event is queued: the
+        # event is handled, and the `after` waits.
+        status_after = await self.run_next(
+            servicer,
+            status,
+            after_timer_task_uuid=timer_of_open.task_uuid,
+        )
+
+        assert status_after is not None
+        self.assertEqual([], servicer.called)
+        self.assertEqual("OPEN/PAID", status_after.active)
+        self.assertEqual(0, len(status_after.queued_events))
+        (elapsed_timer_of_open,) = status_after.after_timers
+        self.assertEqual(
+            timer_of_open.task_uuid,
+            elapsed_timer_of_open.task_uuid,
+        )
+        self.assertTrue(elapsed_timer_of_open.elapsed)
+        # An `after` that is to be taken leaves the state machine not
+        # settled.
+        self.assertFalse(
+            await interpreter.is_settled(
+                servicer=servicer,
+                state_id="order",
+                state=order_pb2.Order(),
+                status=status_after,
+            ),
+        )
+
+        # The next transition is the `after`.
+        status_after = await self.run_next(servicer, status_after)
+
+        assert status_after is not None
+        self.assertEqual([("void",)], servicer.called)
+        self.assertEqual("CLOSED", status_after.active)
 
 
 if __name__ == "__main__":

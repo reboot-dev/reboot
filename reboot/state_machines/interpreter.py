@@ -2,7 +2,9 @@
 time, by calling the methods of the servicer that the state machine
 names and changing the state and the status."""
 import copy
+import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 from google.protobuf import any_pb2, json_format, symbol_database
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
@@ -634,13 +636,17 @@ async def _start(
 
     status.active = entered[-1]
 
+    status = _start_after_timers(state_machine, status, entered)
+
     return status, generated_events
 
 
 async def _take_transition(
     state_machine: state_machine_pb2.StateMachine,
     transition: (
-        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
+        state_machine_pb2.StateMachine.On |
+        state_machine_pb2.StateMachine.When |
+        state_machine_pb2.StateMachine.After
     ),
     *,
     servicer: Any,
@@ -661,16 +667,17 @@ async def _take_transition(
     `status` itself if the transition left it as it is: that of
     `status`, with the innermost of the states that were entered as the
     state that is active and with each state that was exited as what
-    the state it is within was last in. Also returns each event that
-    an action generated."""
+    the state it is within was last in. The timer of each `after`
+    transition of a state that was exited is dropped, and that of one
+    that was entered starts. Also returns each event that an action
+    generated."""
     # The actions of the transition, which are those of its accept if
     # it is an `on`.
-    accept_or_when = (
-        accept_of_on(transition)
+    actions = (
+        accept_of_on(transition).actions
         if isinstance(transition, state_machine_pb2.StateMachine.On) else
-        transition
+        transition.actions
     )
-    actions = accept_or_when.actions
 
     exited, entered = states_exited_and_entered_from_transition(
         state_machine,
@@ -742,7 +749,137 @@ async def _take_transition(
     status.history.clear()
     status.history.update(history)
 
+    # A timer runs only while its state is active.
+    status = _drop_after_timers(status, exited)
+    status = _start_after_timers(state_machine, status, entered)
+
     return status, generated_events
+
+
+def _start_after_timers(
+    state_machine: state_machine_pb2.StateMachine,
+    status: state_machine_pb2.Status,
+    entered: list[str],
+) -> state_machine_pb2.Status:
+    """Returns `status` with the timer of each `after` transition of
+    each state of `state_machine` that was entered, which `entered` has
+    the hierarchical state name of."""
+    states = states_by_hierarchical_state_name(state_machine)
+
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    for hierarchical_state_name in entered:
+        for transition in transitions_of(states[hierarchical_state_name]):
+            if transition.HasField("after"):
+                status.after_timers.add(
+                    state=hierarchical_state_name,
+                    after=transition.after.name,
+                    # The uuid of the task that is scheduled for when
+                    # the timer elapses.
+                    task_uuid=uuid.uuid4().bytes,
+                )
+
+    return status
+
+
+def _drop_after_timers(
+    status: state_machine_pb2.Status,
+    exited: list[str],
+) -> state_machine_pb2.Status:
+    """Returns `status` without the timer of each `after` transition
+    of each state that was exited, which `exited` has the hierarchical
+    state name of."""
+    after_timers = [
+        after_timer for after_timer in status.after_timers
+        if after_timer.state not in exited
+    ]
+
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    del status.after_timers[:]
+    status.after_timers.extend(after_timers)
+
+    return status
+
+
+def _maybe_elapsed_after_timer(
+    state_machine: state_machine_pb2.StateMachine,
+    status: state_machine_pb2.Status,
+) -> Optional[state_machine_pb2.Status.AfterTimer]:
+    """Returns the timer of the `after` transition of `state_machine`
+    that fires, or `None` if none does: the first whose timer has
+    elapsed, of those that the innermost active state has or inherits,
+    in the order that transitions are looked at."""
+    states = states_by_hierarchical_state_name(state_machine)
+
+    # A final state has no transitions and inherits none.
+    if is_final(states[status.active]):
+        return None
+
+    for hierarchical_state_name in (
+        hierarchical_state_name_and_superstate_names(status.active)
+    ):
+        for transition in transitions_of(states[hierarchical_state_name]):
+            if not transition.HasField("after"):
+                continue
+            for after_timer in status.after_timers:
+                if (
+                    after_timer.state == hierarchical_state_name and
+                    after_timer.after == transition.after.name and
+                    after_timer.elapsed
+                ):
+                    return after_timer
+
+    return None
+
+
+def _after_of(
+    state_machine: state_machine_pb2.StateMachine,
+    after_timer: state_machine_pb2.Status.AfterTimer,
+) -> state_machine_pb2.StateMachine.After:
+    """Returns the `after` transition of `state_machine` that
+    `after_timer` is the timer of."""
+    state = states_by_hierarchical_state_name(state_machine)[after_timer.state]
+
+    # A timer has the name of its transition, which is unique among the
+    # `after` transitions of its state.
+    (after,) = [
+        transition.after
+        for transition in transitions_of(state)
+        if transition.HasField("after") and
+        transition.after.name == after_timer.after
+    ]
+
+    return after
+
+
+def after_timers_started(
+    state_machine: state_machine_pb2.StateMachine,
+    *,
+    status_before: state_machine_pb2.Status,
+    status_after: state_machine_pb2.Status,
+) -> list[tuple[bytes, timedelta]]:
+    """Returns, for each timer of an `after` transition of
+    `state_machine` that `status_after` has and `status_before` has
+    not, the uuid of its task and the duration of its transition, which
+    is how long from now the task is to run."""
+    task_uuids_before = {
+        after_timer.task_uuid for after_timer in status_before.after_timers
+    }
+
+    started: list[tuple[bytes, timedelta]] = []
+    for after_timer in status_after.after_timers:
+        if after_timer.task_uuid not in task_uuids_before:
+            after = _after_of(state_machine, after_timer)
+            started.append(
+                (after_timer.task_uuid, after.duration.ToTimedelta()),
+            )
+
+    return started
 
 
 def _queue_events(
@@ -1030,16 +1167,23 @@ async def run_next(
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
+    after_timer_task_uuid: Optional[bytes] = None,
 ) -> Optional[state_machine_pb2.Status]:
     """Takes the next transition of the state machine of `servicer`,
     which is that of `state` and is where `status` says, if there is
     one: a `when` transition that fires or, if there is none, the `on`
-    transition that fires for the next queued event. That event is
-    taken from the queue; one that no transition fires for is dropped.
-    Each event that an action generated is queued.
+    transition that fires for the next queued event or, if no event
+    is queued, an `after` transition whose timer has elapsed. That
+    event is taken from the queue; one that no transition fires for is
+    dropped. Each event that an action generated is queued.
 
     A state machine that has not started and has an `initial` starts
     there, and takes no transition.
+
+    Given `after_timer_task_uuid`, which the task of the timer of an
+    `after` transition gives, that timer has elapsed. If `status` has
+    no timer with that uuid, the timer has been dropped, and nothing is
+    done.
 
     Returns the status that the state machine then has, or `None` if
     that is `status`, which is left as it is."""
@@ -1066,6 +1210,24 @@ async def run_next(
         return _queue_events(status, generated_events)
 
     given_status = status
+
+    if after_timer_task_uuid is not None:
+        # The timer of a state that has been exited, or that has been
+        # entered again since, has been dropped.
+        if not any(
+            after_timer.task_uuid == after_timer_task_uuid
+            for after_timer in status.after_timers
+        ):
+            return None
+
+        # The timer has elapsed.
+        status_copy = state_machine_pb2.Status()
+        status_copy.CopyFrom(status)
+        status = status_copy
+
+        for after_timer in status.after_timers:
+            if after_timer.task_uuid == after_timer_task_uuid:
+                after_timer.elapsed = True
 
     when = await maybe_when_transition(
         state_machine,
@@ -1120,6 +1282,29 @@ async def run_next(
                 event=next_event,
             )
             status = _queue_events(status, generated_events)
+    else:
+        elapsed_after_timer = _maybe_elapsed_after_timer(state_machine, status)
+
+        if elapsed_after_timer is not None:
+            after = _after_of(state_machine, elapsed_after_timer)
+
+            # The timer is spent: its transition is taken once.
+            status_copy = state_machine_pb2.Status()
+            status_copy.CopyFrom(status)
+            status = status_copy
+
+            status.after_timers.remove(elapsed_after_timer)
+
+            status, generated_events = await _take_transition(
+                state_machine,
+                after,
+                servicer=servicer,
+                transaction_context=transaction_context,
+                state_id=state_id,
+                state=state,
+                status=status,
+            )
+            status = _queue_events(status, generated_events)
 
     return status if status is not given_status else None
 
@@ -1133,8 +1318,8 @@ async def is_settled(
 ) -> bool:
     """Returns whether the state machine of `servicer`, which is that
     of `state` and is where `status` says, has settled: no event is
-    queued and no `when` transition fires, so `run_next` would do
-    nothing."""
+    queued, no `when` transition fires and no timer of an `after`
+    transition has elapsed, so `run_next` would do nothing."""
     state_machine: state_machine_pb2.StateMachine = (
         servicer.__state_machine__
     )
@@ -1143,6 +1328,9 @@ async def is_settled(
         return True
 
     if len(status.queued_events) > 0:
+        return False
+
+    if _maybe_elapsed_after_timer(state_machine, status) is not None:
         return False
 
     return await maybe_when_transition(

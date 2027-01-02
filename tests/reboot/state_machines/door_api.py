@@ -66,6 +66,43 @@ class RingsResponse(Model):
     rings: int = Field(tag=1, default=0)
 
 
+class LightState(Model):
+    times_switched_off: int = Field(tag=1, default=0)
+
+
+class TimesSwitchedOffResponse(Model):
+    times: int = Field(tag=1, default=0)
+
+
+# The state machine of a light, which is `ON` once it is switched on
+# and `OFF` a tenth of a second later, which `count_off` counts.
+LIGHT_STATE_MACHINE = text_format.Parse(
+    """
+    initial: "ON"
+    states {
+      idle {
+        name: "ON"
+        description: "The light is on"
+        transitions {
+          after {
+            name: "SWITCH_OFF"
+            description: "Nobody is there"
+            duration { nanos: 100000000 }
+            to: "OFF"
+            actions {
+              call { description: "Count" inline { method: "count_off" } }
+            }
+          }
+        }
+      }
+    }
+    states {
+      idle { name: "OFF" description: "The light is off" final: true }
+    }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
 # The state machine of a door, which `create`, a factory, starts: at
 # `OPEN` for a door that starts open, and at `CLOSED` otherwise. It is
 # `CLOSED` until a call of `open`,
@@ -260,6 +297,23 @@ api = API(
             rings=Reader(
                 request=None,
                 response=RingsResponse,
+                mcp=None,
+            ),
+        ),
+    ),
+    # A light, whose state machine has an `after` transition.
+    Light=Type(
+        state=LightState,
+        state_machine=LIGHT_STATE_MACHINE,
+        methods=Methods(
+            switch_on=Writer(
+                request=None,
+                response=None,
+                mcp=None,
+            ),
+            times_switched_off=Reader(
+                request=None,
+                response=TimesSwitchedOffResponse,
                 mcp=None,
             ),
         ),

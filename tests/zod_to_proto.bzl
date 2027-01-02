@@ -136,6 +136,7 @@ def js_reboot_library_from_zod(
             "//rbt/v1alpha1/state_machines:state_machine_proto",
             "@com_google_protobuf//:any_proto",
             "@com_google_protobuf//:descriptor_proto",
+            "@com_google_protobuf//:duration_proto",
             "@com_google_protobuf//:empty_proto",
             "@com_google_protobuf//:struct_proto",
             "@com_google_protobuf//:timestamp_proto",

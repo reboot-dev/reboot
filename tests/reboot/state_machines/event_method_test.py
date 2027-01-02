@@ -12,7 +12,11 @@ from reboot.aio.contexts import (
 )
 from reboot.aio.tests import Reboot
 from tests.reboot.state_machines import turnstile_pb2
-from tests.reboot.state_machines.turnstile_rbt import Till, Turnstile
+from tests.reboot.state_machines.turnstile_rbt import (
+    Ticket,
+    Till,
+    Turnstile,
+)
 from typing import Literal
 
 
@@ -164,6 +168,39 @@ class TillServicer(Till.Servicer):
         return self.state
 
 
+class TicketServicer(Ticket.Servicer):
+    """A ticket whose state machine, which is in `turnstile.proto`, is
+    `VALID` once it is issued and `EXPIRED` a tenth of a second
+    later."""
+
+    def authorizer(self):
+        return allow()
+
+    async def issue(
+        self,
+        context: WriterContext,
+        request: Empty,
+    ) -> Empty:
+        return Empty()
+
+    async def get(
+        self,
+        context: ReaderContext,
+        request: Empty,
+    ) -> Ticket.State:
+        return self.state
+
+    async def status(
+        self,
+        context: ReaderContext,
+        request: Empty,
+    ) -> state_machine_pb2.Status:
+        return self.state_machine(context).status()
+
+    async def expire(self, context: TransactionContext) -> None:
+        self.state.expired = True
+
+
 class EventMethodTest(unittest.IsolatedAsyncioTestCase):
     """Tests the event methods of a state machine in an application,
     with the turnstile of `TurnstileServicer`."""
@@ -174,7 +211,9 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
         self.rbt = Reboot()
         await self.rbt.start()
         await self.rbt.up(
-            Application(servicers=[TurnstileServicer, TillServicer]),
+            Application(
+                servicers=[TurnstileServicer, TillServicer, TicketServicer],
+            ),
         )
         self.context = self.rbt.create_external_context(name=self.id())
         self.turnstile, _ = await Turnstile.Create(self.context, "turnstile")
@@ -358,6 +397,23 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             turnstile_pb2.Till(coins=1, closed=True),
             await till.Get(self.context),
+        )
+
+    async def test_after_transition_fires_once_its_duration_has_passed(
+        self,
+    ) -> None:
+        ticket = Ticket.ref("ticket")
+        await ticket.Issue(self.context)
+
+        async for status, _ in ticket.reactively().Status(self.context):
+            if status.active == "EXPIRED":
+                break
+
+        # The action of the transition ran, and no timer is left.
+        self.assertTrue((await ticket.Get(self.context)).expired)
+        self.assertEqual(
+            state_machine_pb2.Status(active="EXPIRED"),
+            await ticket.Status(self.context),
         )
 
     async def test_event_method_fails_with_error_of_reject(self) -> None:

@@ -244,3 +244,55 @@ service TillMethods {
     };
   }
 }
+
+// A ticket, whose state machine has an `after` transition: it is
+// `VALID` once it is issued, and `EXPIRED` a tenth of a second later,
+// which `expire` records.
+message Ticket {
+  option (rbt.v1alpha1.state) = {
+  };
+  option (rbt.v1alpha1.state_machine) = {
+    initial: "VALID"
+    states {
+      idle {
+        name: "VALID"
+        description: "Valid"
+        transitions {
+          after {
+            name: "EXPIRE"
+            description: "Its time is up"
+            duration { nanos: 100000000 }
+            to: "EXPIRED"
+            actions {
+              call {
+                description: "Expire"
+                inline { method: "expire" }
+              }
+            }
+          }
+        }
+      }
+    }
+    states { idle { name: "EXPIRED" description: "Expired" final: true } }
+  };
+
+  bool expired = 1;
+}
+
+service TicketMethods {
+  rpc Issue(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (rbt.v1alpha1.method).writer = {
+    };
+  }
+
+  rpc Get(google.protobuf.Empty) returns (Ticket) {
+    option (rbt.v1alpha1.method).reader = {
+    };
+  }
+
+  rpc Status(google.protobuf.Empty)
+      returns (rbt.v1alpha1.state_machines.Status) {
+    option (rbt.v1alpha1.method).reader = {
+    };
+  }
+}

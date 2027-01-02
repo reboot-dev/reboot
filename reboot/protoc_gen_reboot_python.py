@@ -567,8 +567,11 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                         pydantic_error_types=[],
                         pydantic_error_field_details={},
                     ),
-                    input_type="IMPORT_google_protobuf_empty_pb2_Empty",
-                    input_type_name="Empty",
+                    input_type=(
+                        "rbt.v1alpha1.state_machines.state_machine_pb2."
+                        "RunStateMachineRequest"
+                    ),
+                    input_type_name="RunStateMachineRequest",
                     output_type="IMPORT_google_protobuf_empty_pb2_Empty",
                     output_type_name="Empty",
                     input_type_fields={},
