@@ -3733,6 +3733,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         if cls.__module__ == __name__:
             return
 
+        {% if state.state_machine_event_methods %}
         # The implementation of an event method is provided: a call of
         # it runs the state machine.
         for event_method in [
@@ -3748,6 +3749,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                     "event method is provided"
                 )
 
+        {% endif %}
         # Each guard, condition and call of the state machine is called
         # through this method, which is generated.
         if "_call_state_machine_method" in cls.__dict__:
