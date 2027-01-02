@@ -2481,5 +2481,338 @@ class AfterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("CLOSED", status_after.active)
 
 
+# `CHARGING` waits until the payment settles: for a payment of all that
+# is owed it goes to `PAID`, and for a smaller one to `PARTLY_PAID`.
+STATE_MACHINE_WITH_UNTIL = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.Paid"
+    events: "tests.reboot.state_machines.Refunded"
+    initial: "CHARGING"
+    states {
+      idle {
+        name: "CHARGING"
+        description: "The card is being charged."
+        transitions {
+          until {
+            description: "The payment settles."
+            method: "payment_settled"
+            generates: "tests.reboot.state_machines.Paid"
+            outcomes {
+              events: "tests.reboot.state_machines.Paid"
+              guard {
+                description: "The payment is at least what is owed."
+                inline { method: "is_enough" }
+              }
+              to: "PAID"
+              actions {
+                call {
+                  description: "Record the payment."
+                  inline { method: "record_payment" }
+                }
+              }
+            }
+            outcomes {
+              events: "tests.reboot.state_machines.Paid"
+              to: "PARTLY_PAID"
+            }
+          }
+        }
+        transitions {
+          on {
+            event {
+              name: "tests.reboot.state_machines.Refunded"
+              accept { to: "CANCELLED" }
+            }
+          }
+        }
+      }
+    }
+    states {
+      idle { name: "PAID" description: "The order is paid." final: true }
+    }
+    states {
+      idle {
+        name: "PARTLY_PAID"
+        description: "The order is paid in part."
+        final: true
+      }
+    }
+    states {
+      idle {
+        name: "CANCELLED"
+        description: "The order is cancelled."
+        final: true
+      }
+    }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
+
+class ServicerWithUntil:
+    """Has each method that `STATE_MACHINE_WITH_UNTIL` names. Its
+    `payment_settled` returns `settled`. Each call adds what it is to
+    `called`, and the context it was given to `contexts`."""
+
+    def __init__(self, settled: Optional[Message] = None) -> None:
+        self.__state_machine__ = STATE_MACHINE_WITH_UNTIL
+        self.settled = settled
+        self.called: list[tuple] = []
+        self.contexts: list[tuple[str, Any]] = []
+
+    async def _call_state_machine_method(
+        self,
+        method: str,
+        *,
+        context: Any = None,
+        state_id: str,
+        state: order_pb2.Order,
+        **keywords: Any,
+    ) -> Any:
+        self.contexts.append((method, context))
+        return await getattr(self, method)(state, **keywords)
+
+    async def payment_settled(
+        self,
+        state: order_pb2.Order,
+    ) -> Optional[Message]:
+        self.called.append(("payment_settled",))
+        # A change that the method makes to the state is lost.
+        state.owed_cents = 0
+        return self.settled
+
+    async def is_enough(
+        self,
+        state: order_pb2.Order,
+        *,
+        event: order_pb2.Paid,
+    ) -> bool:
+        self.called.append(("is_enough", event.cents))
+        return event.cents >= state.owed_cents
+
+    async def record_payment(
+        self,
+        state: order_pb2.Order,
+        *,
+        event: order_pb2.Paid,
+    ) -> None:
+        self.called.append(("record_payment", event.cents))
+
+
+class UntilTest(unittest.IsolatedAsyncioTestCase):
+    """Tests `until` transitions with `STATE_MACHINE_WITH_UNTIL` and a
+    `ServicerWithUntil`. The order owes 100 cents."""
+
+    async def run_next(
+        self,
+        servicer: ServicerWithUntil,
+        status: state_machine_pb2.Status,
+    ) -> Optional[state_machine_pb2.Status]:
+        return await interpreter.run_next(
+            servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=100),
+            status=status,
+        )
+
+    async def is_settled(
+        self,
+        servicer: ServicerWithUntil,
+        status: state_machine_pb2.Status,
+    ) -> bool:
+        return await interpreter.is_settled(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=100),
+            status=status,
+        )
+
+    async def started(
+        self,
+        servicer: ServicerWithUntil,
+    ) -> state_machine_pb2.Status:
+        """Returns the status of the state machine once it has started,
+        in `CHARGING`."""
+        status = await self.run_next(servicer, state_machine_pb2.Status())
+        assert status is not None
+        return status
+
+    async def ready(
+        self,
+        servicer: ServicerWithUntil,
+    ) -> state_machine_pb2.Status:
+        """Returns the status of the state machine once it has started
+        and its `until` is active and ready."""
+        status = await self.started(servicer)
+        (active_until,) = status.active_untils
+        return interpreter.maybe_active_until_ready(
+            status,
+            task_uuid=active_until.task_uuid,
+        )
+
+    async def test_until_is_active_once_its_state_is_entered(
+        self,
+    ) -> None:
+        servicer = ServicerWithUntil()
+
+        status = await self.started(servicer)
+
+        self.assertEqual("CHARGING", status.active)
+        (active_until,) = status.active_untils
+        self.assertEqual("CHARGING", active_until.state)
+        self.assertEqual("payment_settled", active_until.method)
+        self.assertEqual(16, len(active_until.task_uuid))
+        self.assertFalse(active_until.ready)
+        # Starting runs no method, and an active `until` that is not
+        # ready leaves the state machine settled.
+        self.assertEqual([], servicer.called)
+        self.assertTrue(await self.is_settled(servicer, status))
+
+    async def test_ready_active_until_leaves_state_machine_not_settled(
+        self,
+    ) -> None:
+        servicer = ServicerWithUntil()
+        status = await self.started(servicer)
+        (active_until,) = status.active_untils
+
+        status_after = interpreter.maybe_active_until_ready(
+            status,
+            task_uuid=active_until.task_uuid,
+        )
+
+        # The status that was given is left as it is.
+        self.assertFalse(active_until.ready)
+        (ready_active_until,) = status_after.active_untils
+        self.assertTrue(ready_active_until.ready)
+        self.assertFalse(await self.is_settled(servicer, status_after))
+        # One that is ready already is left as it is.
+        self.assertIs(
+            status_after,
+            interpreter.maybe_active_until_ready(
+                status_after,
+                task_uuid=active_until.task_uuid,
+            ),
+        )
+
+    async def test_active_until_that_was_dropped_is_not_made_ready(
+        self,
+    ) -> None:
+        servicer = ServicerWithUntil()
+        status = await self.started(servicer)
+
+        self.assertIs(
+            status,
+            interpreter.maybe_active_until_ready(status, task_uuid=b"other"),
+        )
+
+    async def test_until_takes_first_outcome_whose_guard_holds(self) -> None:
+        servicer = ServicerWithUntil(settled=order_pb2.Paid(cents=100))
+        status = await self.ready(servicer)
+
+        status_after = await self.run_next(servicer, status)
+
+        assert status_after is not None
+        # The method is run again, then the guard, and the action is
+        # given the event.
+        self.assertEqual(
+            [
+                ("payment_settled",),
+                ("is_enough", 100),
+                ("record_payment", 100),
+            ],
+            servicer.called,
+        )
+        # The method and the guard may only read other states.
+        self.assertEqual(
+            [
+                ("payment_settled", READER_CONTEXT),
+                ("is_enough", READER_CONTEXT),
+                ("record_payment", TRANSACTION_CONTEXT),
+            ],
+            servicer.contexts,
+        )
+        self.assertEqual("PAID", status_after.active)
+        self.assertEqual(0, len(status_after.active_untils))
+        # The event is not queued.
+        self.assertEqual(0, len(status_after.queued_events))
+
+    async def test_until_takes_next_outcome_if_guard_does_not_hold(
+        self,
+    ) -> None:
+        servicer = ServicerWithUntil(settled=order_pb2.Paid(cents=40))
+        status = await self.ready(servicer)
+
+        status_after = await self.run_next(servicer, status)
+
+        assert status_after is not None
+        self.assertEqual(
+            [("payment_settled",), ("is_enough", 40)],
+            servicer.called,
+        )
+        self.assertEqual("PARTLY_PAID", status_after.active)
+        self.assertEqual(0, len(status_after.active_untils))
+
+    async def test_until_whose_method_returns_no_event_goes_on_waiting(
+        self,
+    ) -> None:
+        # The method returned an event to the task that waits, but
+        # returns none in the transaction.
+        servicer = ServicerWithUntil(settled=None)
+        status = await self.ready(servicer)
+
+        status_after = await self.run_next(servicer, status)
+
+        assert status_after is not None
+        self.assertEqual([("payment_settled",)], servicer.called)
+        self.assertEqual("CHARGING", status_after.active)
+        (active_until,) = status_after.active_untils
+        self.assertEqual(
+            status.active_untils[0].task_uuid,
+            active_until.task_uuid,
+        )
+        self.assertFalse(active_until.ready)
+        self.assertTrue(await self.is_settled(servicer, status_after))
+
+    async def test_active_until_is_dropped_when_its_state_is_exited(
+        self,
+    ) -> None:
+        servicer = ServicerWithUntil(settled=order_pb2.Paid(cents=100))
+        status = await self.ready(servicer)
+
+        accepted_or_rejected = await interpreter.run(
+            servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=100),
+            status=status,
+            event=order_pb2.Refunded(cents=100),
+        )
+
+        assert isinstance(accepted_or_rejected, interpreter.Accepted)
+        assert accepted_or_rejected.status is not None
+        self.assertEqual("CANCELLED", accepted_or_rejected.status.active)
+        self.assertEqual(0, len(accepted_or_rejected.status.active_untils))
+        self.assertEqual([], servicer.called)
+
+    async def test_until_whose_method_returns_other_event_raises(
+        self,
+    ) -> None:
+        servicer = ServicerWithUntil(settled=order_pb2.Refunded(cents=100))
+        status = await self.ready(servicer)
+
+        with self.assertRaises(TypeError) as raised:
+            await self.run_next(servicer, status)
+
+        self.assertEqual(
+            "The method `payment_settled` returned "
+            "`tests.reboot.state_machines.Refunded`, but it must return "
+            "`None` or one of its events: tests.reboot.state_machines.Paid",
+            str(raised.exception),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

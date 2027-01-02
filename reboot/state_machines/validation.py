@@ -1863,7 +1863,8 @@ def states_exited_and_entered_from_transition(
     transition: (
         state_machine_pb2.StateMachine.On |
         state_machine_pb2.StateMachine.When |
-        state_machine_pb2.StateMachine.After
+        state_machine_pb2.StateMachine.After |
+        state_machine_pb2.StateMachine.Until.Outcome
     ),
     history: Mapping[str, str],
 ) -> tuple[list[str], list[str]]:
@@ -1888,10 +1889,18 @@ def states_exited_and_entered_from_transition(
         if isinstance(transition, state_machine_pb2.StateMachine.On) else
         transition
     )
-    to = (
-        accept_when_or_after.to
-        if accept_when_or_after.HasField("to") else None
-    )
+    to: Optional[str]
+    if isinstance(
+        accept_when_or_after,
+        state_machine_pb2.StateMachine.Until.Outcome,
+    ):
+        # An outcome of an `until` always has a `to`.
+        to = accept_when_or_after.to
+    else:
+        to = (
+            accept_when_or_after.to
+            if accept_when_or_after.HasField("to") else None
+        )
     resume = accept_when_or_after.resume
 
     if to is None:

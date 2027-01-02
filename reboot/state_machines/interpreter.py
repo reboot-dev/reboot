@@ -637,6 +637,7 @@ async def _start(
     status.active = entered[-1]
 
     status = _start_after_timers(state_machine, status, entered)
+    status = _start_active_untils(state_machine, status, entered)
 
     return status, generated_events
 
@@ -646,7 +647,8 @@ async def _take_transition(
     transition: (
         state_machine_pb2.StateMachine.On |
         state_machine_pb2.StateMachine.When |
-        state_machine_pb2.StateMachine.After
+        state_machine_pb2.StateMachine.After |
+        state_machine_pb2.StateMachine.Until.Outcome
     ),
     *,
     servicer: Any,
@@ -658,10 +660,11 @@ async def _take_transition(
     request: Optional[Message] = None,
 ) -> tuple[state_machine_pb2.Status, list[Message]]:
     """Takes `transition`, which has fired, for `event` or `request` if
-    it is an `on` transition: exits each state that it exits,
+    it is an `on` transition, or for `event` if it is an outcome of an
+    `until` transition: exits each state that it exits,
     innermost first, runs each of its actions, and enters each state
     that it enters, outermost first. Only an action of an `on`
-    transition is given `event` or `request`.
+    transition or of an outcome is given `event` or `request`.
 
     Returns the status that the state machine then has, which is
     `status` itself if the transition left it as it is: that of
@@ -669,8 +672,8 @@ async def _take_transition(
     state that is active and with each state that was exited as what
     the state it is within was last in. The timer of each `after`
     transition of a state that was exited is dropped, and that of one
-    that was entered starts. Also returns each event that an action
-    generated."""
+    that was entered starts. So is the active `until` of each `until`
+    transition. Also returns each event that an action generated."""
     # The actions of the transition, which are those of its accept if
     # it is an `on`.
     actions = (
@@ -752,6 +755,10 @@ async def _take_transition(
     # A timer runs only while its state is active.
     status = _drop_after_timers(status, exited)
     status = _start_after_timers(state_machine, status, entered)
+
+    # An `until` is active only while its state is.
+    status = _drop_active_untils(status, exited)
+    status = _start_active_untils(state_machine, status, entered)
 
     return status, generated_events
 
@@ -855,6 +862,192 @@ def _after_of(
     ]
 
     return after
+
+
+def _start_active_untils(
+    state_machine: state_machine_pb2.StateMachine,
+    status: state_machine_pb2.Status,
+    entered: list[str],
+) -> state_machine_pb2.Status:
+    """Returns `status` with an active `until` for each `until`
+    transition of each state of `state_machine` that was entered, which
+    `entered` has the hierarchical state name of."""
+    states = states_by_hierarchical_state_name(state_machine)
+
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    for hierarchical_state_name in entered:
+        for transition in transitions_of(states[hierarchical_state_name]):
+            if transition.HasField("until"):
+                status.active_untils.add(
+                    state=hierarchical_state_name,
+                    method=transition.until.method,
+                    # The uuid of the task that waits.
+                    task_uuid=uuid.uuid4().bytes,
+                )
+
+    return status
+
+
+def _drop_active_untils(
+    status: state_machine_pb2.Status,
+    exited: list[str],
+) -> state_machine_pb2.Status:
+    """Returns `status` without the active `until` of each `until`
+    transition of each state that was exited, which `exited` has the
+    hierarchical state name of."""
+    active_untils = [
+        active_until for active_until in status.active_untils
+        if active_until.state not in exited
+    ]
+
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    del status.active_untils[:]
+    status.active_untils.extend(active_untils)
+
+    return status
+
+
+def _maybe_ready_active_until(
+    state_machine: state_machine_pb2.StateMachine,
+    status: state_machine_pb2.Status,
+) -> Optional[state_machine_pb2.Status.ActiveUntil]:
+    """Returns the active `until` of the `until` transition of
+    `state_machine` whose method is to be run again, or `None` if
+    there is none: the first that is ready, of those that the innermost
+    active state has or inherits, in the order that transitions are
+    looked at."""
+    states = states_by_hierarchical_state_name(state_machine)
+
+    # A final state has no transitions and inherits none.
+    if is_final(states[status.active]):
+        return None
+
+    for hierarchical_state_name in (
+        hierarchical_state_name_and_superstate_names(status.active)
+    ):
+        for transition in transitions_of(states[hierarchical_state_name]):
+            if not transition.HasField("until"):
+                continue
+            for active_until in status.active_untils:
+                if (
+                    active_until.state == hierarchical_state_name and
+                    active_until.method == transition.until.method and
+                    active_until.ready
+                ):
+                    return active_until
+
+    return None
+
+
+def _until_of(
+    state_machine: state_machine_pb2.StateMachine,
+    active_until: state_machine_pb2.Status.ActiveUntil,
+) -> state_machine_pb2.StateMachine.Until:
+    """Returns the `until` transition of `state_machine` that
+    `active_until` is of."""
+    states = states_by_hierarchical_state_name(state_machine)
+    state = states[active_until.state]
+
+    # An active `until` has the method of its transition, which is
+    # unique among the `until` transitions of its state.
+    (until,) = [
+        transition.until
+        for transition in transitions_of(state)
+        if transition.HasField("until") and
+        transition.until.method == active_until.method
+    ]
+
+    return until
+
+
+def maybe_active_until_ready(
+    status: state_machine_pb2.Status,
+    *,
+    task_uuid: bytes,
+) -> state_machine_pb2.Status:
+    """Returns `status` with the active `until` that has `task_uuid`
+    ready: its method returned an event to the task that waits. That
+    is `status` itself if it has none with that uuid, which has then
+    been dropped, or if that one is ready already."""
+    if not any(
+        active_until.task_uuid == task_uuid and not active_until.ready
+        for active_until in status.active_untils
+    ):
+        return status
+
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    for active_until in status.active_untils:
+        if active_until.task_uuid == task_uuid:
+            active_until.ready = True
+
+    return status
+
+
+async def _maybe_outcome_of_until(
+    until: state_machine_pb2.StateMachine.Until,
+    *,
+    servicer: Any,
+    reader_context: ReaderContext,
+    state_id: str,
+    state: Any,
+) -> Optional[tuple[state_machine_pb2.StateMachine.Until.Outcome, Message]]:
+    """Runs the method of `until`, which is a method of `servicer`
+    that is called for the state that has `state_id` with a copy of
+    `state`. Returns the outcome that is taken for the event that the
+    method returned, and that event: the first outcome that has the
+    event and that has no `guard`, or whose `guard` holds. Returns
+    `None` if the method returned no event yet."""
+    returned_event = await servicer._call_state_machine_method(
+        until.method,
+        # The method may only read other states.
+        context=reader_context,
+        state_id=state_id,
+        state=copy.deepcopy(state),
+    )
+
+    if returned_event is None:
+        return None
+
+    # The method returns an event that has a model as its model.
+    event = _maybe_to_message(returned_event, servicer=servicer)
+
+    if event.DESCRIPTOR.full_name not in until.generates:
+        raise TypeError(
+            f"The method `{until.method}` returned "
+            f"`{event.DESCRIPTOR.full_name}`, but it must return `None` "
+            f"or one of its events: {', '.join(until.generates)}",
+        )
+
+    for outcome in until.outcomes:
+        if event.DESCRIPTOR.full_name not in outcome.events:
+            continue
+        if not outcome.HasField("guard"):
+            return outcome, event
+        # The guard is given the event, as its model if it has one.
+        if await _run_guard(
+            outcome.guard,
+            servicer=servicer,
+            reader_context=reader_context,
+            state_id=state_id,
+            state=state,
+            keywords={"event": _maybe_to_model(event, servicer=servicer)},
+        ):
+            return outcome, event
+
+    # Each event of `generates` has an outcome without a `guard`.
+    raise AssertionError(
+        f"No outcome of the `until` with the method `{until.method}` is "
+        f"taken for the event `{event.DESCRIPTOR.full_name}`",
+    )
 
 
 def after_timers_started(
@@ -1173,9 +1366,15 @@ async def run_next(
     which is that of `state` and is where `status` says, if there is
     one: a `when` transition that fires or, if there is none, the `on`
     transition that fires for the next queued event or, if no event
-    is queued, an `after` transition whose timer has elapsed. That
+    is queued, an `after` transition whose timer has elapsed or, if
+    there is none, an `until` transition that is active and ready. That
     event is taken from the queue; one that no transition fires for is
     dropped. Each event that an action generated is queued.
+
+    The method of an active `until` that is ready is run again, here
+    in the transaction, and the outcome for the event it returns is
+    taken. If it returns no event now, it is ready no longer, and the
+    task that waits goes on.
 
     A state machine that has not started and has an `initial` starts
     there, and takes no transition.
@@ -1305,6 +1504,49 @@ async def run_next(
                 status=status,
             )
             status = _queue_events(status, generated_events)
+        else:
+            ready_active_until = _maybe_ready_active_until(
+                state_machine,
+                status,
+            )
+
+            if ready_active_until is not None:
+                outcome_and_event = await _maybe_outcome_of_until(
+                    _until_of(state_machine, ready_active_until),
+                    servicer=servicer,
+                    reader_context=reader_context,
+                    state_id=state_id,
+                    state=state,
+                )
+
+                status_copy = state_machine_pb2.Status()
+                status_copy.CopyFrom(status)
+                status = status_copy
+
+                if outcome_and_event is None:
+                    # The method returns no event now: the task that
+                    # waits goes on.
+                    task_uuid = ready_active_until.task_uuid
+                    for active_until in status.active_untils:
+                        if active_until.task_uuid == task_uuid:
+                            active_until.ready = False
+                else:
+                    outcome, event = outcome_and_event
+
+                    # Its transition is taken once.
+                    status.active_untils.remove(ready_active_until)
+
+                    status, generated_events = await _take_transition(
+                        state_machine,
+                        outcome,
+                        servicer=servicer,
+                        transaction_context=transaction_context,
+                        state_id=state_id,
+                        state=state,
+                        status=status,
+                        event=event,
+                    )
+                    status = _queue_events(status, generated_events)
 
     return status if status is not given_status else None
 
@@ -1318,8 +1560,9 @@ async def is_settled(
 ) -> bool:
     """Returns whether the state machine of `servicer`, which is that
     of `state` and is where `status` says, has settled: no event is
-    queued, no `when` transition fires and no timer of an `after`
-    transition has elapsed, so `run_next` would do nothing."""
+    queued, no `when` transition fires, no timer of an `after`
+    transition has elapsed and no active `until` is ready, so
+    `run_next` would do nothing."""
     state_machine: state_machine_pb2.StateMachine = (
         servicer.__state_machine__
     )
@@ -1331,6 +1574,9 @@ async def is_settled(
         return False
 
     if _maybe_elapsed_after_timer(state_machine, status) is not None:
+        return False
+
+    if _maybe_ready_active_until(state_machine, status) is not None:
         return False
 
     return await maybe_when_transition(

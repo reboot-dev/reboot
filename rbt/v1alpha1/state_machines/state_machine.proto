@@ -444,6 +444,23 @@ message Status {
     bool elapsed = 4;
   }
 
+  // An `until` transition of a state that is active.
+  message ActiveUntil {
+    // The hierarchical state name of the state that has the
+    // transition.
+    string state = 1;
+    // The `method` of the transition.
+    string method = 2;
+    // The uuid of the task that waits: it runs the method until the
+    // method returns an event. The task of one that has been dropped
+    // finds none with its uuid, and ends.
+    bytes task_uuid = 3;
+    // Whether the method returned an event to the task, so that the
+    // method is to be run again, in the transaction that takes the
+    // transition, once no event is queued.
+    bool ready = 4;
+  }
+
   // The hierarchical state name of the innermost active state. Left
   // out for a state machine that has not started.
   optional string active = 1;
@@ -465,4 +482,8 @@ message Status {
   // The timer of each `after` transition of each state that is
   // active, in the order that the timers started.
   repeated AfterTimer after_timers = 5;
+
+  // Each `until` transition of each state that is active, in the
+  // order that the states were entered.
+  repeated ActiveUntil active_untils = 6;
 }
