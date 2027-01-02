@@ -9,6 +9,8 @@ from reboot.state_machines.interpreter import (
     Rejected,
     maybe_on_transition,
     maybe_when_transition,
+)
+from reboot.state_machines.validation import (
     states_exited_and_entered_from_transition,
 )
 from tests.reboot.state_machines import shop_pb2

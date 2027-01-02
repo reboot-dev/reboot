@@ -12,7 +12,15 @@ import itertools
 import keyword
 import re
 from rbt.v1alpha1.state_machines import state_machine_pb2
-from typing import Iterable, Iterator, Optional, Sequence, overload
+from typing import (
+    Any,
+    Iterable,
+    Iterator,
+    Mapping,
+    Optional,
+    Sequence,
+    overload,
+)
 
 # What separates the names in a hierarchical state name, as in
 # "FOO/WAITING".
@@ -1504,6 +1512,110 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     return problems
 
 
+def entered_substates(
+    state_machine: state_machine_pb2.StateMachine,
+    hierarchical_state_name: str,
+    *,
+    resume: bool,
+    history: Mapping[str, str],
+) -> list[str]:
+    """Returns the hierarchical state name of each state within the
+    one that has `hierarchical_state_name` that is entered when it is,
+    outermost first.
+
+    A state that has states within it is entered at its `initial`, or,
+    with `resume`, at the substate that `history` has for its
+    hierarchical state name, if it has one."""
+    states = states_by_hierarchical_state_name(state_machine)
+
+    entered: list[str] = []
+    state = states[hierarchical_state_name]
+    while len(substates_of(state)) > 0:
+        substate = make_hierarchical_state_name(
+            initial_of(state),
+            hierarchical_superstate_name=hierarchical_state_name,
+        )
+        if resume:
+            substate = history.get(hierarchical_state_name, substate)
+        entered.append(substate)
+        hierarchical_state_name = substate
+        state = states[hierarchical_state_name]
+
+    return entered
+
+
+def states_exited_and_entered_from_transition(
+    state_machine: state_machine_pb2.StateMachine,
+    *,
+    hierarchical_state_name: str,
+    transition: (
+        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
+    ),
+    history: Mapping[str, str],
+) -> tuple[list[str], list[str]]:
+    """Returns the hierarchical state name of each state that taking
+    `transition` exits, innermost first, and of each state that it
+    enters, outermost first. `hierarchical_state_name` is that of the
+    innermost active state. `state_machine` has no problems.
+
+    A transition without a `to` exits and enters nothing. One with a
+    `to` keeps the states that both the innermost active state and
+    the `to` are within, exits the rest, and enters down to the `to`
+    and on into the states within it. The `to` itself is always
+    entered, and exited first if it is active.
+
+    `history` has, by the hierarchical state name of a state, that of
+    the substate it was last in. A transition that has `resume` enters
+    a state from its history in place of at its `initial`."""
+    # The `to` and the `resume` of the transition, which are those of
+    # its accept if it is an `on`.
+    accept_or_when = (
+        accept_of_on(transition)
+        if isinstance(transition, state_machine_pb2.StateMachine.On) else
+        transition
+    )
+    to = accept_or_when.to if accept_or_when.HasField("to") else None
+    resume = accept_or_when.resume
+
+    if to is None:
+        return ([], [])
+
+    # Innermost first.
+    active = hierarchical_state_name_and_superstate_names(
+        hierarchical_state_name,
+    )
+    to_and_superstates = hierarchical_state_name_and_superstate_names(
+        to,
+    )
+
+    # The states that both the innermost active state and the `to` are
+    # within. The `to` itself is never one of them.
+    kept = [
+        hierarchical_superstate_name
+        for hierarchical_superstate_name in to_and_superstates[1:]
+        if hierarchical_superstate_name in active
+    ]
+
+    exited = [
+        active_hierarchical_state_name
+        for active_hierarchical_state_name in active
+        if active_hierarchical_state_name not in kept
+    ]
+
+    entered = [
+        entered_hierarchical_state_name
+        for entered_hierarchical_state_name in reversed(to_and_superstates)
+        if entered_hierarchical_state_name not in kept
+    ] + entered_substates(
+        state_machine,
+        to,
+        resume=resume,
+        history=history,
+    )
+
+    return (exited, entered)
+
+
 def _check_states_are_reachable(
     state_machine: state_machine_pb2.StateMachine,
 ) -> list[str]:
@@ -1612,6 +1724,164 @@ def _check_states_are_reachable(
     return problems
 
 
+def _check_state_machine_settles(
+    state_machine: state_machine_pb2.StateMachine,
+) -> list[str]:
+    """Returns every problem with `state_machine` settling: handling an
+    event must not always generate an event that, handled in turn,
+    always leads back to handling the first one, since the state
+    machine then never settles.
+
+    Only what is certain is a problem. Handling an event in a state
+    certainly generates an event, and certainly lands in a state, if
+    the first `on` transition for the event there has no `guard` and
+    no `resume`, no `when` transition could fire there first, and the
+    `exit` actions, the actions of the transition and the `entry`
+    actions that are run are exactly one `generate` and no `call` that
+    may generate an event."""
+    problems: list[str] = []
+
+    states = states_by_hierarchical_state_name(state_machine)
+
+    def maybe_next(
+        hierarchical_state_name: str,
+        event: str,
+    ) -> Optional[tuple[str, str]]:
+        """Returns the state that handling `event` in the state that
+        has `hierarchical_state_name` certainly lands in, and the
+        event that doing so certainly generates, or `None` if either
+        is not certain."""
+        if is_final(states[hierarchical_state_name]):
+            return None
+
+        # Each transition that the state has or inherits, in the order
+        # that they are looked at to find the one that fires.
+        transitions: list[state_machine_pb2.StateMachine.Transition] = []
+        for active_hierarchical_state_name in (
+            hierarchical_state_name_and_superstate_names(
+                hierarchical_state_name,
+            )
+        ):
+            transitions.extend(
+                transitions_of(states[active_hierarchical_state_name]),
+            )
+
+        # A `when` transition that fires is taken before the event is
+        # handled, so where the event is handled is not certain.
+        if any(
+            transition.WhichOneof("transition") == "when"
+            for transition in transitions
+        ):
+            return None
+
+        # The first `on` transition for the event.
+        on: Optional[state_machine_pb2.StateMachine.On] = None
+        for transition in transitions:
+            if (
+                transition.on.WhichOneof("trigger") == "event" and
+                transition.on.event.name == event
+            ):
+                on = transition.on
+                break
+
+        # The event is dropped, or whether the transition fires is
+        # not certain.
+        if on is None or on.event.HasField("guard"):
+            return None
+
+        accept = on.event.accept
+
+        # Where a transition that has `resume` lands is not certain.
+        if accept.resume:
+            return None
+
+        exited, entered = states_exited_and_entered_from_transition(
+            state_machine,
+            hierarchical_state_name=hierarchical_state_name,
+            transition=on,
+            history={},
+        )
+
+        # Every action that taking the transition runs.
+        actions: list[Any] = []
+        for exited_hierarchical_state_name in exited:
+            actions.extend(
+                exit_of(states[exited_hierarchical_state_name]).actions,
+            )
+        actions.extend(accept.actions)
+        for entered_hierarchical_state_name in entered:
+            actions.extend(
+                entry_of(states[entered_hierarchical_state_name]).actions,
+            )
+
+        # A `call` may return an event or not, so what is generated
+        # is not certain.
+        if any(
+            action.WhichOneof("action") == "call" and
+            len(action.call.inline.generates) > 0 for action in actions
+        ):
+            return None
+
+        generated_events: list[str] = []
+        for action in actions:
+            if action.WhichOneof("action") == "generate":
+                generated_events.append(action.generate.event)
+
+        # With more than one event, the state in which the second is
+        # handled depends on what handling the first does.
+        if len(generated_events) != 1:
+            return None
+
+        return (
+            entered[-1] if len(entered) > 0 else hierarchical_state_name,
+            generated_events[0],
+        )
+
+    # Each cycle that has been reported, as the steps that it is of.
+    reported: set[frozenset[tuple[str, str]]] = set()
+
+    for hierarchical_state_name, state in states.items():
+        # Only a state that has no states within it is where an event
+        # is handled.
+        if len(substates_of(state)) > 0:
+            continue
+
+        for event in state_machine.events:
+            # Follow what is certain from handling the event in the
+            # state, until nothing is or a step comes up again.
+            steps: list[tuple[str, str]] = []
+            step: Optional[tuple[str, str]] = (hierarchical_state_name, event)
+            while step is not None and step not in steps:
+                steps.append(step)
+                step = maybe_next(step[0], step[1])
+
+            if step is None:
+                continue
+
+            cycle = steps[steps.index(step):]
+
+            if frozenset(cycle) in reported:
+                continue
+
+            reported.add(frozenset(cycle))
+
+            # The event that each step generates is that of the next
+            # step, and that of the first step for the last one.
+            generates: list[str] = []
+            for index, (cycle_state, cycle_event) in enumerate(cycle):
+                next_event = cycle[(index + 1) % len(cycle)][1]
+                generates.append(
+                    f"in `{cycle_state}`, `{cycle_event}` always generates "
+                    f"`{next_event}`",
+                )
+
+            problems.append(
+                "the state machine never settles: " + ", and ".join(generates),
+            )
+
+    return problems
+
+
 def check_state_machine(
     state_machine: state_machine_pb2.StateMachine,
 ) -> list[str]:
@@ -1683,5 +1953,10 @@ def check_state_machine(
     # no other problem.
     if len(problems) == 0:
         problems.extend(_check_states_are_reachable(state_machine))
+    # Whether the state machine settles follows from where each
+    # transition goes, so it too is only worked out for a state machine
+    # that has no other problem.
+    if len(problems) == 0:
+        problems.extend(_check_state_machine_settles(state_machine))
 
     return problems

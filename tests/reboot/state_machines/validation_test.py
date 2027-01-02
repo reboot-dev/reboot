@@ -3635,6 +3635,213 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
+    def test_events_that_always_generate_each_other_never_settle(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Paid"
+            events: "shop.v1.Packed"
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept {
+                        actions { generate { event: "shop.v1.Packed" } }
+                      }
+                    }
+                  }
+                }
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Packed"
+                      accept {
+                        actions { generate { event: "shop.v1.Paid" } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine never settles: in `PENDING`, "
+                "`shop.v1.Paid` always generates `shop.v1.Packed`, and in "
+                "`PENDING`, `shop.v1.Packed` always generates `shop.v1.Paid`",
+            ],
+        )
+
+    def test_event_that_entry_always_generates_again_never_settles(
+        self,
+    ) -> None:
+        # A `Paid` in `PACKING` goes to `PENDING`, whose `entry`
+        # generates a `Paid`, which goes to `PACKING`, whose `entry`
+        # generates a `Paid`.
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Paid"
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                entry { actions { generate { event: "shop.v1.Paid" } } }
+                transitions {
+                  on { event { name: "shop.v1.Paid" accept { to: "PACKING" } } }
+                }
+              }
+            }
+            states {
+              idle {
+                name: "PACKING"
+                description: "Being packed"
+                entry { actions { generate { event: "shop.v1.Paid" } } }
+                transitions {
+                  on { event { name: "shop.v1.Paid" accept { to: "PENDING" } } }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine never settles: in `PENDING`, "
+                "`shop.v1.Paid` always generates `shop.v1.Paid`, and in "
+                "`PACKING`, `shop.v1.Paid` always generates `shop.v1.Paid`",
+            ],
+        )
+
+    def test_events_that_guard_may_stop_generating_may_settle(self) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Paid"
+            events: "shop.v1.Packed"
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      guard {
+                        description: "More is owed"
+                        inline { method: "owes_more" }
+                      }
+                      accept {
+                        actions { generate { event: "shop.v1.Packed" } }
+                      }
+                    }
+                  }
+                }
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Packed"
+                      accept {
+                        actions { generate { event: "shop.v1.Paid" } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_events_that_call_may_stop_generating_may_settle(self) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Paid"
+            events: "shop.v1.Packed"
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept {
+                        actions {
+                          call {
+                            description: "Pack"
+                            inline {
+                              method: "pack"
+                              generates: "shop.v1.Packed"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Packed"
+                      accept {
+                        actions { generate { event: "shop.v1.Paid" } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_events_that_when_transition_may_interrupt_may_settle(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Paid"
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  on {
+                    event {
+                      name: "shop.v1.Paid"
+                      accept {
+                        actions { generate { event: "shop.v1.Paid" } }
+                      }
+                    }
+                  }
+                }
+                transitions {
+                  when {
+                    description: "Cancelled"
+                    condition { inline { method: "is_cancelled" } }
+                    to: "CANCELLED"
+                  }
+                }
+              }
+            }
+            states {
+              idle { name: "CANCELLED" description: "Cancelled" final: true }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
 
 if __name__ == "__main__":
     unittest.main()

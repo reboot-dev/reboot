@@ -10,6 +10,7 @@ from reboot.api import Model, proto_to_pydantic, pydantic_to_proto
 from reboot.pydantic_state_machine import model_of_name
 from reboot.state_machines.validation import (
     accept_of_on,
+    entered_substates,
     entry_of,
     errors_of_inline_guard,
     exit_of,
@@ -19,6 +20,7 @@ from reboot.state_machines.validation import (
     make_hierarchical_state_name,
     maybe_guard_of_on,
     states_by_hierarchical_state_name,
+    states_exited_and_entered_from_transition,
     substates_of,
     transitions_of,
 )
@@ -318,110 +320,6 @@ def _run_guard(
     return result
 
 
-def _entered_substates(
-    state_machine: state_machine_pb2.StateMachine,
-    hierarchical_state_name: str,
-    *,
-    resume: bool,
-    history: Mapping[str, str],
-) -> list[str]:
-    """Returns the hierarchical state name of each state within the
-    one that has `hierarchical_state_name` that is entered when it is,
-    outermost first.
-
-    A state that has states within it is entered at its `initial`, or,
-    with `resume`, at the substate that `history` has for its
-    hierarchical state name, if it has one."""
-    states = states_by_hierarchical_state_name(state_machine)
-
-    entered: list[str] = []
-    state = states[hierarchical_state_name]
-    while len(substates_of(state)) > 0:
-        substate = make_hierarchical_state_name(
-            initial_of(state),
-            hierarchical_superstate_name=hierarchical_state_name,
-        )
-        if resume:
-            substate = history.get(hierarchical_state_name, substate)
-        entered.append(substate)
-        hierarchical_state_name = substate
-        state = states[hierarchical_state_name]
-
-    return entered
-
-
-def states_exited_and_entered_from_transition(
-    state_machine: state_machine_pb2.StateMachine,
-    *,
-    hierarchical_state_name: str,
-    transition: (
-        state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
-    ),
-    history: Mapping[str, str],
-) -> tuple[list[str], list[str]]:
-    """Returns the hierarchical state name of each state that taking
-    `transition` exits, innermost first, and of each state that it
-    enters, outermost first. `hierarchical_state_name` is that of the
-    innermost active state. `state_machine` has no problems.
-
-    A transition without a `to` exits and enters nothing. One with a
-    `to` keeps the states that both the innermost active state and
-    the `to` are within, exits the rest, and enters down to the `to`
-    and on into the states within it. The `to` itself is always
-    entered, and exited first if it is active.
-
-    `history` has, by the hierarchical state name of a state, that of
-    the substate it was last in. A transition that has `resume` enters
-    a state from its history in place of at its `initial`."""
-    # The `to` and the `resume` of the transition, which are those of
-    # its accept if it is an `on`.
-    accept_or_when = (
-        accept_of_on(transition)
-        if isinstance(transition, state_machine_pb2.StateMachine.On) else
-        transition
-    )
-    to = accept_or_when.to if accept_or_when.HasField("to") else None
-    resume = accept_or_when.resume
-
-    if to is None:
-        return ([], [])
-
-    # Innermost first.
-    active = hierarchical_state_name_and_superstate_names(
-        hierarchical_state_name,
-    )
-    to_and_superstates = hierarchical_state_name_and_superstate_names(
-        to,
-    )
-
-    # The states that both the innermost active state and the `to` are
-    # within. The `to` itself is never one of them.
-    kept = [
-        hierarchical_superstate_name
-        for hierarchical_superstate_name in to_and_superstates[1:]
-        if hierarchical_superstate_name in active
-    ]
-
-    exited = [
-        active_hierarchical_state_name
-        for active_hierarchical_state_name in active
-        if active_hierarchical_state_name not in kept
-    ]
-
-    entered = [
-        entered_hierarchical_state_name
-        for entered_hierarchical_state_name in reversed(to_and_superstates)
-        if entered_hierarchical_state_name not in kept
-    ] + _entered_substates(
-        state_machine,
-        to,
-        resume=resume,
-        history=history,
-    )
-
-    return (exited, entered)
-
-
 def _models(servicer: Any) -> Mapping[type[Message], type[Model]]:
     """Returns the model of each event, and of each request and
     response of an event method, that has one, by its message: the
@@ -687,7 +585,7 @@ def _start(
                 hierarchical_state_name,
             ),
         ),
-    ) + _entered_substates(
+    ) + entered_substates(
         state_machine,
         hierarchical_state_name,
         resume=False,
