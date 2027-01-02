@@ -1141,6 +1141,23 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             self._servicer.__servicer__.set(self._servicer)
             {% endif %}
             {% if state.has_state_machine and method.proto.name in state.state_machine_event_methods %}
+            # A call while the state machine has not settled would be
+            # handled ahead of the events that are queued, so it fails
+            # with an error that callers retry.
+            if not state_machine._is_settled(
+                servicer=self._servicer,
+                state_id=context.state_id,
+                state=typed_state,
+            ):
+                raise {{ state.proto.name }}.{{ method.proto.name }}Aborted(
+                    IMPORT_rbt_v1alpha1.errors_pb2.StateMachineNotSettled(),
+                    message=(
+                        "The state machine of '{{ state.proto.full_name }}' "
+                        "has not settled, so it can not handle a call of "
+                        "'{{ method.proto.name | to_snake }}' yet"
+                    ),
+                )
+
             # An event method of the state machine, which is what is
             # generated for it: the state machine is run with the
             # method and its request. A call that is rejected, which no
@@ -3736,6 +3753,24 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 state=state,
             )
 
+        def _is_settled(
+            self,
+            *,
+            servicer: {{ state.proto.name }}BaseServicer,
+            state_id: str,
+            state: {{ state.proto.name }}.State,
+        ) -> bool:
+            """Returns whether the state machine of the state that has
+            `state_id` has settled, with the methods of `servicer`, on
+            `state`: no event is queued and no `when` transition
+            fires."""
+            return IMPORT_reboot_state_machines_interpreter.is_settled(
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+                status=self._status,
+            )
+
         def _maybe_schedule_run_next(
             self,
             *,
@@ -3749,11 +3784,10 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             if self._status.run_scheduled:
                 return
 
-            if IMPORT_reboot_state_machines_interpreter.is_settled(
+            if self._is_settled(
                 servicer=servicer,
                 state_id=state_id,
                 state=state,
-                status=self._status,
             ):
                 return
 

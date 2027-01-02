@@ -65,6 +65,7 @@ RebootError: TypeAlias = Union[
     rbt.v1alpha1.errors_pb2.UnknownTask,
     rbt.v1alpha1.errors_pb2.InvalidMethod,
     rbt.v1alpha1.errors_pb2.EventRejected,
+    rbt.v1alpha1.errors_pb2.StateMachineNotSettled,
 ]
 
 GRPC_ERROR_TYPES: list[type[GrpcError]] = [
@@ -97,6 +98,7 @@ REBOOT_ERROR_TYPES: list[type[RebootError]] = [
     rbt.v1alpha1.errors_pb2.UnknownTask,
     rbt.v1alpha1.errors_pb2.InvalidMethod,
     rbt.v1alpha1.errors_pb2.EventRejected,
+    rbt.v1alpha1.errors_pb2.StateMachineNotSettled,
 ]
 
 # Errors that only Reboot generates, never a proxy or other component,
@@ -399,6 +401,11 @@ class Aborted(Exception):
             # recoverable: a caller in a transaction can catch it and
             # still commit.
             return grpc.StatusCode.FAILED_PRECONDITION
+
+        elif isinstance(error, rbt.v1alpha1.errors_pb2.StateMachineNotSettled):
+            # `Unavailable` so that the call is retried, and is
+            # handled once the state machine has settled.
+            return grpc.StatusCode.UNAVAILABLE
 
         elif isinstance(error, rbt.v1alpha1.errors_pb2.DataLoss):
             return grpc.StatusCode.DATA_LOSS

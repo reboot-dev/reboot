@@ -490,6 +490,60 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(1, state.times_opened)
         self.assertEqual("OPEN/QUIET", state_machine.status().active)
 
+    def test_state_machine_has_not_settled_while_event_is_queued(
+        self,
+    ) -> None:
+        servicer = DoorServicer()
+        state = DoorState()
+        state_machine = Door.StateMachine(status=None)
+        state_machine._run(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+            method="create",
+            request=door_api_pb2.DoorCreateRequest(),
+        )
+
+        self.assertTrue(
+            state_machine._is_settled(
+                servicer=servicer,
+                state_id="door",
+                state=state,
+            ),
+        )
+
+        # `count` returns an `Alarmed`, which is queued.
+        state_machine._run(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+            method="open",
+            request=door_api_pb2.DoorOpenRequest(by="ada"),
+        )
+
+        self.assertFalse(
+            state_machine._is_settled(
+                servicer=servicer,
+                state_id="door",
+                state=state,
+            ),
+        )
+
+        # The next transition handles it.
+        state_machine._run_next(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+        )
+
+        self.assertTrue(
+            state_machine._is_settled(
+                servicer=servicer,
+                state_id="door",
+                state=state,
+            ),
+        )
+
     def test_call_whose_guard_does_not_hold_is_rejected(self) -> None:
         servicer = DoorServicer()
         state = DoorState()
@@ -665,7 +719,10 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
             await self.door.get(self.context),
         )
 
-        # The door is `OPEN`, which rejects an `open`.
+        # The door is `OPEN`, which rejects an `open`. The first `open`
+        # left an `Alarmed` queued, and a call before it is handled
+        # fails with an error that is retried, so this call is handled
+        # once the state machine has settled.
         with self.assertRaises(Door.OpenAborted) as raised:
             await self.door.open(self.context, by="ada")
 

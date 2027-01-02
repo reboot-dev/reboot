@@ -77,6 +77,7 @@ const ERROR_TYPES = [
     reboot_api.errors_pb.UnknownService,
     reboot_api.errors_pb.UnknownTask,
     reboot_api.errors_pb.EventRejected,
+    reboot_api.errors_pb.StateMachineNotSettled,
 ]; // Need `as const` to ensure TypeScript infers this as a tuple!
 const GreeterFromJsonString = (jsonState, options = { validate: true }) => {
     return GreeterState.fromJsonString(jsonState);

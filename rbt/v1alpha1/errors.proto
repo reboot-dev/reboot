@@ -82,6 +82,12 @@ message NestedTransactionShouldRetry {
 // transition accepts where the state machine is.
 message EventRejected {}
 
+// Raised by a call of an event method of a state machine that has not
+// settled: an event is still queued, or a `when` transition fires.
+// Retried like `Unavailable`, so that the call is handled once the
+// state machine has settled.
+message StateMachineNotSettled {}
+
 ////////////////////////////////////////////////////////////////////////
 // gRPC:
 ////////////////////////////////////////////////////////////////////////

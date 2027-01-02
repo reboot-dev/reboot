@@ -596,6 +596,9 @@ export const ZOD_ERRORS = z.discriminatedUnion("type", [
     type: z.literal("EventRejected"),
   }),
   z.object({
+    type: z.literal("StateMachineNotSettled"),
+  }),
+  z.object({
     type: z.literal("TransactionParticipantFailedToPrepare"),
   }),
   z.object({
@@ -707,6 +710,7 @@ export const REBOOT_ERROR_TYPES = [
   errors_pb.UnknownService,
   errors_pb.UnknownTask,
   errors_pb.EventRejected,
+  errors_pb.StateMachineNotSettled,
 ] as const; // Need `as const` to ensure TypeScript infers this as a tuple!
 
 // Reasons a `TransactionShouldRetry` may carry after which the caller
@@ -805,6 +809,12 @@ export function grpcStatusCodeFromError<ErrorType>(
   // a caller in a transaction can catch it and still commit.
   if (error instanceof errors_pb.EventRejected) {
     return StatusCode.FAILED_PRECONDITION;
+  }
+
+  // `Unavailable` so that the call is retried, and is handled once the
+  // state machine has settled.
+  if (error instanceof errors_pb.StateMachineNotSettled) {
+    return StatusCode.UNAVAILABLE;
   }
 
   return undefined;
@@ -976,6 +986,8 @@ export function errorFromZodError(
       return new errors_pb.UnknownTask();
     case "EventRejected":
       return new errors_pb.EventRejected();
+    case "StateMachineNotSettled":
+      return new errors_pb.StateMachineNotSettled();
     case "TransactionParticipantFailedToPrepare":
       return new errors_pb.TransactionParticipantFailedToPrepare();
     case "TransactionParticipantFailedToCommit":
@@ -1038,6 +1050,8 @@ export function zodErrorFromError(
     return { type: "UnknownTask" };
   } else if (error instanceof errors_pb.EventRejected) {
     return { type: "EventRejected" };
+  } else if (error instanceof errors_pb.StateMachineNotSettled) {
+    return { type: "StateMachineNotSettled" };
   } else if (error instanceof errors_pb.TransactionParticipantFailedToPrepare) {
     return { type: "TransactionParticipantFailedToPrepare" };
   } else if (error instanceof errors_pb.TransactionParticipantFailedToCommit) {

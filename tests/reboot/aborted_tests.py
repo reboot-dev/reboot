@@ -13,6 +13,7 @@ from rbt.v1alpha1.errors_pb2 import (
     NotFound,
     OutOfRange,
     StateAlreadyConstructed,
+    StateMachineNotSettled,
     StateNotConstructed,
     TransactionParticipantFailedToCommit,
     TransactionShouldRetry,
@@ -96,6 +97,14 @@ class AbortedClassificationTest(unittest.TestCase):
         # `FailedPrecondition` exactly so that it is considered
         # recoverable.
         self.assertEqual(aborted.code, grpc.StatusCode.FAILED_PRECONDITION)
+
+    def test_state_machine_not_settled_is_retried(self):
+        aborted = SystemAborted(StateMachineNotSettled())
+        # `Unavailable` so that the call is retried.
+        self.assertEqual(aborted.code, grpc.StatusCode.UNAVAILABLE)
+        self.assertFalse(
+            DeclaresNothingAborted.is_from_backend_and_recoverable(aborted),
+        )
 
     def test_user_code_only_status_codes_are_recoverable(self):
         # The gRPC library never generates these, only user code, so
