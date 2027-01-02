@@ -74,6 +74,59 @@ class TimesSwitchedOffResponse(Model):
     times: int = Field(tag=1, default=0)
 
 
+class Rang(Model):
+    rings: int = Field(tag=1, default=0)
+
+
+class VisitorState(Model):
+    rings_heard: int = Field(tag=1, default=0)
+
+
+class RingsHeardResponse(Model):
+    rings: int = Field(tag=1, default=0)
+
+
+# The state machine of a visitor, who is `WAITING` once they arrive
+# and `LET_IN` once the bell that has their id has rung twice, which
+# `note_rings` notes.
+VISITOR_STATE_MACHINE = text_format.Parse(
+    """
+    events: "tests.reboot.state_machines.door_api.Rang"
+    initial: "WAITING"
+    states {
+      idle {
+        name: "WAITING"
+        description: "The visitor is waiting."
+        transitions {
+          until {
+            description: "The bell rings twice."
+            method: "bell_rang_twice"
+            generates: "tests.reboot.state_machines.door_api.Rang"
+            outcomes {
+              events: "tests.reboot.state_machines.door_api.Rang"
+              to: "LET_IN"
+              actions {
+                call {
+                  description: "Note the rings."
+                  inline { method: "note_rings" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    states {
+      idle {
+        name: "LET_IN"
+        description: "The visitor is let in."
+        final: true
+      }
+    }
+    """,
+    state_machine_pb2.StateMachine(),
+)
+
 # The state machine of a light, which is `ON` once it is switched on
 # and `OFF` a tenth of a second later, which `count_off` counts.
 LIGHT_STATE_MACHINE = text_format.Parse(
@@ -320,6 +373,23 @@ api = API(
             times_switched_off=Reader(
                 request=None,
                 response=TimesSwitchedOffResponse,
+                mcp=None,
+            ),
+        ),
+    ),
+    # A visitor, whose state machine has an `until` transition.
+    Visitor=Type(
+        state=VisitorState,
+        state_machine=VISITOR_STATE_MACHINE,
+        methods=Methods(
+            arrive=Writer(
+                request=None,
+                response=None,
+                mcp=None,
+            ),
+            rings_heard=Reader(
+                request=None,
+                response=RingsHeardResponse,
                 mcp=None,
             ),
         ),

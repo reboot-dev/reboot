@@ -13,11 +13,12 @@ from reboot.aio.contexts import (
 from reboot.aio.tests import Reboot
 from tests.reboot.state_machines import turnstile_pb2
 from tests.reboot.state_machines.turnstile_rbt import (
+    Shift,
     Ticket,
     Till,
     Turnstile,
 )
-from typing import Literal
+from typing import Literal, Optional
 
 
 class TurnstileServicer(Turnstile.Servicer):
@@ -201,6 +202,59 @@ class TicketServicer(Ticket.Servicer):
         self.state.expired = True
 
 
+class ShiftServicer(Shift.Servicer):
+    """A shift whose state machine, which is in `turnstile.proto`, is
+    `WORKING` once it starts and `ENDED` once the till that has its id
+    is closed."""
+
+    # Set once `till_closed` has found the till open.
+    found_till_open: asyncio.Event
+
+    def authorizer(self):
+        return allow()
+
+    async def start(
+        self,
+        context: WriterContext,
+        request: Empty,
+    ) -> Empty:
+        return Empty()
+
+    async def get(
+        self,
+        context: ReaderContext,
+        request: Empty,
+    ) -> Shift.State:
+        return self.state
+
+    async def status(
+        self,
+        context: ReaderContext,
+        request: Empty,
+    ) -> state_machine_pb2.Status:
+        return self.state_machine(context).status()
+
+    async def till_closed(
+        self,
+        context: ReaderContext,
+    ) -> Optional[turnstile_pb2.TillClosed]:
+        till = await Till.ref(context.state_id).Get(context)
+
+        if not till.closed:
+            ShiftServicer.found_till_open.set()
+            return None
+
+        return turnstile_pb2.TillClosed(coins=till.coins)
+
+    async def record_takings(
+        self,
+        context: TransactionContext,
+        *,
+        event: turnstile_pb2.TillClosed,
+    ) -> None:
+        self.state.takings = event.coins
+
+
 class EventMethodTest(unittest.IsolatedAsyncioTestCase):
     """Tests the event methods of a state machine in an application,
     with the turnstile of `TurnstileServicer`."""
@@ -208,11 +262,17 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         TurnstileServicer.holding = asyncio.Event()
         TurnstileServicer.let_go = asyncio.Event()
+        ShiftServicer.found_till_open = asyncio.Event()
         self.rbt = Reboot()
         await self.rbt.start()
         await self.rbt.up(
             Application(
-                servicers=[TurnstileServicer, TillServicer, TicketServicer],
+                servicers=[
+                    TurnstileServicer,
+                    TillServicer,
+                    TicketServicer,
+                    ShiftServicer,
+                ],
             ),
         )
         self.context = self.rbt.create_external_context(name=self.id())
@@ -414,6 +474,37 @@ class EventMethodTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             state_machine_pb2.Status(active="EXPIRED"),
             await ticket.Status(self.context),
+        )
+
+    async def test_until_transition_fires_once_its_method_returns_event(
+        self,
+    ) -> None:
+        till = Till.ref("shift")
+        await till.Add(self.context, coins=3)
+        shift = Shift.ref("shift")
+        await shift.Start(self.context)
+
+        # The method returns no event while the till is open, so the
+        # shift goes on.
+        await ShiftServicer.found_till_open.wait()
+        self.assertEqual(
+            "WORKING",
+            (await shift.Status(self.context)).active,
+        )
+
+        # Closing the till, which the method read, runs it again.
+        await till.Close(self.context)
+
+        async for status, _ in shift.reactively().Status(self.context):
+            if status.active == "ENDED":
+                break
+
+        # The action of the outcome was given the event, and no active
+        # `until` is left.
+        self.assertEqual(3, (await shift.Get(self.context)).takings)
+        self.assertEqual(
+            state_machine_pb2.Status(active="ENDED"),
+            await shift.Status(self.context),
         )
 
     async def test_event_method_fails_with_error_of_reject(self) -> None:

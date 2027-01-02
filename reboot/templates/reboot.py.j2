@@ -28,6 +28,11 @@ to take the next transition of the state machine. It is an internal
 method: one of no RPC, so it cannot be called. Must be the same as
 `RUN_STATE_MACHINE_METHOD` in `reboot/settings.py`. #}
 {% set RUN_STATE_MACHINE_METHOD = "__RunStateMachine__" %}
+{# Name of the workflow that a state type with a state machine has to
+run the method of an active `until` until it returns an event. It is
+an internal method too. Must be the same as
+`RUN_STATE_MACHINE_UNTIL_METHOD` in `reboot/settings.py`. #}
+{% set RUN_STATE_MACHINE_UNTIL_METHOD = "__RunStateMachineUntil__" %}
 {% set AUTO_CONSTRUCT_METHOD = "create" %}
 {% set SET_CLAIMS_PROTO_METHOD = "SetClaims" %}
 {% set SET_CLAIMS_METHOD = "set_claims" %}
@@ -897,6 +902,108 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
 
         return reader_context
 
+    async def _run_state_machine_until(
+        self,
+        context: IMPORT_reboot_aio_contexts.WorkflowContext,
+    ) -> None:
+        """Runs the method of the active `until` that `context` is the
+        task of, again each time state that it read changes, until it
+        returns an event, and then makes the active `until` ready, so
+        that the state machine takes its transition. Goes on for as
+        long as the state machine has the active `until`."""
+        assert context.task is not None
+        task_uuid = context.task.task_id.task_uuid
+
+        workflow_state = {{ state.proto.name }}BaseServicer.WorkflowState(
+            servicer=self._servicer,
+        )
+
+        # The method may only read other states.
+        reader_context = self.create_context(
+            headers=IMPORT_reboot_aio_headers.Headers(
+                application_id=self.application_id,
+                state_ref=context._state_ref,
+            ),
+            state_type_name=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+            method=context.method,
+            context_type=IMPORT_reboot_aio_contexts.ReaderContext,
+        )
+
+        # Creating a context makes it the current one, so go back to
+        # the context of the workflow.
+        IMPORT_reboot_aio_contexts.Context.set(context)
+
+        async for _ in context.loop("Until"):
+
+            async def dropped_or_not_ready() -> bool:
+                # A change to the status runs this again.
+                _, state_machine = await workflow_state.read(context)
+
+                # While it is ready, the state machine has yet to run
+                # the method itself.
+                return not any(
+                    active_until.task_uuid == task_uuid and active_until.ready
+                    for active_until in state_machine.status().active_untils
+                )
+
+            await IMPORT_reboot_aio_workflows.until(
+                "Dropped or not ready",
+                context,
+                dropped_or_not_ready,
+            )
+
+            async def dropped_or_returned_event() -> bool:
+                # A change to the state or to the status runs this
+                # again.
+                state, state_machine = await workflow_state.read(context)
+
+                active_untils = [
+                    active_until
+                    for active_until in state_machine.status().active_untils
+                    if active_until.task_uuid == task_uuid
+                ]
+
+                # Its state was exited, or its transition was taken.
+                if len(active_untils) == 0:
+                    return True
+
+                (active_until,) = active_untils
+
+                # What the method reads is tracked as what the workflow
+                # reads is, so that a change to it runs this again.
+                reader_context.react = context.react
+                try:
+                    return await self._servicer._call_state_machine_method(
+                        active_until.method,
+                        context=reader_context,
+                        state_id=context.state_id,
+                        state=state,
+                    ) is not None
+                finally:
+                    reader_context.react = None
+
+            await IMPORT_reboot_aio_workflows.until(
+                "Dropped or method returned an event",
+                context,
+                dropped_or_returned_event,
+            )
+
+            async def ready(
+                state: {{ state.proto.name }}.State,
+                state_machine: {{ state.proto.name }}BaseServicer.StateMachine,
+            ) -> bool:
+                return state_machine._active_until_ready(task_uuid=task_uuid)
+
+            # The write schedules the task that takes the next
+            # transition.
+            if not await workflow_state.write(
+                "Make ready",
+                context,
+                ready,
+            ):
+                # It was dropped.
+                return
+
     {% endif %}
     async def dispatch(
         self,
@@ -1264,6 +1371,10 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 # Each state that a guard read takes part in the
                 # transaction.
                 context.participants.union(reader_context.participants)
+
+            response = {{ method.output_type }}()
+            {% elif method.proto.name == RUN_STATE_MACHINE_UNTIL_METHOD %}
+            await self._run_state_machine_until(context)
 
             response = {{ method.output_type }}()
             {% else %}
@@ -3702,10 +3813,11 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             self._status_modified = False
 
             # Each task that the method has scheduled for the state
-            # machine: the one that takes the next transition, and
-            # that of each `after` timer that started. The effects of
-            # the method have them, so that they run only if the
-            # method completes.
+            # machine: the one that takes the next transition, that of
+            # each `after` timer that started, and that of each
+            # `until` that became active. The effects of the method
+            # have them, so that they run only if the method
+            # completes.
             self._tasks: list[IMPORT_reboot_aio_tasks.TaskEffect] = []
 
         async def _run(
@@ -3777,6 +3889,11 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 status_before=status_before,
             )
 
+            self._schedule_active_untils(
+                state_id=state_id,
+                status_before=status_before,
+            )
+
             await self._maybe_schedule_run_next(
                 servicer=servicer,
                 state_id=state_id,
@@ -3829,6 +3946,11 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
             self._schedule_active_afters(
                 servicer=servicer,
+                state_id=state_id,
+                status_before=status_before,
+            )
+
+            self._schedule_active_untils(
                 state_id=state_id,
                 status_before=status_before,
             )
@@ -3936,6 +4058,56 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                         schedule=IMPORT_reboot_time_DateTimeWithTimeZone.now() + duration,
                     ),
                 )
+
+        def _schedule_active_untils(
+            self,
+            *,
+            state_id: str,
+            status_before: rbt.v1alpha1.state_machines.state_machine_pb2.Status,
+        ) -> None:
+            """Schedules the task of each `until` that has become
+            active since the state machine was where `status_before`
+            says."""
+            for task_uuid in IMPORT_reboot_state_machines_interpreter.active_untils_started(
+                status_before=status_before,
+                status_after=self._status,
+            ):
+                self._tasks.append(
+                    IMPORT_reboot_aio_tasks.TaskEffect(
+                        state_type=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+                        state_ref=IMPORT_reboot_aio_types.StateRef.from_id(
+                            IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+                            IMPORT_reboot_aio_types.StateId(state_id),
+                        ),
+                        method_name='{{ RUN_STATE_MACHINE_UNTIL_METHOD }}',
+                        request=IMPORT_google_protobuf_empty_pb2_Empty(),
+                        # The task has the uuid that the active `until`
+                        # has, so that the task of one that has been
+                        # dropped ends.
+                        task_uuid=task_uuid,
+                    ),
+                )
+
+        def _active_until_ready(self, *, task_uuid: bytes) -> bool:
+            """Makes the active `until` that has `task_uuid` ready: its
+            method returned an event to its task. Returns `False`, and
+            changes nothing, if it has been dropped."""
+            if not any(
+                active_until.task_uuid == task_uuid
+                for active_until in self._status.active_untils
+            ):
+                return False
+
+            status = IMPORT_reboot_state_machines_interpreter.maybe_active_until_ready(
+                self._status,
+                task_uuid=task_uuid,
+            )
+
+            if status is not self._status:
+                self._status = status
+                self._status_modified = True
+
+            return True
 
     # The state machine for the method that is being called in the
     # current asyncio context.
@@ -5075,6 +5247,21 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
         raise NotImplementedError
 
     {% endfor %}
+    {% for method, generated_event_types in state.state_machine_untils.items() %}
+    # What an `until` transition of the state machine waits for: it
+    # returns an event once that has happened, and `None` before. It
+    # is run again each time state that it read with its context
+    # changes, and once more in the transaction that takes the
+    # transition. A change that it makes to the state is lost.
+    @IMPORT_abc_abstractmethod
+    async def {{ method }}(
+        self,
+        context: IMPORT_reboot_aio_contexts.ReaderContext,
+        state: {{ state.proto.name }}.State,
+    ) -> IMPORT_typing.Optional[{{ generated_event_types | join(' | ') }}]:
+        raise NotImplementedError
+
+    {% endfor %}
     {% for method, call in state.state_machine_calls.items() %}
     # A call of the state machine, which may change the state, and
     # other states with its context, in the transaction that takes the
@@ -5534,6 +5721,20 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     async def {{ method }}(
         self,
     ) -> bool:
+        raise NotImplementedError
+
+    {% endfor %}
+    {% for method, generated_event_types in state.state_machine_untils.items() %}
+    # What an `until` transition of the state machine waits for: it
+    # returns an event once that has happened, and `None` before. It
+    # is run again each time state that it read with its context
+    # changes, and once more in the transaction that takes the
+    # transition. A change that it makes to the state is lost.
+    @IMPORT_abc_abstractmethod
+    async def {{ method }}(
+        self,
+        context: IMPORT_reboot_aio_contexts.ReaderContext,
+    ) -> IMPORT_typing.Optional[{{ generated_event_types | join(' | ') }}]:
         raise NotImplementedError
 
     {% endfor %}

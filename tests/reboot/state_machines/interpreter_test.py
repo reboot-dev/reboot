@@ -2671,6 +2671,21 @@ class UntilTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("payment_settled", active_until.method)
         self.assertEqual(16, len(active_until.task_uuid))
         self.assertFalse(active_until.ready)
+        # Its task is to be scheduled.
+        self.assertEqual(
+            [active_until.task_uuid],
+            interpreter.active_untils_started(
+                status_before=state_machine_pb2.Status(),
+                status_after=status,
+            ),
+        )
+        self.assertEqual(
+            [],
+            interpreter.active_untils_started(
+                status_before=status,
+                status_after=status,
+            ),
+        )
         # Starting runs no method, and an active `until` that is not
         # ready leaves the state machine settled.
         self.assertEqual([], servicer.called)

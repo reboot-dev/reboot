@@ -1076,6 +1076,25 @@ def active_afters_started(
     return started
 
 
+def active_untils_started(
+    *,
+    status_before: state_machine_pb2.Status,
+    status_after: state_machine_pb2.Status,
+) -> list[bytes]:
+    """Returns, for each active `until` that `status_after` has and
+    `status_before` has not, the uuid of its task, which is to be
+    scheduled."""
+    task_uuids_before = {
+        active_until.task_uuid for active_until in status_before.active_untils
+    }
+
+    return [
+        active_until.task_uuid
+        for active_until in status_after.active_untils
+        if active_until.task_uuid not in task_uuids_before
+    ]
+
+
 def _queue_events(
     status: state_machine_pb2.Status,
     generated_events: list[Message],

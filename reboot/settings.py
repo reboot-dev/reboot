@@ -10,6 +10,12 @@ import enum
 # `RUN_STATE_MACHINE_METHOD` in `reboot/templates/reboot.py.j2`.
 RUN_STATE_MACHINE_METHOD = "__RunStateMachine__"
 
+# Name of the workflow that a state type with a state machine has to
+# run the method of an active `until` until it returns an event. It is
+# an internal method too. Must be the same as
+# `RUN_STATE_MACHINE_UNTIL_METHOD` in `reboot/templates/reboot.py.j2`.
+RUN_STATE_MACHINE_UNTIL_METHOD = "__RunStateMachineUntil__"
+
 # gRPC max message size to transmit large state data.
 MAX_DATABASE_GRPC_MESSAGE_LENGTH_BYTES = 100 * 1024 * 1024
 

@@ -302,3 +302,66 @@ service TicketMethods {
     };
   }
 }
+
+// What the till of a shift had when it was closed.
+message TillClosed {
+  int32 coins = 1;
+}
+
+// A shift, whose state machine has an `until` transition: it is
+// `WORKING` once it starts, and `ENDED` once the till that has its id
+// is closed, whose coins `record_takings` records.
+message Shift {
+  option (rbt.v1alpha1.state) = {
+  };
+  option (rbt.v1alpha1.state_machine) = {
+    events: "tests.reboot.state_machines.TillClosed"
+    initial: "WORKING"
+    states {
+      idle {
+        name: "WORKING"
+        description: "The shift is working."
+        transitions {
+          until {
+            description: "The till is closed."
+            method: "till_closed"
+            generates: "tests.reboot.state_machines.TillClosed"
+            outcomes {
+              events: "tests.reboot.state_machines.TillClosed"
+              to: "ENDED"
+              actions {
+                call {
+                  description: "Record the takings."
+                  inline { method: "record_takings" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    states {
+      idle { name: "ENDED" description: "The shift has ended." final: true }
+    }
+  };
+
+  int32 takings = 1;
+}
+
+service ShiftMethods {
+  rpc Start(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (rbt.v1alpha1.method).writer = {
+    };
+  }
+
+  rpc Get(google.protobuf.Empty) returns (Shift) {
+    option (rbt.v1alpha1.method).reader = {
+    };
+  }
+
+  rpc Status(google.protobuf.Empty)
+      returns (rbt.v1alpha1.state_machines.Status) {
+    option (rbt.v1alpha1.method).reader = {
+    };
+  }
+}

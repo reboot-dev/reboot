@@ -34,11 +34,18 @@ from tests.reboot.state_machines.door_api import (
     KnockRequest,
     KnockResponse,
     OpenRequest,
+    Rang,
+    RingsHeardResponse,
     RingsResponse,
     TimesSwitchedOffResponse,
     TooLoud,
 )
-from tests.reboot.state_machines.door_api_rbt import Bell, Door, Light
+from tests.reboot.state_machines.door_api_rbt import (
+    Bell,
+    Door,
+    Light,
+    Visitor,
+)
 from typing import Literal, Optional, cast
 
 # Stand-ins for the contexts that an application has: they are only
@@ -236,6 +243,36 @@ class LightServicer(Light.Servicer):
 
     async def count_off(self, context: TransactionContext) -> None:
         self.state.times_switched_off += 1
+
+
+class VisitorServicer(Visitor.Servicer):
+    """A visitor who is let in once the bell that has their id has
+    rung twice."""
+
+    def authorizer(self):
+        return allow()
+
+    async def arrive(self, context: WriterContext) -> None:
+        pass
+
+    async def rings_heard(self, context: ReaderContext) -> RingsHeardResponse:
+        return RingsHeardResponse(rings=self.state.rings_heard)
+
+    async def bell_rang_twice(self, context: ReaderContext) -> Optional[Rang]:
+        response = await Bell.ref(context.state_id).rings(context)
+
+        if response.rings < 2:
+            return None
+
+        return Rang(rings=response.rings)
+
+    async def note_rings(
+        self,
+        context: TransactionContext,
+        *,
+        event: Rang,
+    ) -> None:
+        self.state.rings_heard = event.rings
 
 
 class DoorTest(unittest.IsolatedAsyncioTestCase):
@@ -856,7 +893,12 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
         await self.rbt.start()
         await self.rbt.up(
             Application(
-                servicers=[DoorPerStateServicer, BellServicer, LightServicer],
+                servicers=[
+                    DoorPerStateServicer,
+                    BellServicer,
+                    LightServicer,
+                    VisitorServicer,
+                ],
             ),
         )
         self.context = self.rbt.create_external_context(name=self.id())
@@ -921,6 +963,24 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
             self.context,
         ):
             if response.times == 1:
+                break
+
+    async def test_until_transition_fires_once_its_method_returns_event(
+        self,
+    ) -> None:
+        bell = Bell.ref("visitor")
+        await bell.ring(self.context)
+        visitor = Visitor.ref("visitor")
+        await visitor.arrive(self.context)
+
+        # The second ring of the bell, which the method read, runs it
+        # again, and the action of the outcome is given the event.
+        await bell.ring(self.context)
+
+        async for response, _ in visitor.reactively().rings_heard(
+            self.context,
+        ):
+            if response.rings == 2:
                 break
 
     async def test_call_whose_guard_does_not_hold_is_rejected(self) -> None:
