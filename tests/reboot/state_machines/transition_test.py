@@ -1,10 +1,11 @@
 """Which transition of a state machine fires, and which states taking it
 exits and enters."""
 import unittest
-from typing import Any
+from typing import Any, cast
 from google.protobuf import text_format
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.aio.contexts import ReaderContext
 from reboot.state_machines.interpreter import (
     Rejected,
     maybe_on_transition,
@@ -14,6 +15,10 @@ from reboot.state_machines.validation import (
     states_exited_and_entered_from_transition,
 )
 from tests.reboot.state_machines import shop_pb2
+
+# A stand-in for the context that an application has: the interpreter
+# only passes it on.
+READER_CONTEXT = cast(ReaderContext, object())
 
 
 class Servicer:
@@ -33,6 +38,7 @@ class Servicer:
         self,
         method: str,
         *,
+        context: Any = None,
         state_id: str,
         state: None,
         **keywords: Any,
@@ -109,6 +115,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/PAYING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -174,6 +181,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -229,6 +237,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/SHIPPING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -284,6 +293,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/PAYING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -305,6 +315,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
                 hierarchical_state_name="CHARGING",
                 event=shop_pb2.Cancelled(),
                 servicer=Servicer(),
+                reader_context=READER_CONTEXT,
                 state_id="order",
                 state=None,
             ),
@@ -363,6 +374,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/DELIVERED",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -411,6 +423,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=True),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -472,6 +485,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -517,6 +531,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(is_paid_in_full=False),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -574,6 +589,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/PAYING",
             event=shop_pb2.Cancelled(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -623,6 +639,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -713,6 +730,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="CLOSED",
             event=shop_pb2.Reopened(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -803,6 +821,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/PAYING/WAITING",
             event=shop_pb2.Retried(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -891,6 +910,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="OPEN/PAYING/CHARGING",
             event=shop_pb2.Restarted(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -1037,6 +1057,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PENDING",
             event=shop_pb2.Paid(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -1173,6 +1194,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -1287,6 +1309,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )
@@ -1393,6 +1416,7 @@ class TransitionTest(unittest.IsolatedAsyncioTestCase):
             hierarchical_state_name="PAUSED",
             event=shop_pb2.Resumed(),
             servicer=Servicer(),
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=None,
         )

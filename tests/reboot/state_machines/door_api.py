@@ -9,6 +9,7 @@ from reboot.api import (
     Reader,
     Transaction,
     Type,
+    Writer,
 )
 
 
@@ -27,6 +28,8 @@ class CreateRequest(Model):
 
 class OpenRequest(Model):
     by: str = Field(tag=1)
+    # The bell that the door rings when it is opened, if any.
+    bell_id: str = Field(tag=2, default="")
 
 
 class KnockRequest(Model):
@@ -53,6 +56,14 @@ class Closed(Model):
 
 class Alarmed(Model):
     pass
+
+
+class BellState(Model):
+    rings: int = Field(tag=1, default=0)
+
+
+class RingsResponse(Model):
+    rings: int = Field(tag=1, default=0)
 
 
 # The state machine of a door, which `create`, a factory, starts: at
@@ -233,6 +244,22 @@ api = API(
                 response=KnockResponse,
                 mode=Exclusive(),
                 errors=[TooLoud],
+                mcp=None,
+            ),
+        ),
+    ),
+    # A bell, which a door rings when it is opened.
+    Bell=Type(
+        state=BellState,
+        methods=Methods(
+            ring=Writer(
+                request=None,
+                response=None,
+                mcp=None,
+            ),
+            rings=Reader(
+                request=None,
+                response=RingsResponse,
                 mcp=None,
             ),
         ),

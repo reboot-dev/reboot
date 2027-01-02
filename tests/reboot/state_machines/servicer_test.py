@@ -1,15 +1,25 @@
 import inspect
 import unittest
-from reboot.aio.contexts import ReaderContext, WorkflowContext
+from reboot.aio.contexts import (
+    ReaderContext,
+    TransactionContext,
+    WorkflowContext,
+)
 from tests.reboot.state_machines import order_pb2
 from tests.reboot.state_machines.order_rbt import Order
-from typing import Optional
+from typing import Optional, cast
+
+# Stand-ins for the contexts that an application has: they are only
+# passed on to the methods.
+TRANSACTION_CONTEXT = cast(TransactionContext, object())
+READER_CONTEXT = cast(ReaderContext, object())
 
 
 class OrderServicer(Order.Servicer):
 
     async def is_settled(
         self,
+        context: ReaderContext,
         *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
@@ -20,6 +30,7 @@ class OrderServicer(Order.Servicer):
 
     async def record_payment(
         self,
+        context: TransactionContext,
         *,
         request: order_pb2.PayRequest,
     ) -> Optional[order_pb2.Settled]:
@@ -28,13 +39,13 @@ class OrderServicer(Order.Servicer):
             return order_pb2.Settled()
         return None
 
-    async def void(self) -> None:
+    async def void(self, context: TransactionContext) -> None:
         self.state.owed_cents = 0
 
-    async def send_receipt(self) -> None:
+    async def send_receipt(self, context: TransactionContext) -> None:
         self.state.receipt_sent = True
 
-    async def stop_reminders(self) -> None:
+    async def stop_reminders(self, context: TransactionContext) -> None:
         pass
 
 
@@ -44,6 +55,7 @@ class OrderSingletonServicer(Order.singleton.Servicer):
 
     async def is_settled(
         self,
+        context: ReaderContext,
         state: Order.State,
         *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
@@ -55,6 +67,7 @@ class OrderSingletonServicer(Order.singleton.Servicer):
 
     async def record_payment(
         self,
+        context: TransactionContext,
         state: Order.State,
         *,
         request: order_pb2.PayRequest,
@@ -64,13 +77,25 @@ class OrderSingletonServicer(Order.singleton.Servicer):
             return order_pb2.Settled()
         return None
 
-    async def void(self, state: Order.State) -> None:
+    async def void(
+        self,
+        context: TransactionContext,
+        state: Order.State,
+    ) -> None:
         state.owed_cents = 0
 
-    async def send_receipt(self, state: Order.State) -> None:
+    async def send_receipt(
+        self,
+        context: TransactionContext,
+        state: Order.State,
+    ) -> None:
         state.receipt_sent = True
 
-    async def stop_reminders(self, state: Order.State) -> None:
+    async def stop_reminders(
+        self,
+        context: TransactionContext,
+        state: Order.State,
+    ) -> None:
         pass
 
 
@@ -91,12 +116,14 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertTrue(
             await servicer.is_settled(
+                READER_CONTEXT,
                 Order.State(owed_cents=500),
                 request=order_pb2.PayRequest(cents=500),
             ),
         )
         self.assertFalse(
             await servicer.is_settled(
+                READER_CONTEXT,
                 Order.State(owed_cents=500),
                 request=order_pb2.RefundRequest(cents=200),
             ),
@@ -109,6 +136,7 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
         state = Order.State(owed_cents=500)
         self.assertIsNone(
             await servicer.record_payment(
+                TRANSACTION_CONTEXT,
                 state,
                 request=order_pb2.PayRequest(cents=200),
             ),
@@ -117,13 +145,14 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             order_pb2.Settled(),
             await servicer.record_payment(
+                TRANSACTION_CONTEXT,
                 state,
                 request=order_pb2.PayRequest(cents=300),
             ),
         )
         self.assertEqual(0, state.owed_cents)
 
-        await servicer.send_receipt(state)
+        await servicer.send_receipt(TRANSACTION_CONTEXT, state)
         self.assertTrue(state.receipt_sent)
 
     async def test_singleton_servicer_calls_method_with_state(self) -> None:
@@ -134,6 +163,7 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(
             await servicer._call_state_machine_method(
                 "record_payment",
+                context=TRANSACTION_CONTEXT,
                 state_id="order",
                 state=state,
                 request=order_pb2.PayRequest(cents=200),
@@ -147,7 +177,7 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
         # so each is the string that was generated.
         parameters = inspect.signature(Order.Servicer.is_settled).parameters
 
-        self.assertEqual(["self", "request"], list(parameters))
+        self.assertEqual(["self", "context", "request"], list(parameters))
         self.assertEqual(
             inspect.Parameter.KEYWORD_ONLY,
             parameters["request"].kind,
@@ -163,7 +193,10 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
             Order.singleton.Servicer.is_settled,
         ).parameters
 
-        self.assertEqual(["self", "state", "request"], list(parameters))
+        self.assertEqual(
+            ["self", "context", "state", "request"],
+            list(parameters),
+        )
         self.assertEqual("Order.State", parameters["state"].annotation)
         self.assertEqual(
             inspect.Parameter.KEYWORD_ONLY,
@@ -188,7 +221,10 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
     def test_call_of_on_transition_takes_request_as_keyword(self) -> None:
         signature = inspect.signature(Order.Servicer.record_payment)
 
-        self.assertEqual(["self", "request"], list(signature.parameters))
+        self.assertEqual(
+            ["self", "context", "request"],
+            list(signature.parameters),
+        )
         self.assertEqual(
             inspect.Parameter.KEYWORD_ONLY,
             signature.parameters["request"].kind,
@@ -203,7 +239,9 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
             signature.return_annotation,
         )
 
-    def test_call_that_is_not_of_on_transition_takes_nothing(self) -> None:
+    def test_call_that_is_not_of_on_transition_takes_only_context(
+        self,
+    ) -> None:
         # An action of a `when` transition, an `entry` and an `exit`.
         for call in [
             Order.Servicer.void,
@@ -212,7 +250,7 @@ class ServicerTest(unittest.IsolatedAsyncioTestCase):
         ]:
             signature = inspect.signature(call)
 
-            self.assertEqual(["self"], list(signature.parameters))
+            self.assertEqual(["self", "context"], list(signature.parameters))
             self.assertEqual("None", signature.return_annotation)
 
     def test_servicer_that_defines_generated_method_is_refused(self) -> None:

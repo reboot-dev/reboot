@@ -2,9 +2,15 @@ import unittest
 from google.protobuf import any_pb2, text_format
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.aio.contexts import ReaderContext, TransactionContext
 from reboot.state_machines import interpreter
 from tests.reboot.state_machines import order_pb2
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, cast
+
+# Stand-ins for the contexts that an application has: the interpreter
+# only passes them on.
+TRANSACTION_CONTEXT = cast(TransactionContext, object())
+READER_CONTEXT = cast(ReaderContext, object())
 
 # The state machine that the tests run. Its guard, its condition and
 # each of its calls is a method of `Servicer` below.
@@ -158,6 +164,8 @@ async def run_until_settled(
     ):
         status_after = await interpreter.run_next(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=status,
@@ -183,16 +191,20 @@ class Servicer:
         self.called: list[tuple] = []
         self.asked: list[tuple] = []
         self.state_ids: list[str] = []
+        # Each method that was called, with the context it was given.
+        self.contexts: list[tuple[str, Any]] = []
 
     async def _call_state_machine_method(
         self,
         method: str,
         *,
+        context: Any = None,
         state_id: str,
         state: order_pb2.Order,
         **keywords: Any,
     ) -> Any:
         self.state_ids.append(state_id)
+        self.contexts.append((method, context))
         return await getattr(self, method)(state, **keywords)
 
     async def is_enough(
@@ -296,6 +308,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         status_after = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -321,6 +335,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         status_after = await interpreter.run_next(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             # The `when` transition of `OPEN/UNPAID` would fire, and
             # is left for the next transition.
@@ -348,6 +364,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=Servicer(state_machine=state_machine),
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=status,
@@ -367,6 +385,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         status_after = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -396,6 +416,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=status,
@@ -437,6 +459,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         # The next transition is the one that handles it, in `CLOSED`.
         status_after = await interpreter.run_next(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=accepted.status,
@@ -461,6 +485,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=status,
@@ -492,6 +518,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=ServicerWhoseGuardChangesState(),
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=state_machine_pb2.Status(active="OPEN/UNPAID"),
@@ -521,6 +549,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         status_after = await interpreter.run(
             servicer=ServicerWhoseConditionChangesState(),
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=status,
@@ -537,6 +567,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         # then asks `is_enough` for the event.
         await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order-1",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(),
@@ -553,6 +585,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=status,
@@ -577,6 +611,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=status,
@@ -640,6 +676,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         started_status = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=status,
@@ -720,6 +758,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         started_status = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=state_machine_pb2.Status(),
@@ -776,6 +816,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
 
         status_after = await interpreter.run_next(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=state_machine_pb2.Status(active="OPEN"),
@@ -831,6 +873,8 @@ class RunFinalStateTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -850,6 +894,8 @@ class RunFinalStateTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
@@ -918,6 +964,8 @@ class MethodTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -941,6 +989,39 @@ class MethodTest(unittest.IsolatedAsyncioTestCase):
             servicer.called,
         )
 
+    async def test_guard_is_given_reader_context_and_call_transaction_context(
+        self,
+    ) -> None:
+        servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
+
+        await interpreter.run(
+            servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN"),
+            method="pay",
+            request=order_pb2.PayRequest(cents=500),
+        )
+
+        self.assertEqual(
+            [("is_enough", READER_CONTEXT), ("record", TRANSACTION_CONTEXT)],
+            servicer.contexts,
+        )
+
+    async def test_condition_is_given_no_context(self) -> None:
+        servicer = Servicer()
+
+        await interpreter.is_settled(
+            servicer=servicer,
+            state_id="order",
+            state=order_pb2.Order(owed_cents=500),
+            status=state_machine_pb2.Status(active="OPEN/UNPAID"),
+        )
+
+        self.assertEqual([("is_cancelled", None)], servicer.contexts)
+
     async def test_call_of_method_whose_guard_does_not_hold_is_rejected(
         self,
     ) -> None:
@@ -948,6 +1029,8 @@ class MethodTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -969,6 +1052,8 @@ class MethodTest(unittest.IsolatedAsyncioTestCase):
         # `CLOSED` has no transition that `pay` triggers.
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
@@ -989,6 +1074,8 @@ class MethodTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1079,6 +1166,7 @@ class ServicerThatResponds:
         self,
         method: str,
         *,
+        context: Any = None,
         state_id: str,
         state: order_pb2.Order,
         **keywords: Any,
@@ -1107,6 +1195,8 @@ class ResponseTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1142,6 +1232,8 @@ class ResponseTest(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         accepted_or_rejected = await interpreter.run(
             servicer=ServicerThatResponds(),
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1229,6 +1321,7 @@ class ServicerThatAnswers:
         self,
         method: str,
         *,
+        context: Any = None,
         state_id: str,
         state: order_pb2.Order,
         **keywords: Any,
@@ -1246,6 +1339,8 @@ class CombinedGuardsTest(unittest.IsolatedAsyncioTestCase):
     ) -> interpreter.Accepted | interpreter.Rejected:
         return await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1314,6 +1409,8 @@ class CombinedGuardsTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1398,6 +1495,8 @@ class RejectTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1421,6 +1520,8 @@ class RejectTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1455,6 +1556,8 @@ class RejectTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TypeError) as raised:
             await interpreter.run(
                 servicer=servicer,
+                transaction_context=TRANSACTION_CONTEXT,
+                reader_context=READER_CONTEXT,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(active="OPEN"),
@@ -1490,6 +1593,8 @@ class RejectTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(TypeError) as raised:
             await interpreter.run(
                 servicer=servicer,
+                transaction_context=TRANSACTION_CONTEXT,
+                reader_context=READER_CONTEXT,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(active="OPEN"),
@@ -1510,6 +1615,8 @@ class RejectTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="CLOSED"),
@@ -1578,6 +1685,8 @@ class ActionsOfEntryAndExitTest(unittest.IsolatedAsyncioTestCase):
 
         status_after = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(),
@@ -1596,6 +1705,8 @@ class ActionsOfEntryAndExitTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(),
             status=state_machine_pb2.Status(active="OPEN"),
@@ -1732,6 +1843,7 @@ class ServicerWithFactories:
         self,
         method: str,
         *,
+        context: Any = None,
         state_id: str,
         state: order_pb2.Order,
         **keywords: Any,
@@ -1760,6 +1872,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(),
@@ -1784,6 +1898,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
 
         status_after = await interpreter.run_next(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(),
@@ -1800,6 +1916,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=state,
             status=state_machine_pb2.Status(),
@@ -1853,6 +1971,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(),
@@ -1874,6 +1994,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(
             await interpreter.run(
                 servicer=servicer,
+                transaction_context=TRANSACTION_CONTEXT,
+                reader_context=READER_CONTEXT,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(),
@@ -1883,6 +2005,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
             interpreter.Rejected(error=None),
             await interpreter.run(
                 servicer=servicer,
+                transaction_context=TRANSACTION_CONTEXT,
+                reader_context=READER_CONTEXT,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(),
@@ -1893,6 +2017,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
             interpreter.Rejected(error=None),
             await interpreter.run(
                 servicer=servicer,
+                transaction_context=TRANSACTION_CONTEXT,
+                reader_context=READER_CONTEXT,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
                 status=state_machine_pb2.Status(),
@@ -1907,6 +2033,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
 
         accepted_or_rejected = await interpreter.run(
             servicer=servicer,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN/UNPAID"),
@@ -1925,6 +2053,8 @@ class FactoryTest(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         accepted_or_rejected = await interpreter.run(
             servicer=ServicerWithFactories(),
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
             status=state_machine_pb2.Status(active="OPEN/UNPAID"),

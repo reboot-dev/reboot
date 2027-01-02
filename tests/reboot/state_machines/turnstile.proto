@@ -19,6 +19,14 @@ message CreateResponse {
 
 message InsertRequest {
   int32 cents = 1;
+  // The till that the turnstile puts the coin in, if any. A till that
+  // is closed takes no coin.
+  string till_id = 2;
+  // Whether the turnstile jams once it has counted the coin.
+  bool jam = 3;
+  // Whether the turnstile waits, before it puts the coin in the till,
+  // until it is let go on.
+  bool hold = 4;
 }
 
 message InsertResponse {
@@ -30,6 +38,10 @@ message PushRequest {
 }
 
 message PushResponse {}
+
+message AddRequest {
+  int32 coins = 1;
+}
 
 // An error: the turnstile is unlocked.
 message AlreadyUnlocked {
@@ -202,6 +214,32 @@ service TurnstileMethods {
 
   rpc Status(google.protobuf.Empty)
       returns (rbt.v1alpha1.state_machines.Status) {
+    option (rbt.v1alpha1.method).reader = {
+    };
+  }
+}
+
+// Where turnstiles put the coins that they count.
+message Till {
+  option (rbt.v1alpha1.state) = {
+  };
+
+  int32 coins = 1;
+  bool closed = 2;
+}
+
+service TillMethods {
+  rpc Add(AddRequest) returns (google.protobuf.Empty) {
+    option (rbt.v1alpha1.method).writer = {
+    };
+  }
+
+  rpc Close(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (rbt.v1alpha1.method).writer = {
+    };
+  }
+
+  rpc Get(google.protobuf.Empty) returns (Till) {
     option (rbt.v1alpha1.method).reader = {
     };
   }

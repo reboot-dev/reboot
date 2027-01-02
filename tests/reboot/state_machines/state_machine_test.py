@@ -110,6 +110,7 @@ class OrderServicer(Order.Servicer):
 
     async def is_settled(
         self,
+        context: ReaderContext,
         *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
@@ -120,6 +121,7 @@ class OrderServicer(Order.Servicer):
 
     async def record_payment(
         self,
+        context: TransactionContext,
         *,
         request: order_pb2.PayRequest,
     ) -> Optional[order_pb2.Settled]:
@@ -127,15 +129,15 @@ class OrderServicer(Order.Servicer):
         self.state.owed_cents -= request.cents
         return None
 
-    async def void(self) -> None:
+    async def void(self, context: TransactionContext) -> None:
         self.state.calls.append("void")
         self.state.owed_cents = 0
 
-    async def send_receipt(self) -> None:
+    async def send_receipt(self, context: TransactionContext) -> None:
         self.state.calls.append("send_receipt")
         self.state.receipt_sent = True
 
-    async def stop_reminders(self) -> None:
+    async def stop_reminders(self, context: TransactionContext) -> None:
         self.state.calls.append("stop_reminders")
 
 

@@ -874,6 +874,30 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
         )
         {% endif  %}
 
+    {% if state.has_state_machine %}
+    def _state_machine_reader_context(
+        self,
+        context: IMPORT_reboot_aio_contexts.TransactionContext,
+    ) -> IMPORT_reboot_aio_contexts.ReaderContext:
+        """Returns a context that can only read, for the guards of the
+        state machine. What is read with it is read in the transaction
+        of `context`."""
+        reader_context = self.create_context(
+            # The headers have the transaction, so a call made with the
+            # context takes part in it.
+            headers=context._headers,
+            state_type_name=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+            method=context.method,
+            context_type=IMPORT_reboot_aio_contexts.ReaderContext,
+        )
+
+        # Creating a context makes it the current one, so go back to
+        # the context of the transaction.
+        IMPORT_reboot_aio_contexts.Context.set(context)
+
+        return reader_context
+
+    {% endif %}
     async def dispatch(
         self,
         task: IMPORT_reboot_aio_tasks.TaskEffect,
@@ -1163,13 +1187,21 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # method and its request. A call that is rejected, which no
             # transition that the method triggers fires for where the
             # state machine is, fails.
-            accepted_or_rejected = await state_machine._run(
-                servicer=self._servicer,
-                state_id=context.state_id,
-                state=typed_state,
-                method="{{ method.proto.name | to_snake }}",
-                request=request,
-            )
+            reader_context = self._state_machine_reader_context(context)
+            try:
+                accepted_or_rejected = await state_machine._run(
+                    servicer=self._servicer,
+                    state_id=context.state_id,
+                    state=typed_state,
+                    transaction_context=context,
+                    reader_context=reader_context,
+                    method="{{ method.proto.name | to_snake }}",
+                    request=request,
+                )
+            finally:
+                # Each state that a guard read takes part in the
+                # transaction.
+                context.participants.union(reader_context.participants)
 
             # A transition rejects the call, or a guard fails it, with
             # an error that the method declares.
@@ -1214,11 +1246,19 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             ) if accepted.response is not None else {{ method.output_type }}()
             {% elif method.proto.name == RUN_STATE_MACHINE_METHOD %}
             # Take the next transition of the state machine.
-            await state_machine._run_next(
-                servicer=self._servicer,
-                state_id=context.state_id,
-                state=typed_state,
-            )
+            reader_context = self._state_machine_reader_context(context)
+            try:
+                await state_machine._run_next(
+                    servicer=self._servicer,
+                    state_id=context.state_id,
+                    state=typed_state,
+                    transaction_context=context,
+                    reader_context=reader_context,
+                )
+            finally:
+                # Each state that a guard read takes part in the
+                # transaction.
+                context.participants.union(reader_context.participants)
 
             response = {{ method.output_type }}()
             {% else %}
@@ -3667,6 +3707,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             servicer: {{ state.proto.name }}BaseServicer,
             state_id: str,
             state: {{ state.proto.name }}.State,
+            transaction_context: IMPORT_typing.Optional[IMPORT_reboot_aio_contexts.TransactionContext] = None,
+            reader_context: IMPORT_typing.Optional[IMPORT_reboot_aio_contexts.ReaderContext] = None,
             method: IMPORT_typing.Optional[str] = None,
             request: IMPORT_typing.Optional[IMPORT_google_protobuf_message.Message] = None,
         ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted | IMPORT_reboot_state_machines_interpreter.Rejected]:
@@ -3680,7 +3722,10 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             has not started, or to take the next transition if there is
             one. Returns a `Rejected` if the call was
             rejected, and then nothing has changed, an `Accepted` if it
-            was accepted, and `None` if there is no call."""
+            was accepted, and `None` if there is no call. A call is
+            handled in a transaction, whose context is
+            `transaction_context`, which the calls of the state
+            machine are given; its guards are given `reader_context`."""
             accepted: IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted] = None
 
             if method is None or request is None:
@@ -3689,8 +3734,13 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 # and takes its transitions.
                 status: IMPORT_typing.Optional[rbt.v1alpha1.state_machines.state_machine_pb2.Status] = None
             else:
+                assert transaction_context is not None
+                assert reader_context is not None
+
                 accepted_or_rejected = await IMPORT_reboot_state_machines_interpreter.run(
                     servicer=servicer,
+                    transaction_context=transaction_context,
+                    reader_context=reader_context,
                     state_id=state_id,
                     state=state,
                     status=self._status,
@@ -3726,11 +3776,15 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             servicer: {{ state.proto.name }}BaseServicer,
             state_id: str,
             state: {{ state.proto.name }}.State,
+            transaction_context: IMPORT_reboot_aio_contexts.TransactionContext,
+            reader_context: IMPORT_reboot_aio_contexts.ReaderContext,
         ) -> None:
             """Takes the next transition of the state machine of the
             state that has `state_id`, if there is one, with the
             methods of `servicer`, on `state`. A task is scheduled to
-            take the one after it if there is one."""
+            take the one after it if there is one. The calls of the
+            state machine are given `transaction_context`, and its
+            guards `reader_context`."""
             # The task that was scheduled is the one that is running.
             status = rbt.v1alpha1.state_machines.state_machine_pb2.Status()
             status.CopyFrom(self._status)
@@ -3738,6 +3792,8 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
             status_after = await IMPORT_reboot_state_machines_interpreter.run_next(
                 servicer=servicer,
+                transaction_context=transaction_context,
+                reader_context=reader_context,
                 state_id=state_id,
                 state=state,
                 status=status,
@@ -4488,12 +4544,13 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     # Calls `method`, a guard, a condition or a call of the state
     # machine, for the state that has `state_id`, with `state` and
     # with `keywords`: what triggers the transition, if the method is
-    # given it.
+    # given it. A guard and a call are given `context`.
     @IMPORT_abc_abstractmethod
     async def _call_state_machine_method(
         self,
         method: str,
         *,
+        context: IMPORT_typing.Optional[IMPORT_reboot_aio_contexts.ReaderContext | IMPORT_reboot_aio_contexts.TransactionContext] = None,
         state_id: str,
         state: {{ state.proto.name }}.State,
         **keywords: IMPORT_typing.Any,
@@ -4913,7 +4970,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
     # Whether a transition of the state machine that has this guard may
     # fire, given what triggers the transition: its event, or the
     # request of its method. A change that it makes to the state is
-    # lost.
+    # lost. It may read other states with its context.
     {% if method in state.state_machine_guard_errors %}
     # A guard that has errors returns `True`, or the error that the
     # call of the event method fails with.
@@ -4921,6 +4978,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
     @IMPORT_abc_abstractmethod
     async def {{ method }}(
         self,
+        context: IMPORT_reboot_aio_contexts.ReaderContext,
         state: {{ state.proto.name }}.State,
         {% if guard.event_types and guard.request_types %}
         *,
@@ -4953,7 +5011,9 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
 
     {% endfor %}
     {% for method, call in state.state_machine_calls.items() %}
-    # A call of the state machine, which may change the state.
+    # A call of the state machine, which may change the state, and
+    # other states with its context, in the transaction that takes the
+    # transition.
     {% if call.event_types or call.request_types %}
     # It is given what triggers the transition that it is an action of:
     # its event, or the request of its method.
@@ -4964,6 +5024,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
     @IMPORT_abc_abstractmethod
     async def {{ method }}(
         self,
+        context: IMPORT_reboot_aio_contexts.TransactionContext,
         state: {{ state.proto.name }}.State,
         {% if call.event_types and call.request_types %}
         *,
@@ -5003,10 +5064,13 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
         self,
         method: str,
         *,
+        context: IMPORT_typing.Optional[IMPORT_reboot_aio_contexts.ReaderContext | IMPORT_reboot_aio_contexts.TransactionContext] = None,
         state_id: str,
         state: {{ state.proto.name }}.State,
         **keywords: IMPORT_typing.Any,
     ) -> IMPORT_typing.Any:
+        if context is not None:
+            return await getattr(self, method)(context, state, **keywords)
         return await getattr(self, method)(state, **keywords)
 
     {% endif %}
@@ -5370,7 +5434,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     # Whether a transition of the state machine that has this guard may
     # fire, given what triggers the transition: its event, or the
     # request of its method. A change that it makes to the state is
-    # lost.
+    # lost. It may read other states with its context.
     {% if method in state.state_machine_guard_errors %}
     # A guard that has errors returns `True`, or the error that the
     # call of the event method fails with.
@@ -5378,6 +5442,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     @IMPORT_abc_abstractmethod
     async def {{ method }}(
         self,
+        context: IMPORT_reboot_aio_contexts.ReaderContext,
         {% if guard.event_types and guard.request_types %}
         *,
         event: IMPORT_typing.Optional[{{ guard.event_types | join(' | ') }}] = None,
@@ -5408,7 +5473,9 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
 
     {% endfor %}
     {% for method, call in state.state_machine_calls.items() %}
-    # A call of the state machine, which may change the state.
+    # A call of the state machine, which may change the state, and
+    # other states with its context, in the transaction that takes the
+    # transition.
     {% if call.event_types or call.request_types %}
     # It is given what triggers the transition that it is an action of:
     # its event, or the request of its method.
@@ -5419,6 +5486,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     @IMPORT_abc_abstractmethod
     async def {{ method }}(
         self,
+        context: IMPORT_reboot_aio_contexts.TransactionContext,
         {% if call.event_types and call.request_types %}
         *,
         event: IMPORT_typing.Optional[{{ call.event_types | join(' | ') }}] = None,
@@ -5457,6 +5525,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
         self,
         method: str,
         *,
+        context: IMPORT_typing.Optional[IMPORT_reboot_aio_contexts.ReaderContext | IMPORT_reboot_aio_contexts.TransactionContext] = None,
         state_id: str,
         state: {{ state.proto.name }}.State,
         **keywords: IMPORT_typing.Any,
@@ -5467,6 +5536,11 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
         assert {{ state.proto.name }}Servicer._state.get() is None
         {{ state.proto.name }}Servicer._state.set(state)
         try:
+            if context is not None:
+                return await getattr(
+                    self._instance(state_id),
+                    method,
+                )(context, **keywords)
             return await getattr(
                 self._instance(state_id),
                 method,

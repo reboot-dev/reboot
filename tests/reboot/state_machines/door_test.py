@@ -5,7 +5,11 @@ from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
-from reboot.aio.contexts import ReaderContext
+from reboot.aio.contexts import (
+    ReaderContext,
+    TransactionContext,
+    WriterContext,
+)
 from reboot.api import (
     API,
     Exclusive,
@@ -30,10 +34,16 @@ from tests.reboot.state_machines.door_api import (
     KnockRequest,
     KnockResponse,
     OpenRequest,
+    RingsResponse,
     TooLoud,
 )
-from tests.reboot.state_machines.door_api_rbt import Door
-from typing import Literal, Optional
+from tests.reboot.state_machines.door_api_rbt import Bell, Door
+from typing import Literal, Optional, cast
+
+# Stand-ins for the contexts that an application has: they are only
+# passed on to the methods.
+TRANSACTION_CONTEXT = cast(TransactionContext, object())
+READER_CONTEXT = cast(ReaderContext, object())
 
 
 class DoorServicer(Door.singleton.Servicer):
@@ -51,6 +61,7 @@ class DoorServicer(Door.singleton.Servicer):
 
     async def starts_open(
         self,
+        context: ReaderContext,
         state: DoorState,
         *,
         request: CreateRequest,
@@ -66,6 +77,7 @@ class DoorServicer(Door.singleton.Servicer):
 
     async def is_allowed(
         self,
+        context: ReaderContext,
         state: DoorState,
         *,
         request: OpenRequest,
@@ -75,6 +87,7 @@ class DoorServicer(Door.singleton.Servicer):
 
     async def is_quiet(
         self,
+        context: ReaderContext,
         state: DoorState,
         *,
         request: KnockRequest,
@@ -96,6 +109,7 @@ class DoorServicer(Door.singleton.Servicer):
 
     async def count(
         self,
+        context: TransactionContext,
         state: DoorState,
         *,
         request: OpenRequest,
@@ -104,10 +118,20 @@ class DoorServicer(Door.singleton.Servicer):
         state.times_opened += 1
         return Alarmed()
 
-    async def sound(self, state: DoorState, *, event: Alarmed) -> None:
+    async def sound(
+        self,
+        context: TransactionContext,
+        state: DoorState,
+        *,
+        event: Alarmed,
+    ) -> None:
         self.called.append(("sound", event))
 
-    async def report(self, state: DoorState) -> None:
+    async def report(
+        self,
+        context: TransactionContext,
+        state: DoorState,
+    ) -> None:
         pass
 
 
@@ -119,19 +143,30 @@ class DoorPerStateServicer(Door.Servicer):
     def authorizer(self):
         return allow()
 
-    async def starts_open(self, *, request: CreateRequest) -> bool:
+    async def starts_open(
+        self,
+        context: ReaderContext,
+        *,
+        request: CreateRequest,
+    ) -> bool:
         return request.starts_open
 
     async def get(self, context: ReaderContext) -> GetResponse:
         return GetResponse(times_opened=self.state.times_opened)
 
-    async def is_allowed(self, *, request: OpenRequest) -> bool:
+    async def is_allowed(
+        self,
+        context: ReaderContext,
+        *,
+        request: OpenRequest,
+    ) -> bool:
         # A change that a guard makes to the state is lost.
         self.state.times_opened += 100
         return request.by != "nobody"
 
     async def is_quiet(
         self,
+        context: ReaderContext,
         *,
         request: KnockRequest,
     ) -> Literal[True] | TooLoud:
@@ -145,15 +180,42 @@ class DoorPerStateServicer(Door.Servicer):
     async def heard(self, *, request: KnockRequest) -> KnockResponse:
         return KnockResponse(times=request.times)
 
-    async def count(self, *, request: OpenRequest) -> Optional[Alarmed]:
+    async def count(
+        self,
+        context: TransactionContext,
+        *,
+        request: OpenRequest,
+    ) -> Optional[Alarmed]:
         self.state.times_opened += 1
+        # A call changes another state with its context, in the
+        # transaction that takes the transition.
+        if request.bell_id != "":
+            await Bell.ref(request.bell_id).ring(context)
         return Alarmed()
 
-    async def sound(self, *, event: Alarmed) -> None:
+    async def sound(
+        self,
+        context: TransactionContext,
+        *,
+        event: Alarmed,
+    ) -> None:
         pass
 
-    async def report(self) -> None:
+    async def report(self, context: TransactionContext) -> None:
         pass
+
+
+class BellServicer(Bell.Servicer):
+    """A bell that counts how many times it was rung."""
+
+    def authorizer(self):
+        return allow()
+
+    async def ring(self, context: WriterContext) -> None:
+        self.state.rings += 1
+
+    async def rings(self, context: ReaderContext) -> RingsResponse:
+        return RingsResponse(rings=self.state.rings)
 
 
 class DoorTest(unittest.IsolatedAsyncioTestCase):
@@ -181,7 +243,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
     def test_state_type_of_api_has_state_machine_as_api_declares_it(
         self,
     ) -> None:
-        (state_type,) = api_of(
+        # The door, and the bell, which has no state machine.
+        (state_type, _) = api_of(
             door_api.api,
             filename="tests/reboot/state_machines/door_api.py",
         ).state_types
@@ -455,6 +518,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="create",
             request=door_api_pb2.DoorCreateRequest(),
         )
@@ -463,6 +528,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="ada"),
         )
@@ -475,6 +542,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
         )
 
         # Each is given the request as its model, and `sound` is given
@@ -500,6 +569,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="create",
             request=door_api_pb2.DoorCreateRequest(),
         )
@@ -517,6 +588,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="ada"),
         )
@@ -534,6 +607,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
         )
 
         self.assertTrue(
@@ -552,6 +627,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="create",
             request=door_api_pb2.DoorCreateRequest(),
         )
@@ -560,6 +637,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="nobody"),
         )
@@ -581,6 +660,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="create",
             request=door_api_pb2.DoorCreateRequest(),
         )
@@ -588,6 +669,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="ada"),
         )
@@ -597,6 +680,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="open",
             request=door_api_pb2.DoorOpenRequest(by="bob"),
         )
@@ -619,6 +704,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="create",
             request=door_api_pb2.DoorCreateRequest(),
         )
@@ -627,6 +714,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="knock",
             request=door_api_pb2.DoorKnockRequest(times=9),
         )
@@ -647,6 +736,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="create",
             request=door_api_pb2.DoorCreateRequest(),
         )
@@ -655,6 +746,8 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             servicer=servicer,
             state_id="door",
             state=state,
+            transaction_context=TRANSACTION_CONTEXT,
+            reader_context=READER_CONTEXT,
             method="knock",
             request=door_api_pb2.DoorKnockRequest(times=2),
         )
@@ -688,7 +781,9 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.rbt = Reboot()
         await self.rbt.start()
-        await self.rbt.up(Application(servicers=[DoorPerStateServicer]))
+        await self.rbt.up(
+            Application(servicers=[DoorPerStateServicer, BellServicer]),
+        )
         self.context = self.rbt.create_external_context(name=self.id())
         self.door, _ = await Door.create(
             self.context,
@@ -731,6 +826,14 @@ class DoorApplicationTest(unittest.IsolatedAsyncioTestCase):
             await self.door.open(self.context, by="ada")
 
         self.assertEqual(AlreadyOpen(hint="Walk in"), raised.exception.error)
+
+    async def test_call_changes_another_state_with_its_context(self) -> None:
+        await self.door.open(self.context, by="ada", bell_id="bell")
+
+        self.assertEqual(
+            RingsResponse(rings=1),
+            await Bell.ref("bell").rings(self.context),
+        )
 
     async def test_call_whose_guard_does_not_hold_is_rejected(self) -> None:
         with self.assertRaises(Door.OpenAborted) as raised:

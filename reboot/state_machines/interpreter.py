@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from google.protobuf import any_pb2, json_format, symbol_database
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
+from reboot.aio.contexts import ReaderContext, TransactionContext
 from reboot.api import Model, proto_to_pydantic, pydantic_to_proto
 from reboot.pydantic_state_machine import model_of_name
 from reboot.state_machines.validation import (
@@ -113,6 +114,7 @@ async def maybe_on_transition(
     *,
     hierarchical_state_name: str,
     servicer: Any,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     event: Optional[Message] = None,
@@ -175,6 +177,7 @@ async def maybe_on_transition(
         holds_or_error = await _run_guard(
             guard,
             servicer=servicer,
+            reader_context=reader_context,
             state_id=state_id,
             state=state,
             keywords=keywords,
@@ -199,6 +202,7 @@ async def maybe_factory(
     state_machine: state_machine_pb2.StateMachine,
     *,
     servicer: Any,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     method: str,
@@ -219,6 +223,7 @@ async def maybe_factory(
             holds_or_error = await _run_guard(
                 factory.guard,
                 servicer=servicer,
+                reader_context=reader_context,
                 state_id=state_id,
                 state=state,
                 keywords={
@@ -246,6 +251,7 @@ async def _run_guard(
     ),
     *,
     servicer: Any,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     keywords: dict[str, Message | Model],
@@ -262,6 +268,7 @@ async def _run_guard(
                 holds_or_error = await _run_guard(
                     guard_within,
                     servicer=servicer,
+                    reader_context=reader_context,
                     state_id=state_id,
                     state=state,
                     keywords=keywords,
@@ -275,6 +282,7 @@ async def _run_guard(
                 holds_or_error = await _run_guard(
                     guard_within,
                     servicer=servicer,
+                    reader_context=reader_context,
                     state_id=state_id,
                     state=state,
                     keywords=keywords,
@@ -285,6 +293,8 @@ async def _run_guard(
 
     result = await servicer._call_state_machine_method(
         guard.inline.method,
+        # A guard may only read other states.
+        context=reader_context,
         state_id=state_id,
         state=copy.deepcopy(state),
         **keywords,
@@ -359,6 +369,7 @@ async def _run_call(
     call: state_machine_pb2.StateMachine.Call,
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
     state_id: str,
     state: Any,
     event: Optional[Message] = None,
@@ -379,6 +390,9 @@ async def _run_call(
 
     generated_event = await servicer._call_state_machine_method(
         call.inline.method,
+        # A call may change other states, in the transaction that
+        # takes the transition.
+        context=transaction_context,
         state_id=state_id,
         state=state,
         **keywords,
@@ -463,6 +477,7 @@ async def _run_action(
     ),
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
     state_id: str,
     state: Any,
     event: Optional[Message] = None,
@@ -476,6 +491,7 @@ async def _run_action(
         return await _run_call(
             action.call,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             event=event,
@@ -493,6 +509,7 @@ async def _run_actions(
                       state_machine_pb2.StateMachine.Action],
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
     state_id: str,
     state: Any,
     event: Optional[Message] = None,
@@ -506,6 +523,7 @@ async def _run_actions(
         generated_event = await _run_action(
             action,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             event=event,
@@ -522,6 +540,7 @@ async def _enter_state(
     hierarchical_state_name: str,
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
     state_id: str,
     state: Any,
 ) -> list[Message]:
@@ -534,6 +553,7 @@ async def _enter_state(
             [hierarchical_state_name],
         ).actions,
         servicer=servicer,
+        transaction_context=transaction_context,
         state_id=state_id,
         state=state,
     )
@@ -544,6 +564,7 @@ async def _exit_state(
     hierarchical_state_name: str,
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
     state_id: str,
     state: Any,
 ) -> list[Message]:
@@ -556,6 +577,7 @@ async def _exit_state(
             [hierarchical_state_name],
         ).actions,
         servicer=servicer,
+        transaction_context=transaction_context,
         state_id=state_id,
         state=state,
     )
@@ -566,6 +588,7 @@ async def _start(
     hierarchical_state_name: str,
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
@@ -599,6 +622,7 @@ async def _start(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
+                transaction_context=transaction_context,
                 state_id=state_id,
                 state=state,
             ),
@@ -620,6 +644,7 @@ async def _take_transition(
     ),
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
@@ -662,6 +687,7 @@ async def _take_transition(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
+                transaction_context=transaction_context,
                 state_id=state_id,
                 state=state,
             ),
@@ -671,6 +697,7 @@ async def _take_transition(
         await _run_actions(
             actions,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             event=event,
@@ -684,6 +711,7 @@ async def _take_transition(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
+                transaction_context=transaction_context,
                 state_id=state_id,
                 state=state,
             ),
@@ -756,6 +784,8 @@ def _unpack_event(queued_event: any_pb2.Any) -> Message:
 async def run(
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
@@ -767,6 +797,8 @@ async def run(
 async def run(
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
@@ -779,6 +811,8 @@ async def run(
 async def run(
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
@@ -791,6 +825,8 @@ async def run(
 async def run(
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
@@ -824,8 +860,10 @@ async def run(
     `servicer` has the state machine as its `__state_machine__`, and
     a `_call_state_machine_method`, which calls a method that the
     state machine names for the state that has `state_id` with
-    `state`, which a call may change. The state machine has no
-    problems."""
+    `state`, which a call may change. A call is given
+    `transaction_context`, which is that of the transaction that the
+    state machine is run in, and a guard is given `reader_context`.
+    The state machine has no problems."""
     state_machine: state_machine_pb2.StateMachine = (
         servicer.__state_machine__
     )
@@ -867,6 +905,7 @@ async def run(
         accept_or_rejected = await maybe_factory(
             state_machine,
             servicer=servicer,
+            reader_context=reader_context,
             state_id=state_id,
             state=state,
             method=method,
@@ -886,6 +925,7 @@ async def run(
         queued_events = await _run_actions(
             accept.actions,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             request=request,
@@ -894,6 +934,7 @@ async def run(
             state_machine,
             accept.to,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             status=status,
@@ -916,6 +957,7 @@ async def run(
             state_machine,
             state_machine.initial,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             status=status,
@@ -930,6 +972,7 @@ async def run(
             state_machine,
             hierarchical_state_name=status.active,
             servicer=servicer,
+            reader_context=reader_context,
             state_id=state_id,
             state=state,
             event=event,
@@ -947,6 +990,7 @@ async def run(
             state_machine,
             on,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             status=status,
@@ -981,6 +1025,8 @@ async def run(
 async def run_next(
     *,
     servicer: Any,
+    transaction_context: TransactionContext,
+    reader_context: ReaderContext,
     state_id: str,
     state: Any,
     status: state_machine_pb2.Status,
@@ -1011,6 +1057,7 @@ async def run_next(
             state_machine,
             state_machine.initial,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             status=status,
@@ -1033,6 +1080,7 @@ async def run_next(
             state_machine,
             when,
             servicer=servicer,
+            transaction_context=transaction_context,
             state_id=state_id,
             state=state,
             status=status,
@@ -1053,6 +1101,7 @@ async def run_next(
             hierarchical_state_name=status.active,
             event=next_event,
             servicer=servicer,
+            reader_context=reader_context,
             state_id=state_id,
             state=state,
         )
@@ -1064,6 +1113,7 @@ async def run_next(
                 state_machine,
                 on,
                 servicer=servicer,
+                transaction_context=transaction_context,
                 state_id=state_id,
                 state=state,
                 status=status,
