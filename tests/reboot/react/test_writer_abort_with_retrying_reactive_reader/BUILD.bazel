@@ -36,6 +36,7 @@ js_proto_library(
     proto = "test.proto",
     proto_deps = [
         ":test_proto",
+        "@com_google_protobuf//:any_proto",
         "@com_google_protobuf//:empty_proto",
         # ISSUE(https://github.com/reboot-dev/mono/issues/3218): Until
         # we can use `create_protoc_plugin_rule` we need to repeat the

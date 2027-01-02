@@ -4,6 +4,12 @@ import enum
 # * reboot/settings.h
 # * <possibly other languages by the time you read this>
 
+# Name of the transaction that a state type with a state machine has
+# to take the next transition of the state machine. It is an internal
+# method: one of no RPC, so it cannot be called. Must be the same as
+# `RUN_STATE_MACHINE_METHOD` in `reboot/templates/reboot.py.j2`.
+RUN_STATE_MACHINE_METHOD = "__RunStateMachine__"
+
 # gRPC max message size to transmit large state data.
 MAX_DATABASE_GRPC_MESSAGE_LENGTH_BYTES = 100 * 1024 * 1024
 

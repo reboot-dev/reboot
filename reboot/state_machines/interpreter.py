@@ -1,10 +1,9 @@
-"""Runs a state machine: starts it, and then, for as long as there is a
-transition that fires, takes it, by calling the methods of the
-servicer that the state machine names and changing the state and the
-status."""
+"""Runs a state machine: starts it, and takes its transitions, one at a
+time, by calling the methods of the servicer that the state machine
+names and changing the state and the status."""
 import copy
 from dataclasses import dataclass
-from google.protobuf import json_format, symbol_database
+from google.protobuf import any_pb2, json_format, symbol_database
 from google.protobuf.message import Message
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.api import Model, proto_to_pydantic, pydantic_to_proto
@@ -24,11 +23,6 @@ from reboot.state_machines.validation import (
     transitions_of,
 )
 from typing import Any, Iterable, Mapping, Optional, cast, overload
-
-# How many transitions a state machine may take in one `run`. A state
-# machine that takes more has a transition that keeps firing, or events
-# that keep being generated, and would never come to rest.
-TRANSITION_LIMIT = 1000
 
 
 @dataclass(frozen=True)
@@ -825,6 +819,41 @@ def _take_transition(
     return status, generated_events
 
 
+def _queue_events(
+    status: state_machine_pb2.Status,
+    generated_events: list[Message],
+) -> state_machine_pb2.Status:
+    """Returns the status that has each of `generated_events` queued,
+    in order, ahead of each event that `status` has queued, so that
+    the events of the latest transition are handled first. That is
+    `status` itself if there is none."""
+    if len(generated_events) == 0:
+        return status
+
+    queued_events: list[any_pb2.Any] = []
+    for event in generated_events:
+        queued_event = any_pb2.Any()
+        queued_event.Pack(event)
+        queued_events.append(queued_event)
+    queued_events.extend(status.queued_events)
+
+    status_copy = state_machine_pb2.Status()
+    status_copy.CopyFrom(status)
+    status = status_copy
+
+    del status.queued_events[:]
+    status.queued_events.extend(queued_events)
+
+    return status
+
+
+def _unpack_event(queued_event: any_pb2.Any) -> Message:
+    """Returns the event that `queued_event` is, as its own message."""
+    event = symbol_database.Default().GetSymbol(queued_event.TypeName())()
+    queued_event.Unpack(event)
+    return event
+
+
 @overload
 def run(
     *,
@@ -872,7 +901,8 @@ def run(
     request: Optional[Message] = None,
 ) -> Optional[state_machine_pb2.Status] | Accepted | Rejected:
     """Runs the state machine of `servicer`, which is that of `state`
-    and is where `status` says, until it has nothing left to do.
+    and is where `status` says, for what it is given, and takes at
+    most one transition.
 
     Given neither `event` nor `request`, returns the status that the
     state machine then has, or `None` if that is `status`, which is
@@ -884,14 +914,10 @@ def run(
     A state machine that has not started starts, at its `initial`. One
     that has factories starts only by a call of one of them, which is
     then what `method` and `request` are of: its actions are run, and
-    the state machine starts at its `to`. Then
-    `event` or `request`, if there is one, is handled: the `on`
-    transition that fires for it, if any, is taken. Then each event
-    that an action generated is
-    handled, in order, those of the latest transition first: the `on`
-    transition that fires for it, if any, is taken; an event that no
-    transition fires for is dropped. Before the first of those events
-    and after each one, every `when` transition that fires is taken.
+    the state machine starts at its `to`. Then `event` or `request`,
+    if there is one, is handled: the `on` transition that fires for
+    it, if any, is taken. Each event that an action generated is
+    queued in the status that is returned, and is left for `run_next`.
 
     `request` is the request of a call of `method`, and what is taken
     for it is the `on` transition that the method triggers and that
@@ -919,8 +945,8 @@ def run(
     # this one.
     given_status = status
 
-    # The events that actions generated and that have yet to be
-    # handled, the next one first.
+    # The events that actions generated, the next one first, which
+    # are queued in the status at the end.
     queued_events: list[Message] = []
 
     # The response of the call, if what accepts it has one.
@@ -998,22 +1024,9 @@ def run(
         )
         queued_events = generated_events + queued_events
 
-    transitions_taken = 0
-
-    def count_transition_or_fail_if_possible_infinite_loop() -> None:
-        nonlocal transitions_taken
-        transitions_taken += 1
-        if transitions_taken > TRANSITION_LIMIT:
-            raise RuntimeError(
-                f"A state machine has taken more than {TRANSITION_LIMIT} "
-                "transitions without coming to rest; does it have a `when` "
-                "transition whose condition keeps holding, or events that "
-                "keep being generated?",
-            )
-
-    # Handle the event or the request we were given first: take the
-    # transition that fires for it. The loop below does whatever
-    # follows. The request of a factory has been handled already.
+    # Handle the event or the request we were given: take the
+    # transition that fires for it. The request of a factory has been
+    # handled already.
     if (event is not None or request is not None) and not started_by_factory:
         on_or_rejected = maybe_on_transition(
             state_machine,
@@ -1043,7 +1056,6 @@ def run(
             request=request,
         )
         queued_events = generated_events + queued_events
-        count_transition_or_fail_if_possible_infinite_loop()
 
         # Make the response now that the transition has been taken,
         # before any event that it generated is handled.
@@ -1056,32 +1068,72 @@ def run(
                 request=request,
             )
 
-    while True:
-        while (
-            when := maybe_when_transition(
-                state_machine,
-                hierarchical_state_name=status.active,
-                servicer=servicer,
-                state_id=state_id,
-                state=state,
-            )
-        ) is not None:
-            status, generated_events = _take_transition(
-                state_machine,
-                when,
-                servicer=servicer,
-                state_id=state_id,
-                state=state,
-                status=status,
-            )
-            queued_events = generated_events + queued_events
-            count_transition_or_fail_if_possible_infinite_loop()
+    # Queue each event that was generated, for `run_next` to handle.
+    status = _queue_events(status, queued_events)
 
-        if len(queued_events) == 0:
-            break
+    status_if_changed = status if status is not given_status else None
 
-        # Take the next queued event.
-        next_event = queued_events.pop(0)
+    # What we were given was accepted.
+    if event is not None or request is not None:
+        return Accepted(status=status_if_changed, response=response)
+
+    return status_if_changed
+
+
+def run_next(
+    *,
+    servicer: Any,
+    state_id: str,
+    state: Any,
+    status: state_machine_pb2.Status,
+) -> Optional[state_machine_pb2.Status]:
+    """Takes the next transition of the state machine of `servicer`,
+    which is that of `state` and is where `status` says, if there is
+    one: a `when` transition that fires or, if there is none, the `on`
+    transition that fires for the next queued event. That event is
+    taken from the queue; one that no transition fires for is dropped.
+    Each event that an action generated is queued.
+
+    Returns the status that the state machine then has, or `None` if
+    that is `status`, which is left as it is."""
+    state_machine: state_machine_pb2.StateMachine = (
+        servicer.__state_machine__
+    )
+
+    # A state machine that has not started has nothing that could
+    # fire.
+    if not status.HasField("active"):
+        return None
+
+    given_status = status
+
+    when = maybe_when_transition(
+        state_machine,
+        hierarchical_state_name=status.active,
+        servicer=servicer,
+        state_id=state_id,
+        state=state,
+    )
+
+    if when is not None:
+        status, generated_events = _take_transition(
+            state_machine,
+            when,
+            servicer=servicer,
+            state_id=state_id,
+            state=state,
+            status=status,
+        )
+        status = _queue_events(status, generated_events)
+    elif len(status.queued_events) > 0:
+        # Take the next queued event from the queue.
+        next_event = _unpack_event(status.queued_events[0])
+
+        status_copy = state_machine_pb2.Status()
+        status_copy.CopyFrom(status)
+        status = status_copy
+
+        del status.queued_events[0]
 
         on_or_rejected = maybe_on_transition(
             state_machine,
@@ -1104,13 +1156,36 @@ def run(
                 status=status,
                 event=next_event,
             )
-            queued_events = generated_events + queued_events
-            count_transition_or_fail_if_possible_infinite_loop()
+            status = _queue_events(status, generated_events)
 
-    status_if_changed = status if status is not given_status else None
+    return status if status is not given_status else None
 
-    # What we were given was accepted.
-    if event is not None or request is not None:
-        return Accepted(status=status_if_changed, response=response)
 
-    return status_if_changed
+def is_settled(
+    *,
+    servicer: Any,
+    state_id: str,
+    state: Any,
+    status: state_machine_pb2.Status,
+) -> bool:
+    """Returns whether the state machine of `servicer`, which is that
+    of `state` and is where `status` says, has settled: no event is
+    queued and no `when` transition fires, so `run_next` would do
+    nothing."""
+    state_machine: state_machine_pb2.StateMachine = (
+        servicer.__state_machine__
+    )
+
+    if not status.HasField("active"):
+        return True
+
+    if len(status.queued_events) > 0:
+        return False
+
+    return maybe_when_transition(
+        state_machine,
+        hierarchical_state_name=status.active,
+        servicer=servicer,
+        state_id=state_id,
+        state=state,
+    ) is None

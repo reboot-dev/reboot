@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package rbt.v1alpha1.state_machines;
 
+import "google/protobuf/any.proto";
 import "google/protobuf/struct.proto";
 
 // A state machine: the lifecycle of a state type, declared as data.
@@ -373,4 +374,14 @@ message Status {
   // By the hierarchical state name of a state, that of the substate
   // it was last in.
   map<string, string> history = 2;
+
+  // Each event that an action generated and that has yet to be
+  // handled, the next one first. A state machine takes one transition
+  // per transaction, so an event waits here for the transaction that
+  // handles it.
+  repeated google.protobuf.Any queued_events = 3;
+
+  // Whether a task that takes the next transition is scheduled and
+  // has yet to run.
+  bool run_scheduled = 4;
 }

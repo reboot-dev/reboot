@@ -29,11 +29,13 @@ from reboot.protoc_gen_reboot_generic import (
     BaseService,
     BaseState,
     PluginSpecificData,
+    ProtoMethod,
     ProtoMethodOptions,
     ProtoType,
     RebootProtocPlugin,
     UserProtoError,
 )
+from reboot.settings import RUN_STATE_MACHINE_METHOD
 from reboot.state_machines.validation import (
     accept_of_on,
     calls,
@@ -145,6 +147,11 @@ class PythonState(BaseState):
     # cannot derive a schema from a protobuf class. Empty for an API
     # defined in pydantic, whose request is a model.
     proto_ui_request_fields: dict[str, dict[str, str]]
+    # Each method of the state that is of no RPC, so it cannot be
+    # called, but that is dispatched and run as a method of its kind
+    # is. For a state with a state machine, that is the transaction
+    # that takes the next transition of the state machine.
+    internal_methods: list[PythonMethod]
     # Whether the state has a state machine.
     has_state_machine: bool
     # For a state with a state machine, each method that a guard of the
@@ -528,6 +535,48 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                                 request_type,
                             )
 
+        internal_methods: list[PythonMethod] = []
+
+        if state_machine is not None:
+            internal_methods.append(
+                PythonMethod(
+                    proto=ProtoMethod(
+                        name=RUN_STATE_MACHINE_METHOD,
+                        full_name=(
+                            f"{state.proto.full_name}."
+                            f"{RUN_STATE_MACHINE_METHOD}"
+                        ),
+                        client_streaming=False,
+                        server_streaming=False,
+                        # The method is of no RPC.
+                        _descriptor=None,  # type: ignore[arg-type]
+                    ),
+                    options=PythonMethodOptions(
+                        proto=ProtoMethodOptions(
+                            kind="transaction",
+                            constructor=False,
+                            # Exclusive, since it changes where the
+                            # state machine is.
+                            exclusive=True,
+                            state_streaming=False,
+                            has_errors=False,
+                            description=None,
+                            mcp=None,
+                        ),
+                        errors={},
+                        pydantic_error_types=[],
+                        pydantic_error_field_details={},
+                    ),
+                    input_type="IMPORT_google_protobuf_empty_pb2_Empty",
+                    input_type_name="Empty",
+                    output_type="IMPORT_google_protobuf_empty_pb2_Empty",
+                    output_type_name="Empty",
+                    input_type_fields={},
+                    has_non_none_request=False,
+                    has_non_none_response=False,
+                ),
+            )
+
         return PythonState(
             proto=state.proto,
             services=[
@@ -542,6 +591,7 @@ class PythonRebootProtocPlugin(RebootProtocPlugin):
                             ui.request_message]
                     ) for ui in state.proto.uis if ui.request_message
             },
+            internal_methods=internal_methods,
             has_state_machine=state_machine is not None,
             state_machine_guards=state_machine_guards,
             state_machine_guard_errors=state_machine_guard_errors,

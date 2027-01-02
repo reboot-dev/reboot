@@ -23,6 +23,11 @@ together. #}
 {% set AUTO_CONSTRUCT_UNSPECIFIED = 0 %}
 {% set AUTO_CONSTRUCT_PER_USER_ID = 1 %}
 {% set AUTO_CONSTRUCT_PROTO_METHOD = "Create" %}
+{# Name of the transaction that a state type with a state machine has
+to take the next transition of the state machine. It is an internal
+method: one of no RPC, so it cannot be called. Must be the same as
+`RUN_STATE_MACHINE_METHOD` in `reboot/settings.py`. #}
+{% set RUN_STATE_MACHINE_METHOD = "__RunStateMachine__" %}
 {% set AUTO_CONSTRUCT_METHOD = "create" %}
 {% set SET_CLAIMS_PROTO_METHOD = "SetClaims" %}
 {% set SET_CLAIMS_METHOD = "set_claims" %}
@@ -469,7 +474,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
         # deserialized into the correct type.
         self.request_type_by_method_name: dict[str, type[IMPORT_google_protobuf_message.Message]] = {
             {% for service in state.services %}
-            {% for method in service.methods %}
+            {% for method in service.methods + (state.internal_methods if loop.first else []) %}
             '{{ method.proto.name }}': {{ method.input_type }},
             {% endfor %}
             {% endfor %}
@@ -883,7 +888,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
 
         {# NOTE: need to use 'namespace' so we can update it within the loop. #}
         {%- for service in state.services -%}
-        {%- for method in service.methods -%}
+        {%- for method in service.methods + (state.internal_methods if loop.first else []) -%}
         {%- if not (method.proto.server_streaming or method.proto.client_streaming) %}
         {%- if loop.first %}
         if '{{ method.proto.name }}' == task.method_name:
@@ -910,7 +915,32 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                     validating_effects=validating_effects,
                 ) as complete:
                     try:
-                        {% if method.options.proto.kind in ['reader', 'writer', 'transaction']:  %}
+                        {% if method in state.internal_methods and method.options.proto.kind != 'workflow' %}
+                        {# An internal method is of no RPC to call, so
+                        make the context that serving its RPC would
+                        have made, and run it with that. #}
+                        try:
+                            response = await self._{{ method.proto.name }}(
+                                IMPORT_typing.cast({{ method.input_type }}, task.request),
+                                self.create_context(
+                                    headers=IMPORT_reboot_aio_headers.Headers(
+                                        application_id=self.application_id,
+                                        state_ref=context._state_ref,
+                                        bearer_token=__internal_magic_token__,
+                                    ),
+                                    state_type_name=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+                                    method='{{ method.proto.name }}',
+                                    context_type=IMPORT_reboot_aio_contexts.{{ method.options.proto.kind | to_camel }}Context,
+                                    {% if method.options.proto.kind == 'transaction' %}
+                                    exclusive={{ method.options.proto.exclusive }},
+                                    {% endif %}
+                                ),
+                                validating_effects=False,
+                            )
+                        finally:
+                            # Back to the context of the task.
+                            IMPORT_reboot_aio_contexts.Context.set(context)
+                        {% elif method.options.proto.kind in ['reader', 'writer', 'transaction']:  %}
                         response = await ({{ state.proto.name }}WorkflowStub(
                             context=context,
                             state_ref=context._state_ref,
@@ -1043,7 +1073,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
 
     # {{ state.proto.name }} specific methods:
     {% for service in state.services %}
-    {% for method in service.methods %}
+    {% for method in service.methods + (state.internal_methods if loop.first else []) %}
     async def __{{ method.proto.name }}(
         self,
         context: IMPORT_reboot_aio_contexts.{{ method.options.proto.kind | to_camel }}Context,
@@ -1165,6 +1195,15 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 {{ method.output_type }},
                 accepted.response,
             ) if accepted.response is not None else {{ method.output_type }}()
+            {% elif method.proto.name == RUN_STATE_MACHINE_METHOD %}
+            # Take the next transition of the state machine.
+            state_machine._run_next(
+                servicer=self._servicer,
+                state_id=context.state_id,
+                state=typed_state,
+            )
+
+            response = {{ method.output_type }}()
             {% else %}
             response = (
                 await self._servicer._{{ method.proto.name }}(
@@ -1177,7 +1216,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             )
             {% endif %}
 
-            {% if state.has_state_machine and method.options.proto.kind in ['writer', 'transaction'] and method.proto.name not in state.state_machine_event_methods %}
+            {% if state.has_state_machine and method.options.proto.kind in ['writer', 'transaction'] and method.proto.name not in state.state_machine_event_methods and method.proto.name != RUN_STATE_MACHINE_METHOD %}
             state_machine._run(
                 servicer=self._servicer,
                 state_id=context.state_id,
@@ -1216,7 +1255,11 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             return {{ state.proto.name }}.{{ method.proto.name }}Effects(
                 state=state,
                 response=response,
+                {% if state.has_state_machine %}
+                tasks=context._tasks + state_machine._tasks,
+                {% else %}
                 tasks=context._tasks,
+                {% endif %}
                 _colocated_upserts=context._colocated_upserts,
                 {% if state.has_state_machine %}
                 state_machine_status=state_machine._status if state_machine._status_modified else None,
@@ -1249,7 +1292,10 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # NOTE: we don't log if we're a task as it will be logged
             # in `public/reboot/aio/internals/tasks_dispatcher.py` instead.
             aborted_type: IMPORT_typing.Optional[type] = None
+            {# An internal method is of no RPC, so it has no errors that it is declared to abort with. #}
+            {% if method not in state.internal_methods %}
             aborted_type = {{ state.proto.name }}.{{ method.proto.name }}Aborted
+            {% endif %}
             if isinstance(aborted, IMPORT_reboot.aio.aborted.SystemAborted):
                 # Not logging when within `node` as we already log there.
                 if IMPORT_reboot_nodejs_python.should_print_stacktrace():
@@ -1458,7 +1504,11 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
         async with self._state_manager.transactionally(
             context,
             self.tasks_dispatcher,
+            {% if method in state.internal_methods %}
+            aborted_type=None,
+            {% else %}
             aborted_type={{ state.proto.name }}.{{ method.proto.name }}Aborted,
+            {% endif %}
         ) as transaction:
         {% if method.options.proto.kind == 'reader' %}
             authorizer = self._maybe_authorize(
@@ -1578,6 +1628,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                         response=response,
                         {% if state.has_state_machine %}
                         state_machine_status=state_machine._status if state_machine._status_modified else None,
+                        tasks=state_machine._tasks or None,
                         {% endif %}
                     )
                 )
@@ -1587,6 +1638,8 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
         {% endif %}
     {% endif %}
 
+    {# What follows serves a method as an RPC, which an internal method is not. #}
+    {% if method not in state.internal_methods %}
     {% if not method.proto.server_streaming %}
     async def _schedule_{{ method.proto.name | to_camel }}(
         self,
@@ -1898,6 +1951,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
                 yield response
             {% endif %}
 
+    {% endif %}
     {% endfor %}
     {% endfor %}
     def _maybe_authorize(
@@ -3585,6 +3639,11 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             # Whether the method has changed `_status`.
             self._status_modified = False
 
+            # The task that takes the next transition, if the method
+            # has scheduled it. The effects of the method have it, so
+            # that it runs only if the method completes.
+            self._tasks: list[IMPORT_reboot_aio_tasks.TaskEffect] = []
+
         def _run(
             self,
             *,
@@ -3596,11 +3655,12 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
         ) -> IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted | IMPORT_reboot_state_machines_interpreter.Rejected]:
             """Runs the state machine of the state that has `state_id`,
             with the methods of
-            `servicer`, on `state` as the method has left it, until the
-            state machine has nothing left to do: the call of `method`
+            `servicer`, on `state` as the method has left it: it
+            starts if it has not started, and the call of `method`
             with `request`, if
-            there is one, is handled, and every transition that fires is
-            taken. Returns a `Rejected` if the call was
+            there is one, is handled, by at most one transition. A
+            task is scheduled to take the next one if there is
+            one. Returns a `Rejected` if the call was
             rejected, and then nothing has changed, an `Accepted` if it
             was accepted, and `None` if there is no call."""
             accepted: IMPORT_typing.Optional[IMPORT_reboot_state_machines_interpreter.Accepted] = None
@@ -3636,7 +3696,85 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 self._status = status
                 self._status_modified = True
 
+            self._maybe_schedule_run_next(
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+            )
+
             return accepted
+
+        def _run_next(
+            self,
+            *,
+            servicer: {{ state.proto.name }}BaseServicer,
+            state_id: str,
+            state: {{ state.proto.name }}.State,
+        ) -> None:
+            """Takes the next transition of the state machine of the
+            state that has `state_id`, if there is one, with the
+            methods of `servicer`, on `state`. A task is scheduled to
+            take the one after it if there is one."""
+            # The task that was scheduled is the one that is running.
+            status = rbt.v1alpha1.state_machines.state_machine_pb2.Status()
+            status.CopyFrom(self._status)
+            status.run_scheduled = False
+
+            status_after = IMPORT_reboot_state_machines_interpreter.run_next(
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+                status=status,
+            )
+
+            self._status = status_after if status_after is not None else status
+            self._status_modified = True
+
+            self._maybe_schedule_run_next(
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+            )
+
+        def _maybe_schedule_run_next(
+            self,
+            *,
+            servicer: {{ state.proto.name }}BaseServicer,
+            state_id: str,
+            state: {{ state.proto.name }}.State,
+        ) -> None:
+            """Schedules the task that takes the next transition of
+            the state machine, unless the state machine has settled
+            or the task is scheduled already."""
+            if self._status.run_scheduled:
+                return
+
+            if IMPORT_reboot_state_machines_interpreter.is_settled(
+                servicer=servicer,
+                state_id=state_id,
+                state=state,
+                status=self._status,
+            ):
+                return
+
+            self._tasks.append(
+                IMPORT_reboot_aio_tasks.TaskEffect(
+                    state_type=IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+                    state_ref=IMPORT_reboot_aio_types.StateRef.from_id(
+                        IMPORT_reboot_aio_types.StateTypeName('{{ state.proto.full_name }}'),
+                        IMPORT_reboot_aio_types.StateId(state_id),
+                    ),
+                    method_name='{{ RUN_STATE_MACHINE_METHOD }}',
+                    request=IMPORT_google_protobuf_empty_pb2_Empty(),
+                ),
+            )
+
+            status = rbt.v1alpha1.state_machines.state_machine_pb2.Status()
+            status.CopyFrom(self._status)
+            status.run_scheduled = True
+
+            self._status = status
+            self._status_modified = True
 
     # The state machine for the method that is being called in the
     # current asyncio context.
@@ -4184,6 +4322,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                                     ),
                                     {% if state.has_state_machine %}
                                     state_machine_status=state_machine._status if state_machine._status_modified else None,
+                                    tasks=state_machine._tasks or None,
                                     {% endif %}
                                 )
 

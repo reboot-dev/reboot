@@ -38,6 +38,7 @@ from reboot.options import (
 )
 from reboot.settings import (
     AUTO_CONSTRUCT_PROTO_METHOD,
+    RUN_STATE_MACHINE_METHOD,
     SET_CLAIMS_PROTO_METHOD,
 )
 from reboot.state_machines.validation import (
@@ -602,6 +603,16 @@ class RebootProtocPlugin(ProtocPlugin):
                 continue
 
             for rpc in service.methods:
+                # The name of the internal method that takes the next
+                # transition is reserved.
+                if rpc.name == RUN_STATE_MACHINE_METHOD:
+                    raise UserProtoError(
+                        f"'{state.full_name}' has a state machine, so the "
+                        f"RPC '{rpc.name}' of '{service_full_name}' must "
+                        "have another name; this one is reserved for the "
+                        "state machine.",
+                    )
+
                 # An RPC is a method by its name in snake case, which
                 # is how a state machine names a method.
                 rpc_method_name = to_snake(rpc.name)

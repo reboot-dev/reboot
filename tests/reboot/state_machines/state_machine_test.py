@@ -158,6 +158,15 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self) -> None:
         await self.rbt.stop()
 
+    async def until_closed(self) -> None:
+        """Returns once the order is `CLOSED`, which it is once the
+        transaction that takes the next transition has run."""
+        async for status, _ in self.order.reactively().StatusFromReader(
+            self.context,
+        ):
+            if status == CLOSED:
+                break
+
     async def test_constructing_state_starts_its_state_machine(self) -> None:
         self.assertEqual(OPEN, await self.order.StatusFromReader(self.context))
 
@@ -235,13 +244,12 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_when_transition_fires_for_change_of_writer(self) -> None:
         # `Cancel` makes the condition of the `when` transition of
-        # `OPEN` hold.
+        # `OPEN` hold. The transition is taken by a transaction of its
+        # own, once `Cancel` has returned.
         await self.order.Cancel(self.context)
 
-        self.assertEqual(
-            CLOSED,
-            await self.order.StatusFromReader(self.context),
-        )
+        await self.until_closed()
+
         # The `exit` of `OPEN`, the action of the transition, and then
         # the `entry` of `CLOSED`.
         self.assertEqual(
@@ -254,20 +262,15 @@ class StateMachineTest(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         await self.order.CancelInTransaction(self.context)
 
-        self.assertEqual(
-            CLOSED,
-            await self.order.StatusFromReader(self.context),
-        )
+        await self.until_closed()
 
     async def test_when_transition_fires_for_change_of_inline_writer(
         self,
     ) -> None:
         await (await self.order.spawn().CancelFromWorkflow(self.context))
 
-        self.assertEqual(
-            CLOSED,
-            await self.order.StatusFromReader(self.context),
-        )
+        await self.until_closed()
+
         # Once, however often the workflow ran.
         self.assertEqual(
             ["stop_reminders", "void", "send_receipt"],

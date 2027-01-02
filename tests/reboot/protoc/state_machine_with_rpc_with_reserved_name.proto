@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+import "rbt/v1alpha1/options.proto";
+import "tests/reboot/protoc/shared.proto";
+
+package tests.reboot.protoc;
+
+message Echo {
+  option (rbt.v1alpha1.state) = {
+  };
+  option (rbt.v1alpha1.state_machine) = {
+    initial: "QUIET"
+    states { idle { name: "QUIET" description: "Quiet" } }
+  };
+  Text last_message = 1;
+}
+
+service EchoMethods {
+  // TESTS: an RPC of a state with a state machine must not have the
+  //        name of the internal method that takes the next transition.
+  rpc __RunStateMachine__(Text) returns (Text) {
+    option (rbt.v1alpha1.method).writer = {
+    };
+  }
+}

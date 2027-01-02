@@ -468,9 +468,17 @@ class DoorTest(unittest.TestCase):
         )
 
         self.assertIsInstance(accepted_or_rejected, Accepted)
-        # Each is given the request as its model. The `Alarmed` that
-        # `count` returned as a model is handled, and `sound` is given
-        # it as a model.
+
+        # The next transition handles the `Alarmed` that `count`
+        # returned as a model.
+        state_machine._run_next(
+            servicer=servicer,
+            state_id="door",
+            state=state,
+        )
+
+        # Each is given the request as its model, and `sound` is given
+        # the `Alarmed` as a model.
         self.assertEqual(
             [
                 ("is_allowed", OpenRequest(by="ada")),
