@@ -1519,6 +1519,22 @@ class ValidationTest(unittest.TestCase):
             ],
         )
 
+    def test_the_name_of_a_state_is_in_screaming_snake_case(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "Waiting"
+            states { idle { name: "Waiting" description: "Waiting" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine has a state named 'Waiting', but a "
+                "state's name must be in screaming snake case, like "
+                "`PAID_IN_FULL`",
+            ],
+        )
+
     def test_the_name_of_a_substate_has_no_separator(self) -> None:
         state_machine = make_state_machine(
             """
@@ -3898,6 +3914,36 @@ class ValidationTest(unittest.TestCase):
         self.assertEqual(
             check_state_machine(state_machine),
             ["an `after` transition of state `PENDING` has no `name`"],
+        )
+
+    def test_the_name_of_an_after_is_in_screaming_snake_case(self) -> None:
+        state_machine = make_state_machine(
+            """
+            initial: "PENDING"
+            states {
+              idle {
+                name: "PENDING"
+                description: "Not handled yet"
+                transitions {
+                  after {
+                    name: "Expire"
+                    description: "Nobody paid"
+                    duration { seconds: 604800 }
+                    to: "EXPIRED"
+                  }
+                }
+              }
+            }
+            states { idle { name: "EXPIRED" description: "Expired" } }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "state `PENDING` has an `after` transition named 'Expire', "
+                "but its name must be in screaming snake case, like "
+                "`EXPIRE_SOON`",
+            ],
         )
 
     def test_the_name_of_an_after_is_unique_in_its_state(self) -> None:

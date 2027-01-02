@@ -169,6 +169,11 @@ def _hierarchical_state_names(
 # "is_paid_in_full".
 _SNAKE_CASE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 
+# A name in screaming snake case: words of capital letters and digits
+# that are joined by `_`, the first of which starts with a letter, as
+# in "PAID_IN_FULL".
+_SCREAMING_SNAKE_CASE = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)*")
+
 
 def _method_name_problem(method: str) -> Optional[str]:
     """Returns what is wrong with `method` as the name of a method of
@@ -412,6 +417,11 @@ def _check_state_names(
                 f"{subject} has a state named '{name}', but a state's "
                 f"name cannot contain `{_HIERARCHICAL_STATE_NAME_SEPARATOR}`",
             )
+        elif _SCREAMING_SNAKE_CASE.fullmatch(name) is None:
+            problems.append(
+                f"{subject} has a state named '{name}', but a state's "
+                "name must be in screaming snake case, like `PAID_IN_FULL`",
+            )
         if count > 1:
             problems.append(
                 f"{subject} has more than one state named '{name}'",
@@ -631,6 +641,13 @@ def _check_transitions(
                         f"named '{transition.after.name}'",
                     )
                 after_names.add(transition.after.name)
+                match = _SCREAMING_SNAKE_CASE.fullmatch(transition.after.name)
+                if transition.after.name and match is None:
+                    problems.append(
+                        f"{subject} has an `after` transition named "
+                        f"'{transition.after.name}', but its name must be in "
+                        "screaming snake case, like `EXPIRE_SOON`",
+                    )
                 if not transition.after.description.strip():
                     problems.append(
                         f"an `after` transition of {subject} has no "
