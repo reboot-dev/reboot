@@ -82,11 +82,23 @@ def rename_events(
                 # Only an `on` that an event triggers names an event.
                 if on.WhichOneof("trigger") == "event":
                     on.event.name = renamed(on.event.name)
-                actions = accept_of_on(on).actions
+                actions = list(accept_of_on(on).actions)
             elif transition.HasField("when"):
-                actions = transition.when.actions
+                actions = list(transition.when.actions)
+            elif transition.HasField("after"):
+                actions = list(transition.after.actions)
             else:
-                actions = transition.after.actions
+                until = transition.until
+                generates = [renamed(event) for event in until.generates]
+                del until.generates[:]
+                until.generates.extend(generates)
+                # The actions of every outcome.
+                actions = []
+                for outcome in until.outcomes:
+                    events = [renamed(event) for event in outcome.events]
+                    del outcome.events[:]
+                    outcome.events.extend(events)
+                    actions.extend(outcome.actions)
 
             for action in actions:
                 if action.HasField("call"):

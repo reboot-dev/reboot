@@ -452,12 +452,15 @@ def _check_transitions(
 ) -> list[str]:
     """Returns every problem with the transitions of `state` and of
     every state within it: each transition is an
-    `on` or a `when`, an `on` has an event and its guard, if it has
+    `on`, a `when`, an `after` or an `until`, an `on` has an event and
+    its guard, if it has
     one, names a method, a `when` has a description and a condition
     that names a method, each by a name that a method can have, each
     action of either is a `call` or a
     `generate`, and the `to` of either, if it has one, is the
-    hierarchical state name of a state. `hierarchical_state_name` is
+    hierarchical state name of a state. An `until` has a description,
+    a method and `generates`, and an outcome without a guard for each
+    event of those. `hierarchical_state_name` is
     that of `state`, and `all_hierarchical_state_names` are those of
     every state of the state machine."""
     # `subject` is what a message calls the state.
@@ -469,6 +472,9 @@ def _check_transitions(
 
     # The name of each `after` transition so far.
     after_names: set[str] = set()
+
+    # The method of each `until` transition so far.
+    until_methods: set[str] = set()
 
     for transition in transitions:
         match transition.WhichOneof("transition"):
@@ -692,10 +698,117 @@ def _check_transitions(
                                 f"{subject} is neither a `call` nor a "
                                 "`generate`",
                             )
+            case "until":
+                until = transition.until
+                if not until.description.strip():
+                    problems.append(
+                        f"an `until` transition of {subject} has no "
+                        "`description`",
+                    )
+                if not until.method:
+                    problems.append(
+                        f"an `until` transition of {subject} has no `method`",
+                    )
+                else:
+                    problem = _method_name_problem(until.method)
+                    if problem is not None:
+                        problems.append(
+                            f"an `until` transition of {subject} has the "
+                            f"method `{until.method}`, which {problem}",
+                        )
+                    # A state waits on a method once, and the method
+                    # tells the `until` transitions of a state apart.
+                    if until.method in until_methods:
+                        problems.append(
+                            f"{subject} has more than one `until` "
+                            f"transition with the method `{until.method}`",
+                        )
+                    until_methods.add(until.method)
+                if len(until.generates) == 0:
+                    problems.append(
+                        f"an `until` transition of {subject} has no "
+                        "`generates`",
+                    )
+                # Each event that an outcome without a guard has had so
+                # far: that outcome is always taken for the event.
+                events_always_taken: set[str] = set()
+                for outcome in until.outcomes:
+                    if len(outcome.events) == 0:
+                        problems.append(
+                            "an outcome of an `until` transition of "
+                            f"{subject} has no `events`",
+                        )
+                    for event in outcome.events:
+                        if event not in until.generates:
+                            problems.append(
+                                "an outcome of an `until` transition of "
+                                f"{subject} has the event `{event}`, which is "
+                                "not one of the `generates` of the transition",
+                            )
+                        elif event in events_always_taken:
+                            problems.append(
+                                "an outcome of an `until` transition of "
+                                f"{subject} has the event `{event}` and is "
+                                "never taken for it, because an outcome "
+                                "before it has the event and no `guard`",
+                            )
+                    if outcome.HasField("guard"):
+                        problems.extend(
+                            _check_guard(
+                                outcome.guard,
+                                subject=(
+                                    "an outcome of an `until` transition of "
+                                    f"{subject}"
+                                ),
+                            ),
+                        )
+                    else:
+                        events_always_taken.update(outcome.events)
+                    if not outcome.to:
+                        problems.append(
+                            "an outcome of an `until` transition of "
+                            f"{subject} has no `to`",
+                        )
+                    elif outcome.to not in all_hierarchical_state_names:
+                        problems.append(
+                            f"`to: \"{outcome.to}\"` of an outcome of an "
+                            f"`until` transition of {subject} is not the "
+                            "hierarchical state name of a state",
+                        )
+                    for action in outcome.actions:
+                        match action.WhichOneof("action"):
+                            case "call":
+                                for problem in _check_call(action.call):
+                                    problems.append(
+                                        "in an outcome of an `until` "
+                                        f"transition of {subject}: {problem}",
+                                    )
+                            case "generate":
+                                for problem in _check_generate(
+                                    action.generate,
+                                ):
+                                    problems.append(
+                                        "in an outcome of an `until` "
+                                        f"transition of {subject}: {problem}",
+                                    )
+                            case _:
+                                problems.append(
+                                    "an action of an outcome of an `until` "
+                                    f"transition of {subject} is neither a "
+                                    "`call` nor a `generate`",
+                                )
+                # Whatever the method returns, an outcome is taken.
+                for event in until.generates:
+                    if event not in events_always_taken:
+                        problems.append(
+                            f"an `until` transition of {subject} generates "
+                            f"the event `{event}`, but has no outcome "
+                            "without a `guard` for it",
+                        )
             case _:
                 problems.append(
                     f"a transition of {subject} is neither an `on`, a "
-                    "`when` nor an `after`",
+                    "`when`, an `after` nor an `until`",
                 )
 
     # A transition whose guard has `errors`, and a `reject` that has
@@ -1307,6 +1420,16 @@ def after_transitions(
             yield transition.after
 
 
+def until_transitions(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Until]:
+    """Yields every `until` transition of `state_machine` and of every
+    state within it."""
+    for transition in _transitions(state_machine):
+        if transition.WhichOneof("transition") == "until":
+            yield transition.until
+
+
 def _entry_calls(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
@@ -1360,6 +1483,18 @@ def _after_calls(
                 yield action.call
 
 
+def _until_calls(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Call]:
+    """Yields every `call` of `state_machine` and of every state within
+    it that is an action of an outcome of an `until` transition."""
+    for until in until_transitions(state_machine):
+        for outcome in until.outcomes:
+            for action in outcome.actions:
+                if action.WhichOneof("action") == "call":
+                    yield action.call
+
+
 def _factory_calls(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
@@ -1391,12 +1526,14 @@ def calls(
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
     """Yields every `call` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
-    `on`, a `when` or an `after` transition or of a factory."""
+    `on`, a `when` or an `after` transition, of an outcome of an
+    `until` transition or of a factory."""
     yield from _entry_calls(state_machine)
     yield from _exit_calls(state_machine)
     yield from _on_calls(state_machine)
     yield from _when_calls(state_machine)
     yield from _after_calls(state_machine)
+    yield from _until_calls(state_machine)
     yield from _factory_calls(state_machine)
 
 
@@ -1405,7 +1542,8 @@ def _generates(
 ) -> Iterator[state_machine_pb2.StateMachine.Generate]:
     """Yields every `generate` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
-    `on`, a `when` or an `after` transition or of a factory."""
+    `on`, a `when` or an `after` transition, of an outcome of an
+    `until` transition or of a factory."""
     for entry_action in _entry_actions(state_machine):
         if entry_action.WhichOneof("action") == "generate":
             yield entry_action.generate
@@ -1429,6 +1567,12 @@ def _generates(
             if action.WhichOneof("action") == "generate":
                 yield action.generate
 
+    for until in until_transitions(state_machine):
+        for outcome in until.outcomes:
+            for action in outcome.actions:
+                if action.WhichOneof("action") == "generate":
+                    yield action.generate
+
     for factory in state_machine.factories.methods:
         for action in factory.accept.actions:
             if action.WhichOneof("action") == "generate":
@@ -1437,9 +1581,12 @@ def _generates(
 
 def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the events of `state_machine`: each
-    event that it mentions, as the event of an `on` transition or as
-    one that it generates, is one of its `events`, and each event that it
-    generates is the event of an `on` transition."""
+    event that it mentions, as the event of an `on` transition, as one
+    that it generates or as one that the method of an `until`
+    transition returns, is one of its `events`, each event that it
+    generates is the event of an `on` transition, and no event that the
+    method of an `until` transition returns is also generated or the
+    event of an `on` transition."""
     problems: list[str] = []
 
     events_of_on_transitions = {
@@ -1460,7 +1607,16 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     events_of_on_transitions.discard("")
     generated_events.discard("")
 
-    mentioned_events = events_of_on_transitions | generated_events
+    # Each event that the method of an `until` transition may return.
+    events_of_until_transitions = {
+        event for until in until_transitions(state_machine)
+        for event in until.generates
+    }
+
+    mentioned_events = (
+        events_of_on_transitions | generated_events |
+        events_of_until_transitions
+    )
 
     for event in sorted(mentioned_events - set(state_machine.events)):
         problems.append(
@@ -1474,12 +1630,39 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             "`on` transition for it",
         )
 
+    # An event that the method of an `until` transition returns is
+    # handled by an outcome of that transition, and is never queued.
+    for event in sorted(events_of_until_transitions & generated_events):
+        problems.append(
+            f"the event `{event}` is one that an `until` transition "
+            "generates and also one that an action generates",
+        )
+    for event in sorted(
+        events_of_until_transitions & events_of_on_transitions,
+    ):
+        problems.append(
+            f"the event `{event}` is one that an `until` transition "
+            "generates and also the event of an `on` transition",
+        )
+
     return problems
+
+
+# Which of "a" and "an" comes before what names a method, in a
+# message.
+_A_OR_AN = {
+    "condition": "a",
+    "guard": "a",
+    "call": "a",
+    "response": "a",
+    "until": "an",
+}
 
 
 def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the methods of `state_machine`: no
-    method is named by two of a `condition`, a `guard` and a `call`,
+    method is named by two of a `condition`, a `guard`, a `call` and an
+    `until`,
     none of them is also an event method,
     and no method is named both by a `call` that is given an event and
     by one that is given none."""
@@ -1498,6 +1681,10 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     for factory in state_machine.factories.methods:
         if factory.HasField("guard"):
             all_inline_guards.extend(inline_guards(factory.guard))
+    for until in until_transitions(state_machine):
+        for outcome in until.outcomes:
+            if outcome.HasField("guard"):
+                all_inline_guards.extend(inline_guards(outcome.guard))
     guard_methods = {inline.method for inline in all_inline_guards}
     call_methods = {call.inline.method for call in calls(state_machine)}
     response_methods = {
@@ -1510,6 +1697,7 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         "guard": guard_methods,
         "call": call_methods,
         "response": response_methods,
+        "until": {until.method for until in until_transitions(state_machine)},
     }
 
     # A `condition`, a `guard`, a `call` or a `response` that has no
@@ -1518,11 +1706,13 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     for methods_named_the_same_way in methods.values():
         methods_named_the_same_way.discard("")
 
-    # Each two of "condition", "guard", "call" and "response", once.
+    # Each two of "condition", "guard", "call", "response" and "until",
+    # once.
     for one, other in itertools.combinations(methods, 2):
         for method in sorted(methods[one] & methods[other]):
             problems.append(
-                f"the method `{method}` is both a `{one}` and a `{other}`",
+                f"the method `{method}` is both {_A_OR_AN[one]} `{one}` and "
+                f"{_A_OR_AN[other]} `{other}`",
             )
 
     # A guard returns whether its transition may fire, or, with
@@ -1556,8 +1746,8 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             if method in other_methods:
                 problems.append(
                     "an `on` transition specifies a method named "
-                    f"`{method}` which conflicts with a `{other}` with the "
-                    "same name",
+                    f"`{method}` which conflicts with {_A_OR_AN[other]} "
+                    f"`{other}` with the same name",
                 )
 
     # A factory method is an RPC of the state type too, and it creates
@@ -1569,7 +1759,8 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             if method in other_methods:
                 problems.append(
                     f"a factory specifies a method named `{method}` which "
-                    f"conflicts with a `{other}` with the same name",
+                    f"conflicts with {_A_OR_AN[other]} `{other}` with the "
+                    "same name",
                 )
         if method in event_methods(state_machine):
             problems.append(
@@ -1605,6 +1796,21 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
                 "which is given the event, and a `call` of an `entry`, an "
                 "`exit`, or a `when` or an `after` transition, which is "
                 "given no event",
+            )
+    # A `call` of an outcome of an `until` transition is given the
+    # event that the method of the transition returned.
+    methods_given_event_of_until = {
+        call.inline.method for call in _until_calls(state_machine)
+    }
+    for method in sorted(
+        methods_given_event_of_until & methods_given_no_event,
+    ):
+        if method != "":
+            problems.append(
+                f"the method `{method}` is a `call` of an `until` "
+                "transition, which is given the event, and a `call` of an "
+                "`entry`, an `exit`, or a `when` or an `after` transition, "
+                "which is given no event",
             )
     for method in sorted(methods_given_request & methods_given_no_event):
         if method != "":
@@ -1813,6 +2019,9 @@ def _check_states_are_reachable(
                     case "after":
                         if transition.after.HasField("to"):
                             to_follow.append(transition.after.to)
+                    case "until":
+                        for outcome in transition.until.outcomes:
+                            to_follow.append(outcome.to)
 
     # A state is reachable if an `initial` or a `to` led to it or to a
     # state within it.

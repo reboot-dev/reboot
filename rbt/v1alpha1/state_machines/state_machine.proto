@@ -288,11 +288,43 @@ message StateMachine {
     bool resume = 6;
   }
 
+  // A transition that waits on other Reboot state: while the state
+  // that carries it is active, its method is run again each time
+  // state that it read changes, until it returns an event. That event
+  // is not queued: an outcome says what the transition then does.
+  message Until {
+    // What the transition does for events that the method returns.
+    message Outcome {
+      // The events. Required, and each is one of `generates`.
+      repeated string events = 1;
+      // A fact about the state and the event, as for an `On.Event`.
+      optional On.Event.Guard guard = 2;
+      // The state to go to, as for an `On.Event.Accept`. Required.
+      string to = 3;
+      repeated Action actions = 4;
+      // As for an `On.Event.Accept`.
+      bool resume = 5;
+    }
+
+    // What is waited for, such as "the payment settles". Required.
+    string description = 1;
+    // A function of other Reboot state, returning an event or nothing
+    // yet, that the state type's implementation provides. Required,
+    // and unique among the `until` transitions of its state.
+    string method = 2;
+    // Each event that the method may return. Required.
+    repeated string generates = 3;
+    // Tried in order for the event that the method returned: the first
+    // that has the event and whose guard, if any, holds is taken.
+    repeated Outcome outcomes = 4;
+  }
+
   message Transition {
     oneof transition {
       On on = 1;
       When when = 2;
       After after = 3;
+      Until until = 4;
     }
   }
 

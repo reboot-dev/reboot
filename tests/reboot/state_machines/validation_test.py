@@ -11,6 +11,33 @@ def make_state_machine(text: str) -> state_machine_pb2.StateMachine:
     return text_format.Parse(text, state_machine_pb2.StateMachine())
 
 
+def make_state_machine_with_transitions_of_charging(
+    transitions: str,
+) -> state_machine_pb2.StateMachine:
+    """Returns a state machine whose state `CHARGING` has
+    `transitions`, in the protobuf text format, and that also has the
+    final states `PAID` and `FAILED` and the events `shop.v1.Captured`
+    and `shop.v1.Declined`."""
+    return make_state_machine(
+        f"""
+        events: "shop.v1.Captured"
+        events: "shop.v1.Declined"
+        initial: "CHARGING"
+        states {{
+          idle {{
+            name: "CHARGING"
+            description: "Charging"
+            {transitions}
+          }}
+        }}
+        states {{ idle {{ name: "PAID" description: "Paid" final: true }} }}
+        states {{
+          idle {{ name: "FAILED" description: "Failed" final: true }}
+        }}
+        """,
+    )
+
+
 class ValidationTest(unittest.TestCase):
 
     def test_a_state_machine_without_states_has_no_problems(self) -> None:
@@ -382,7 +409,7 @@ class ValidationTest(unittest.TestCase):
         )
         self.assertEqual(check_state_machine(state_machine), [])
 
-    def test_a_transition_of_a_state_is_an_on_a_when_or_an_after(
+    def test_a_transition_of_a_state_is_an_on_a_when_an_after_or_an_until(
         self,
     ) -> None:
         state_machine = make_state_machine(
@@ -406,7 +433,7 @@ class ValidationTest(unittest.TestCase):
             check_state_machine(state_machine),
             [
                 "a transition of state `PENDING` is neither an `on`, a "
-                "`when` nor an `after`"
+                "`when`, an `after` nor an `until`"
             ],
         )
 
@@ -4206,6 +4233,571 @@ class ValidationTest(unittest.TestCase):
             check_state_machine(state_machine),
             [
                 "the method `release` is a `call` of an `on` transition, "
+                "which is given the event, and a `call` of an `entry`, an "
+                "`exit`, or a `when` or an `after` transition, which is "
+                "given no event",
+            ],
+        )
+
+
+    def test_an_until_transition_has_no_problems(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes {
+                  events: "shop.v1.Captured"
+                  guard {
+                    description: "In full"
+                    inline { method: "is_in_full" }
+                  }
+                  to: "PAID"
+                  actions {
+                    call { description: "Thank" inline { method: "thank" } }
+                  }
+                }
+                outcomes {
+                  events: "shop.v1.Captured"
+                  events: "shop.v1.Declined"
+                  to: "FAILED"
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_an_until_of_a_state_has_a_description(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+              }
+            }
+            transitions {
+              until {
+                description: "The payment fails"
+                method: "payment_failed"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["an `until` transition of state `CHARGING` has no `description`"],
+        )
+
+    def test_an_until_of_a_state_has_a_method(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["an `until` transition of state `CHARGING` has no `method`"],
+        )
+
+    def test_the_method_of_an_until_is_in_snake_case(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "paymentSettled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `until` transition of state `CHARGING` has the method "
+                "`paymentSettled`, which is not in snake case, as "
+                "`is_paid_in_full` is",
+            ],
+        )
+
+    def test_the_method_of_an_until_is_unique_in_its_state(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment is captured"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+              }
+            }
+            transitions {
+              until {
+                description: "The payment is declined"
+                method: "payment_settled"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "state `CHARGING` has more than one `until` transition with "
+                "the method `payment_settled`",
+            ],
+        )
+
+    def test_an_until_of_a_state_has_generates(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+              }
+            }
+            transitions {
+              until {
+                description: "The payment is over"
+                method: "payment_is_over"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["an `until` transition of state `CHARGING` has no `generates`"],
+        )
+
+    def test_an_outcome_of_an_until_has_events(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { to: "PAID" }
+                outcomes {
+                  events: "shop.v1.Captured"
+                  events: "shop.v1.Declined"
+                  to: "FAILED"
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of an `until` transition of state `CHARGING` has "
+                "no `events`",
+            ],
+        )
+
+    def test_an_event_of_an_outcome_is_one_the_until_generates(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of an `until` transition of state `CHARGING` has "
+                "the event `shop.v1.Declined`, which is not one of the "
+                "`generates` of the transition",
+            ],
+        )
+
+    def test_each_event_of_an_until_has_an_outcome_without_a_guard(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes {
+                  events: "shop.v1.Captured"
+                  guard {
+                    description: "In full"
+                    inline { method: "is_in_full" }
+                  }
+                  to: "PAID"
+                }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `until` transition of state `CHARGING` generates the "
+                "event `shop.v1.Captured`, but has no outcome without a "
+                "`guard` for it",
+            ],
+        )
+
+    def test_nothing_comes_after_an_outcome_without_a_guard_for_an_event(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes {
+                  events: "shop.v1.Captured"
+                  events: "shop.v1.Declined"
+                  to: "FAILED"
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of an `until` transition of state `CHARGING` has "
+                "the event `shop.v1.Captured` and is never taken for it, "
+                "because an outcome before it has the event and no `guard`",
+            ],
+        )
+
+    def test_an_outcome_of_an_until_has_a_to(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" }
+              }
+            }
+            transitions {
+              until {
+                description: "The payment fails"
+                method: "payment_failed"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of an `until` transition of state `CHARGING` has "
+                "no `to`",
+            ],
+        )
+
+    def test_a_to_of_an_outcome_of_an_until_is_a_state(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PIAD" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "`to: \"PIAD\"` of an outcome of an `until` transition of "
+                "state `CHARGING` is not the hierarchical state name of a "
+                "state",
+            ],
+        )
+
+    def test_a_guard_of_an_outcome_of_an_until_has_a_description(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes {
+                  events: "shop.v1.Captured"
+                  guard { inline { method: "is_in_full" } }
+                  to: "PAID"
+                }
+                outcomes {
+                  events: "shop.v1.Captured"
+                  events: "shop.v1.Declined"
+                  to: "FAILED"
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `guard` of an outcome of an `until` transition of state "
+                "`CHARGING` has no `description`",
+            ],
+        )
+
+    def test_a_call_of_an_outcome_of_an_until_has_a_description(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes {
+                  events: "shop.v1.Captured"
+                  to: "PAID"
+                  actions { call { inline { method: "thank" } } }
+                }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "in an outcome of an `until` transition of state `CHARGING`: "
+                "the `call` has no `description`",
+            ],
+        )
+
+    def test_an_event_that_an_until_generates_is_one_of_the_events(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Refunded"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Refunded" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine mentions the event `shop.v1.Refunded`, "
+                "which is not one of its `events`",
+            ],
+        )
+
+    def test_an_event_that_an_until_generates_is_not_one_an_action_generates(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            entry { actions { generate { event: "shop.v1.Declined" } } }
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine generates the event `shop.v1.Declined`, "
+                "but has no `on` transition for it",
+                "the event `shop.v1.Declined` is one that an `until` "
+                "transition generates and also one that an action generates",
+            ],
+        )
+
+    def test_an_event_that_an_until_generates_has_no_on_transition(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              on { event { name: "shop.v1.Declined" accept { to: "FAILED" } } }
+            }
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the event `shop.v1.Declined` is one that an `until` "
+                "transition generates and also the event of an `on` "
+                "transition",
+            ],
+        )
+
+    def test_the_method_of_an_until_is_not_also_a_call(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes {
+                  events: "shop.v1.Captured"
+                  to: "PAID"
+                  actions {
+                    call {
+                      description: "Settle"
+                      inline { method: "payment_settled" }
+                    }
+                  }
+                }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            ["the method `payment_settled` is both a `call` and an `until`"],
+        )
+
+    def test_the_method_of_an_until_is_not_also_an_event_method(self) -> None:
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            transitions {
+              on {
+                method { name: "payment_settled" accept { to: "PAID" } }
+              }
+            }
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes { events: "shop.v1.Captured" to: "PAID" }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `on` transition specifies a method named "
+                "`payment_settled` which conflicts with an `until` with the "
+                "same name",
+            ],
+        )
+
+    def test_a_call_of_an_outcome_of_an_until_is_given_the_event(
+        self,
+    ) -> None:
+        # `record` is an action of an outcome of an `until`, which is
+        # given the event, and an `entry`, which is given no event.
+        state_machine = make_state_machine_with_transitions_of_charging(
+            """
+            entry {
+              actions {
+                call { description: "Record" inline { method: "record" } }
+              }
+            }
+            transitions {
+              until {
+                description: "The payment settles"
+                method: "payment_settled"
+                generates: "shop.v1.Captured"
+                generates: "shop.v1.Declined"
+                outcomes {
+                  events: "shop.v1.Captured"
+                  to: "PAID"
+                  actions {
+                    call { description: "Record" inline { method: "record" } }
+                  }
+                }
+                outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `record` is a `call` of an `until` transition, "
                 "which is given the event, and a `call` of an `entry`, an "
                 "`exit`, or a `when` or an `after` transition, which is "
                 "given no event",

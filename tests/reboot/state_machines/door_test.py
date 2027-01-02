@@ -353,6 +353,58 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             list(state_type.state_machine.events),
         )
 
+    def test_event_of_until_is_renamed(self) -> None:
+        state_machine = text_format.Parse(
+            """
+            events: "door_test.Closed"
+            initial: "OPEN"
+            states {
+              idle {
+                name: "OPEN"
+                description: "The door is open"
+                transitions {
+                  until {
+                    description: "The wind shuts it"
+                    method: "wind_shut_it"
+                    generates: "door_test.Closed"
+                    outcomes {
+                      events: "door_test.Closed"
+                      to: "SHUT"
+                      actions {
+                        call {
+                          description: "Ring"
+                          inline {
+                            method: "ring"
+                            generates: "door_test.Closed"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            states { idle { name: "SHUT" description: "The door is shut" } }
+            """,
+            state_machine_pb2.StateMachine(),
+        )
+
+        renamed_state_machine = rename_events(
+            state_machine,
+            lambda event: {"door_test.Closed": "door_api.Closed"}[event],
+        )
+
+        # Everywhere that the `until` names the event.
+        (transition,) = renamed_state_machine.states[0].idle.transitions
+        (outcome,) = transition.until.outcomes
+        (action,) = outcome.actions
+        self.assertEqual(["door_api.Closed"], transition.until.generates)
+        self.assertEqual(["door_api.Closed"], outcome.events)
+        self.assertEqual(
+            ["door_api.Closed"],
+            action.call.inline.generates,
+        )
+
     def test_error_that_is_named_as_model_is_reexported_is_renamed(
         self,
     ) -> None:
