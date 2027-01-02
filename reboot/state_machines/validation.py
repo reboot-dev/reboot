@@ -45,6 +45,53 @@ def make_hierarchical_state_name(
     )
 
 
+def maybe_activity_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> Optional[state_machine_pb2.StateMachine.Activity.Read |
+              state_machine_pb2.StateMachine.Activity.Write]:
+    """Returns the read activity or the write activity of `state`, or
+    `None` if `state` is not an `activity` or is one that is neither."""
+    if state.WhichOneof("kind") != "activity":
+        return None
+    # Within an `interruptible` an `activity` is a read activity.
+    if isinstance(
+        state,
+        state_machine_pb2.StateMachine.Interruptible.State,
+    ):
+        return state.activity
+    match state.activity.WhichOneof("kind"):
+        case "read":
+            return state.activity.read
+        case "write":
+            return state.activity.write
+        case _:
+            return None
+
+
+def _kind_of(
+    state: (
+        state_machine_pb2.StateMachine.Interruptible.State |
+        state_machine_pb2.StateMachine.Uninterruptible.State
+    ),
+) -> Optional[state_machine_pb2.StateMachine.Idle |
+              state_machine_pb2.StateMachine.Interruptible |
+              state_machine_pb2.StateMachine.Uninterruptible |
+              state_machine_pb2.StateMachine.Activity.Read |
+              state_machine_pb2.StateMachine.Activity.Write]:
+    """Returns what `state` is as its kind, which holds its name, its
+    description, its `entry` and its `exit`, or `None` if it has no
+    kind. For an `activity` that is its read or its write activity."""
+    kind = state.WhichOneof("kind")
+    if kind is None:
+        return None
+    if kind == "activity":
+        return maybe_activity_of(state)
+    return getattr(state, kind)
+
+
 def name_of(
     state: (
         state_machine_pb2.StateMachine.Interruptible.State |
@@ -52,8 +99,8 @@ def name_of(
     ),
 ) -> str:
     """Returns the name of `state`, which its kind holds."""
-    kind = state.WhichOneof("kind")
-    return getattr(state, kind).name if kind is not None else ""
+    kind = _kind_of(state)
+    return kind.name if kind is not None else ""
 
 
 def entry_of(
@@ -63,10 +110,10 @@ def entry_of(
     ),
 ) -> state_machine_pb2.StateMachine.Entry:
     """Returns the `entry` of `state`, which its kind holds."""
-    kind = state.WhichOneof("kind")
+    kind = _kind_of(state)
     if kind is None:
         return state_machine_pb2.StateMachine.Entry()
-    return getattr(state, kind).entry
+    return kind.entry
 
 
 def exit_of(
@@ -76,10 +123,10 @@ def exit_of(
     ),
 ) -> state_machine_pb2.StateMachine.Exit:
     """Returns the `exit` of `state`, which its kind holds."""
-    kind = state.WhichOneof("kind")
+    kind = _kind_of(state)
     if kind is None:
         return state_machine_pb2.StateMachine.Exit()
-    return getattr(state, kind).exit
+    return kind.exit
 
 
 def substates_of(
@@ -117,10 +164,13 @@ def transitions_of(
     ),
 ) -> Sequence[state_machine_pb2.StateMachine.Transition]:
     """Returns the transitions of `state` itself. An `uninterruptible`
-    state has none."""
+    state has none, and neither has a write activity."""
     kind = state.WhichOneof("kind")
     if kind in ("idle", "interruptible"):
         return getattr(state, kind).transitions
+    activity = maybe_activity_of(state)
+    if isinstance(activity, state_machine_pb2.StateMachine.Activity.Read):
+        return activity.transitions
     return []
 
 
@@ -274,6 +324,17 @@ def _check_initial(
     # on what it is within. However many substates have no kind, that
     # is one problem.
     for substate in substates:
+        if (
+            substate.WhichOneof("kind") == "activity" and
+            maybe_activity_of(substate) is None
+        ):
+            problems.append(
+                f"{subject} has an `activity` that is neither a `read` nor "
+                "a `write`",
+            )
+            break
+
+    for substate in substates:
         if substate.WhichOneof("kind") is None:
             kinds = [
                 f"an `{field.name}`"
@@ -288,7 +349,7 @@ def _check_initial(
     substate_names = [
         name_of(substate)
         for substate in substates
-        if substate.WhichOneof("kind") is not None
+        if _kind_of(substate) is not None
     ]
     if len(substate_names) == 0:
         if initial:
@@ -337,12 +398,12 @@ def _check_state_descriptions(
     for hierarchical_state_name, state in (
         states_by_hierarchical_state_name(state_machine).items()
     ):
-        kind = state.WhichOneof("kind")
+        kind = _kind_of(state)
         # A state with no kind or no name is reported as that, and
         # there is no name to call it by here.
         if kind is None or not name_of(state):
             continue
-        if not getattr(state, kind).description.strip():
+        if not kind.description.strip():
             problems.append(
                 f"state `{hierarchical_state_name}` has no `description`",
             )
@@ -399,7 +460,7 @@ def _check_state_names(
     count_by_name: dict[str, int] = {}
     for substate in substates:
         # A substate with no kind has no name to check.
-        if substate.WhichOneof("kind") is None:
+        if _kind_of(substate) is None:
             continue
         name = name_of(substate)
         count_by_name[name] = count_by_name.get(name, 0) + 1
@@ -847,6 +908,266 @@ def _check_transitions(
                 all_hierarchical_state_names=all_hierarchical_state_names,
             ),
         )
+
+    return problems
+
+
+def _check_actions(
+    actions: Iterable[state_machine_pb2.StateMachine.Action],
+    *,
+    subject: str,
+) -> list[str]:
+    """Returns every problem with `actions`: each is a `call` or a
+    `generate`. `subject` is what a message calls what has them."""
+    problems: list[str] = []
+
+    for action in actions:
+        match action.WhichOneof("action"):
+            case "call":
+                for problem in _check_call(action.call):
+                    problems.append(f"in {subject}: {problem}")
+            case "generate":
+                for problem in _check_generate(action.generate):
+                    problems.append(f"in {subject}: {problem}")
+            case _:
+                problems.append(
+                    f"an action of {subject} is neither a `call` nor a "
+                    "`generate`",
+                )
+
+    return problems
+
+
+def _check_failed_or_interrupted(
+    failed_or_interrupted: (
+        state_machine_pb2.StateMachine.Activity.Failed |
+        state_machine_pb2.StateMachine.Activity.Write.AtMostOnce.Interrupted
+    ),
+    *,
+    subject: str,
+    all_hierarchical_state_names: frozenset[str],
+) -> list[str]:
+    """Returns every problem with the `failed` or the `interrupted` of
+    an activity: it has a `to`, which is the hierarchical state name of
+    a state, and each action of it is a `call` or a `generate`.
+    `subject` is what a message calls it."""
+    problems: list[str] = []
+
+    if not failed_or_interrupted.to:
+        problems.append(f"{subject} has no `to`")
+    elif failed_or_interrupted.to not in all_hierarchical_state_names:
+        problems.append(
+            f"`to: \"{failed_or_interrupted.to}\"` of {subject} is not the "
+            "hierarchical state name of a state",
+        )
+    problems.extend(
+        _check_actions(failed_or_interrupted.actions, subject=subject),
+    )
+
+    return problems
+
+
+def _check_retries(
+    read_or_at_least_once: (
+        state_machine_pb2.StateMachine.Activity.Read |
+        state_machine_pb2.StateMachine.Activity.Write.AtLeastOnce
+    ),
+    *,
+    subject: str,
+) -> list[str]:
+    """Returns every problem with the `retries` of a read activity or
+    of the `at_least_once` of a write activity: it is written.
+    `subject` is what a message calls the activity."""
+    # No default: with 0, an activity fails that one more attempt
+    # might have saved, so that has to be written.
+    if not read_or_at_least_once.HasField("retries"):
+        return [f"{subject} has no `retries`: write `retries: 0` for none"]
+
+    return []
+
+
+def _check_skip_effect_validation_reason(
+    read_or_at_least_once: (
+        state_machine_pb2.StateMachine.Activity.Read |
+        state_machine_pb2.StateMachine.Activity.Write.AtLeastOnce
+    ),
+    *,
+    subject: str,
+) -> list[str]:
+    """Returns every problem with the `skip_effect_validation_reason`
+    of a read activity or of the `at_least_once` of a write activity:
+    one that is written is not empty. `subject` is what a message
+    calls the activity."""
+    if (
+        read_or_at_least_once.HasField("skip_effect_validation_reason") and
+        not read_or_at_least_once.skip_effect_validation_reason.strip()
+    ):
+        return [f"the `skip_effect_validation_reason` of {subject} is empty"]
+
+    return []
+
+
+def _check_activities(
+    state_machine: state_machine_pb2.StateMachine,
+    *,
+    all_hierarchical_state_names: frozenset[str],
+) -> list[str]:
+    """Returns every problem with the activity of each state of
+    `state_machine` that has one: it has a method, by a name that a
+    method can have, `generates`, an outcome without a guard for each
+    event of those, and a `failed`. A read activity and an at least
+    once write activity say their `retries`. A write activity has a
+    `per_attempt_timeout` and says whether it is at least once or at
+    most once, and an at most once one has an `interrupted`.
+    `all_hierarchical_state_names` are those of every state of the
+    state machine."""
+    problems: list[str] = []
+
+    for hierarchical_state_name, state in (
+        states_by_hierarchical_state_name(state_machine).items()
+    ):
+        activity = maybe_activity_of(state)
+        if activity is None:
+            continue
+
+        # `subject` is what a message calls the activity.
+        subject = f"the activity of state `{hierarchical_state_name}`"
+
+        if not activity.method:
+            problems.append(f"{subject} has no `method`")
+        else:
+            problem = _method_name_problem(activity.method)
+            if problem is not None:
+                problems.append(
+                    f"{subject} has the method `{activity.method}`, which "
+                    f"{problem}",
+                )
+
+        if len(activity.generates) == 0:
+            problems.append(f"{subject} has no `generates`")
+
+        # Each event that an outcome without a guard has had so far:
+        # that outcome is always taken for the event.
+        events_always_taken: set[str] = set()
+        for outcome in activity.outcomes:
+            if len(outcome.events) == 0:
+                problems.append(f"an outcome of {subject} has no `events`")
+            for event in outcome.events:
+                if event not in activity.generates:
+                    problems.append(
+                        f"an outcome of {subject} has the event `{event}`, "
+                        "which is not one of the `generates` of the activity",
+                    )
+                elif event in events_always_taken:
+                    problems.append(
+                        f"an outcome of {subject} has the event `{event}` "
+                        "and is never taken for it, because an outcome "
+                        "before it has the event and no `guard`",
+                    )
+            if outcome.HasField("guard"):
+                problems.extend(
+                    _check_guard(
+                        outcome.guard,
+                        subject=f"an outcome of {subject}",
+                    ),
+                )
+            else:
+                events_always_taken.update(outcome.events)
+            if not outcome.to:
+                problems.append(f"an outcome of {subject} has no `to`")
+            elif outcome.to not in all_hierarchical_state_names:
+                problems.append(
+                    f"`to: \"{outcome.to}\"` of an outcome of {subject} is "
+                    "not the hierarchical state name of a state",
+                )
+            problems.extend(
+                _check_actions(
+                    outcome.actions,
+                    subject=f"an outcome of {subject}",
+                ),
+            )
+        # Whatever the method returns, an outcome is taken.
+        for event in activity.generates:
+            if event not in events_always_taken:
+                problems.append(
+                    f"{subject} generates the event `{event}`, but has no "
+                    "outcome without a `guard` for it",
+                )
+
+        if not activity.HasField("failed"):
+            problems.append(f"{subject} has no `failed`")
+        else:
+            problems.extend(
+                _check_failed_or_interrupted(
+                    activity.failed,
+                    subject=f"the `failed` of {subject}",
+                    all_hierarchical_state_names=all_hierarchical_state_names,
+                ),
+            )
+
+        if isinstance(
+            activity,
+            state_machine_pb2.StateMachine.Activity.Read,
+        ):
+            problems.extend(_check_retries(activity, subject=subject))
+            problems.extend(
+                _check_skip_effect_validation_reason(
+                    activity,
+                    subject=subject,
+                ),
+            )
+            if (
+                activity.HasField("per_attempt_timeout") and
+                activity.per_attempt_timeout.ToTimedelta() <= timedelta()
+            ):
+                problems.append(
+                    f"the `per_attempt_timeout` of {subject} must be more "
+                    "than zero",
+                )
+            continue
+
+        # A write activity.
+        if not activity.HasField("per_attempt_timeout"):
+            problems.append(
+                f"{subject} is a write activity and has no "
+                "`per_attempt_timeout`",
+            )
+        elif activity.per_attempt_timeout.ToTimedelta() <= timedelta():
+            problems.append(
+                f"the `per_attempt_timeout` of {subject} must be more than "
+                "zero",
+            )
+        match activity.WhichOneof("attempts"):
+            case "at_least_once":
+                problems.extend(
+                    _check_retries(activity.at_least_once, subject=subject),
+                )
+                problems.extend(
+                    _check_skip_effect_validation_reason(
+                        activity.at_least_once,
+                        subject=subject,
+                    ),
+                )
+            case "at_most_once":
+                if not activity.at_most_once.HasField("interrupted"):
+                    problems.append(
+                        f"{subject} is at most once and has no `interrupted`",
+                    )
+                else:
+                    problems.extend(
+                        _check_failed_or_interrupted(
+                            activity.at_most_once.interrupted,
+                            subject=f"the `interrupted` of {subject}",
+                            all_hierarchical_state_names=(
+                                all_hierarchical_state_names
+                            ),
+                        ),
+                    )
+            case _:
+                problems.append(
+                    f"{subject} is a write activity and is neither "
+                    "`at_least_once` nor `at_most_once`",
+                )
 
     return problems
 
@@ -1430,6 +1751,42 @@ def until_transitions(
             yield transition.until
 
 
+def activities(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Activity.Read |
+              state_machine_pb2.StateMachine.Activity.Write]:
+    """Yields the activity of every state of `state_machine` that has
+    one."""
+    for state in _states_and_substates(state_machine.states):
+        activity = maybe_activity_of(state)
+        if activity is not None:
+            yield activity
+
+
+def _activity_outcome_actions(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Action]:
+    """Yields every action of every outcome of every activity of
+    `state_machine`."""
+    for activity in activities(state_machine):
+        for outcome in activity.outcomes:
+            yield from outcome.actions
+
+
+def _activity_failed_and_interrupted_actions(
+    state_machine: state_machine_pb2.StateMachine,
+) -> Iterator[state_machine_pb2.StateMachine.Action]:
+    """Yields every action of the `failed` and of the `interrupted` of
+    every activity of `state_machine`."""
+    for activity in activities(state_machine):
+        yield from activity.failed.actions
+        if isinstance(
+            activity,
+            state_machine_pb2.StateMachine.Activity.Write,
+        ):
+            yield from activity.at_most_once.interrupted.actions
+
+
 def _entry_calls(
     state_machine: state_machine_pb2.StateMachine,
 ) -> Iterator[state_machine_pb2.StateMachine.Call]:
@@ -1527,13 +1884,19 @@ def calls(
     """Yields every `call` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
     `on`, a `when` or an `after` transition, of an outcome of an
-    `until` transition or of a factory."""
+    `until` transition, of an activity or of a factory."""
     yield from _entry_calls(state_machine)
     yield from _exit_calls(state_machine)
     yield from _on_calls(state_machine)
     yield from _when_calls(state_machine)
     yield from _after_calls(state_machine)
     yield from _until_calls(state_machine)
+    for action in itertools.chain(
+        _activity_outcome_actions(state_machine),
+        _activity_failed_and_interrupted_actions(state_machine),
+    ):
+        if action.WhichOneof("action") == "call":
+            yield action.call
     yield from _factory_calls(state_machine)
 
 
@@ -1543,7 +1906,7 @@ def _generates(
     """Yields every `generate` of `state_machine` and of every state within
     it: each one that is an `entry`, an `exit`, or an action of an
     `on`, a `when` or an `after` transition, of an outcome of an
-    `until` transition or of a factory."""
+    `until` transition, of an activity or of a factory."""
     for entry_action in _entry_actions(state_machine):
         if entry_action.WhichOneof("action") == "generate":
             yield entry_action.generate
@@ -1573,6 +1936,13 @@ def _generates(
                 if action.WhichOneof("action") == "generate":
                     yield action.generate
 
+    for action in itertools.chain(
+        _activity_outcome_actions(state_machine),
+        _activity_failed_and_interrupted_actions(state_machine),
+    ):
+        if action.WhichOneof("action") == "generate":
+            yield action.generate
+
     for factory in state_machine.factories.methods:
         for action in factory.accept.actions:
             if action.WhichOneof("action") == "generate":
@@ -1583,10 +1953,10 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the events of `state_machine`: each
     event that it mentions, as the event of an `on` transition, as one
     that it generates or as one that the method of an `until`
-    transition returns, is one of its `events`, each event that it
-    generates is the event of an `on` transition, and no event that the
-    method of an `until` transition returns is also generated or the
-    event of an `on` transition."""
+    transition or of an activity returns, is one of its `events`, each
+    event that it generates is the event of an `on` transition, and no
+    event that the method of an `until` transition or of an activity
+    returns is also generated or the event of an `on` transition."""
     problems: list[str] = []
 
     events_of_on_transitions = {
@@ -1613,9 +1983,15 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         for event in until.generates
     }
 
+    # Each event that the method of an activity may return.
+    events_of_activities = {
+        event for activity in activities(state_machine)
+        for event in activity.generates
+    }
+
     mentioned_events = (
         events_of_on_transitions | generated_events |
-        events_of_until_transitions
+        events_of_until_transitions | events_of_activities
     )
 
     for event in sorted(mentioned_events - set(state_machine.events)):
@@ -1645,6 +2021,19 @@ def _check_events(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             "generates and also the event of an `on` transition",
         )
 
+    # An event that the method of an activity returns is handled by an
+    # outcome of that activity, and is never queued.
+    for event in sorted(events_of_activities & generated_events):
+        problems.append(
+            f"the event `{event}` is one that an activity generates and "
+            "also one that an action generates",
+        )
+    for event in sorted(events_of_activities & events_of_on_transitions):
+        problems.append(
+            f"the event `{event}` is one that an activity generates and "
+            "also the event of an `on` transition",
+        )
+
     return problems
 
 
@@ -1656,13 +2045,14 @@ _A_OR_AN = {
     "call": "a",
     "response": "a",
     "until": "an",
+    "activity": "an",
 }
 
 
 def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     """Returns every problem with the methods of `state_machine`: no
-    method is named by two of a `condition`, a `guard`, a `call` and an
-    `until`,
+    method is named by two of a `condition`, a `guard`, a `call`, an
+    `until` and an activity,
     none of them is also an event method,
     and no method is named both by a `call` that is given an event and
     by one that is given none."""
@@ -1685,6 +2075,12 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         for outcome in until.outcomes:
             if outcome.HasField("guard"):
                 all_inline_guards.extend(inline_guards(outcome.guard))
+    for activity in activities(state_machine):
+        for activity_outcome in activity.outcomes:
+            if activity_outcome.HasField("guard"):
+                all_inline_guards.extend(
+                    inline_guards(activity_outcome.guard),
+                )
     guard_methods = {inline.method for inline in all_inline_guards}
     call_methods = {call.inline.method for call in calls(state_machine)}
     response_methods = {
@@ -1698,6 +2094,9 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
         "call": call_methods,
         "response": response_methods,
         "until": {until.method for until in until_transitions(state_machine)},
+        "activity": {
+            activity.method for activity in activities(state_machine)
+        },
     }
 
     # A `condition`, a `guard`, a `call` or a `response` that has no
@@ -1706,8 +2105,8 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
     for methods_named_the_same_way in methods.values():
         methods_named_the_same_way.discard("")
 
-    # Each two of "condition", "guard", "call", "response" and "until",
-    # once.
+    # Each two of "condition", "guard", "call", "response", "until" and
+    # "activity", once.
     for one, other in itertools.combinations(methods, 2):
         for method in sorted(methods[one] & methods[other]):
             problems.append(
@@ -1809,6 +2208,23 @@ def _check_methods(state_machine: state_machine_pb2.StateMachine) -> list[str]:
             problems.append(
                 f"the method `{method}` is a `call` of an `until` "
                 "transition, which is given the event, and a `call` of an "
+                "`entry`, an `exit`, or a `when` or an `after` transition, "
+                "which is given no event",
+            )
+    # A `call` of an outcome of an activity is given the event that
+    # the method of the activity returned.
+    methods_given_event_of_activity = {
+        action.call.inline.method
+        for action in _activity_outcome_actions(state_machine)
+        if action.WhichOneof("action") == "call"
+    }
+    for method in sorted(
+        methods_given_event_of_activity & methods_given_no_event,
+    ):
+        if method != "":
+            problems.append(
+                f"the method `{method}` is a `call` of an outcome of an "
+                "activity, which is given the event, and a `call` of an "
                 "`entry`, an `exit`, or a `when` or an `after` transition, "
                 "which is given no event",
             )
@@ -1948,8 +2364,8 @@ def _check_states_are_reachable(
     """Returns every problem with reaching the states of `state_machine`:
     each state is reachable. A state is reachable by being the
     `initial` of the state machine or of a state that a transition goes
-    to, by being the `to` of a factory or of a transition that can
-    fire, or by having
+    to, by being the `to` of a factory, of a transition that can
+    fire or of an activity, or by having
     a reachable state within it. A transition can fire once a state
     that has it, or inherits it, is reachable: one that has no states
     within it and is not final. Whether a `guard` or a `condition`
@@ -2031,6 +2447,19 @@ def _check_states_are_reachable(
                     case "until":
                         for outcome in transition.until.outcomes:
                             to_follow.append(outcome.to)
+
+            # An activity leaves its state by an outcome, by its
+            # `failed` or by its `interrupted`.
+            activity = maybe_activity_of(state)
+            if activity is not None:
+                for activity_outcome in activity.outcomes:
+                    to_follow.append(activity_outcome.to)
+                to_follow.append(activity.failed.to)
+                if isinstance(
+                    activity,
+                    state_machine_pb2.StateMachine.Activity.Write,
+                ) and activity.WhichOneof("attempts") == "at_most_once":
+                    to_follow.append(activity.at_most_once.interrupted.to)
 
     # A state is reachable if an `initial` or a `to` led to it or to a
     # state within it.
@@ -2262,6 +2691,12 @@ def check_state_machine(
                 all_hierarchical_state_names=all_hierarchical_state_names,
             ),
         )
+    problems.extend(
+        _check_activities(
+            state_machine,
+            all_hierarchical_state_names=all_hierarchical_state_names,
+        ),
+    )
     problems.extend(
         _check_factories(
             state_machine,

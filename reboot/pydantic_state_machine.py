@@ -11,6 +11,7 @@ from reboot.state_machines.validation import (
     entry_of,
     exit_of,
     inline_guards,
+    maybe_activity_of,
     on_transitions,
     substates_of,
     transitions_of,
@@ -99,6 +100,31 @@ def rename_events(
                     del outcome.events[:]
                     outcome.events.extend(events)
                     actions.extend(outcome.actions)
+
+            for action in actions:
+                if action.HasField("call"):
+                    rename_call(action.call)
+                elif action.HasField("generate"):
+                    action.generate.event = renamed(action.generate.event)
+
+        activity = maybe_activity_of(state)
+        if activity is not None:
+            generates = [renamed(event) for event in activity.generates]
+            del activity.generates[:]
+            activity.generates.extend(generates)
+            # The actions of every outcome, of the `failed` and of the
+            # `interrupted`.
+            actions = list(activity.failed.actions)
+            for activity_outcome in activity.outcomes:
+                events = [renamed(event) for event in activity_outcome.events]
+                del activity_outcome.events[:]
+                activity_outcome.events.extend(events)
+                actions.extend(activity_outcome.actions)
+            if isinstance(
+                activity,
+                state_machine_pb2.StateMachine.Activity.Write,
+            ):
+                actions.extend(activity.at_most_once.interrupted.actions)
 
             for action in actions:
                 if action.HasField("call"):

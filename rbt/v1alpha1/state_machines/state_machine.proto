@@ -18,8 +18,8 @@ import "google/protobuf/struct.proto";
 //     which is what the method is called there.
 //
 // The state machine has states, each of a kind: an `Idle`, an
-// `Interruptible` or an `Uninterruptible`. It starts at `initial`, or
-// where a factory says.
+// `Activity`, an `Interruptible` or an `Uninterruptible`. It starts at
+// `initial`, or where a factory says.
 message StateMachine {
   // What a `When` waits on: a fact about the state.
   message Condition {
@@ -342,6 +342,142 @@ message StateMachine {
     bool final = 6;
   }
 
+  // A state in which the state machine makes a call to something
+  // outside Reboot: it runs the method of the activity, and an outcome
+  // says what the state machine does for the event that the method
+  // returns.
+  message Activity {
+    // What the state machine does for events that the method returns.
+    message Outcome {
+      // The events. Required, and each is one of `generates`.
+      repeated string events = 1;
+      // A fact about the state and the event, as for an `On.Event`.
+      optional On.Event.Guard guard = 2;
+      // The state to go to, as for an `On.Event.Accept`. Required.
+      string to = 3;
+      repeated Action actions = 4;
+      // As for an `On.Event.Accept`.
+      bool resume = 5;
+    }
+
+    // What the state machine does when the activity has failed: the
+    // method raised, or took longer than `per_attempt_timeout`, and
+    // no retry is left.
+    message Failed {
+      // The state to go to, as for an `On.Event.Accept`. Required.
+      string to = 1;
+      repeated Action actions = 2;
+      // As for an `On.Event.Accept`.
+      bool resume = 3;
+    }
+
+    // How long to wait before each retry. A field that is left out is
+    // what the `Backoff` helper has for it when it is not given.
+    message Backoff {
+      optional double initial_backoff_seconds = 1;
+      optional double max_backoff_seconds = 2;
+      optional double backoff_multiplier = 3;
+    }
+
+    // An activity that reads something outside Reboot and changes
+    // nothing there. Any transition may leave its state, which cancels
+    // the method.
+    message Read {
+      // Unique among its siblings.
+      string name = 1;
+      // Required.
+      string description = 2;
+      Entry entry = 3;
+      Exit exit = 4;
+      // A function that the state type's implementation provides,
+      // returning an event. Required.
+      string method = 5;
+      // Each event that the method may return. Required.
+      repeated string generates = 6;
+      // Tried in order for the event that the method returned: the
+      // first that has the event and whose guard, if any, holds is
+      // taken.
+      repeated Outcome outcomes = 7;
+      // Required.
+      Failed failed = 8;
+      // The other transitions of the state.
+      repeated Transition transitions = 9;
+      // How many more times the method is run after it has raised or
+      // timed out. Required: write `retries: 0` for none.
+      optional uint32 retries = 10;
+      Backoff backoff = 11;
+      // How long one run of the method may take. Left out, it may
+      // take any time.
+      optional google.protobuf.Duration per_attempt_timeout = 12;
+      // Why a run of the method is not run a second time to validate
+      // its effects, as a sentence: "Each call is billed." Left out,
+      // effect validation is not skipped.
+      optional string skip_effect_validation_reason = 13;
+    }
+
+    // An activity that changes something outside Reboot. Its state has
+    // no transitions but its outcomes, so that nothing interrupts the
+    // method.
+    message Write {
+      // The method is run until it returns an event, so it may change
+      // what is outside Reboot more than once.
+      message AtLeastOnce {
+        // As for a `Read`. Required.
+        optional uint32 retries = 1;
+        Backoff backoff = 2;
+        // As for a `Read`.
+        optional string skip_effect_validation_reason = 3;
+      }
+
+      // The method is run once, and never again.
+      message AtMostOnce {
+        // What the state machine does when the method was interrupted:
+        // it had started and did not finish, so whether it changed
+        // anything is not known.
+        message Interrupted {
+          // The state to go to, as for an `On.Event.Accept`. Required.
+          string to = 1;
+          repeated Action actions = 2;
+          // As for an `On.Event.Accept`.
+          bool resume = 3;
+        }
+
+        // Required.
+        Interrupted interrupted = 1;
+      }
+
+      // Unique among its siblings.
+      string name = 1;
+      // Required.
+      string description = 2;
+      Entry entry = 3;
+      Exit exit = 4;
+      // A function that the state type's implementation provides,
+      // returning an event. Required.
+      string method = 5;
+      // Each event that the method may return. Required.
+      repeated string generates = 6;
+      // As for a `Read`.
+      repeated Outcome outcomes = 7;
+      // Required.
+      Failed failed = 8;
+      // How long one run of the method may take. Required, and more
+      // than zero.
+      google.protobuf.Duration per_attempt_timeout = 9;
+      // How many times the method may change what is outside Reboot.
+      // Required.
+      oneof attempts {
+        AtLeastOnce at_least_once = 10;
+        AtMostOnce at_most_once = 11;
+      }
+    }
+
+    oneof kind {
+      Read read = 1;
+      Write write = 2;
+    }
+  }
+
   // A state with states within it, whose `transitions` are inherited
   // by every one of them: wherever the state machine is within it,
   // one of those transitions can fire.
@@ -351,6 +487,8 @@ message StateMachine {
       oneof kind {
         Idle idle = 1;
         Interruptible interruptible = 2;
+        // Only a read activity, which a transition may interrupt.
+        Activity.Read activity = 3;
       }
     }
 
@@ -376,6 +514,7 @@ message StateMachine {
         Idle idle = 1;
         Interruptible interruptible = 2;
         Uninterruptible uninterruptible = 3;
+        Activity activity = 4;
       }
     }
 

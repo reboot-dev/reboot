@@ -442,6 +442,70 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
             action.call.inline.generates,
         )
 
+    def test_event_of_activity_is_renamed(self) -> None:
+        state_machine = text_format.Parse(
+            """
+            events: "door_test.Closed"
+            events: "door_test.Alarmed"
+            initial: "CLOSING"
+            states {
+              activity {
+                write {
+                  name: "CLOSING"
+                  description: "The motor is closing the door."
+                  method: "run_motor"
+                  generates: "door_test.Closed"
+                  outcomes { events: "door_test.Closed" to: "SHUT" }
+                  failed {
+                    to: "SHUT"
+                    actions { generate { event: "door_test.Alarmed" } }
+                  }
+                  per_attempt_timeout { seconds: 30 }
+                  at_most_once {
+                    interrupted {
+                      to: "SHUT"
+                      actions { generate { event: "door_test.Alarmed" } }
+                    }
+                  }
+                }
+              }
+            }
+            states {
+              idle {
+                name: "SHUT"
+                description: "The door is shut."
+                transitions {
+                  on {
+                    event { name: "door_test.Alarmed" accept {} }
+                  }
+                }
+              }
+            }
+            """,
+            state_machine_pb2.StateMachine(),
+        )
+
+        renamed_state_machine = rename_events(
+            state_machine,
+            lambda event: {
+                "door_test.Closed": "door_api.Closed",
+                "door_test.Alarmed": "door_api.Alarmed",
+            }[event],
+        )
+
+        # Everywhere that the activity names an event.
+        write = renamed_state_machine.states[0].activity.write
+        (outcome,) = write.outcomes
+        (failed_action,) = write.failed.actions
+        (interrupted_action,) = write.at_most_once.interrupted.actions
+        self.assertEqual(["door_api.Closed"], write.generates)
+        self.assertEqual(["door_api.Closed"], outcome.events)
+        self.assertEqual("door_api.Alarmed", failed_action.generate.event)
+        self.assertEqual(
+            "door_api.Alarmed",
+            interrupted_action.generate.event,
+        )
+
     def test_error_that_is_named_as_model_is_reexported_is_renamed(
         self,
     ) -> None:

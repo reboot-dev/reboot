@@ -48,6 +48,41 @@ def make_state_machine_with_transitions_of_charging(
     )
 
 
+def make_state_machine_with_activity_of_charging(
+    activity: str,
+) -> state_machine_pb2.StateMachine:
+    """Returns a state machine whose state `CHARGING` is `activity`,
+    a `read` or a `write` in the protobuf text format, and that also
+    has the final states `PAID` and `FAILED` and the events
+    `shop.v1.Captured` and `shop.v1.Declined`."""
+    return make_state_machine(
+        f"""
+        events: "shop.v1.Captured"
+        events: "shop.v1.Declined"
+        initial: "CHARGING"
+        states {{
+          activity {{
+            {activity}
+          }}
+        }}
+        states {{
+          idle {{
+            name: "PAID"
+            description: "The order is paid."
+            final: true
+          }}
+        }}
+        states {{
+          idle {{
+            name: "FAILED"
+            description: "The payment failed."
+            final: true
+          }}
+        }}
+        """,
+    )
+
+
 class ValidationTest(unittest.TestCase):
 
     def test_a_state_machine_without_states_has_no_problems(self) -> None:
@@ -123,9 +158,10 @@ class ValidationTest(unittest.TestCase):
             check_state_machine(state_machine),
             [
                 "the state machine has a state with no kind: it must be an "
-                "`idle`, an `interruptible` or an `uninterruptible`",
-                "state `OPEN` has a state with no kind: it must be an `idle` "
-                "or an `interruptible`",
+                "`idle`, an `interruptible`, an `uninterruptible` or an "
+                "`activity`",
+                "state `OPEN` has a state with no kind: it must be an "
+                "`idle`, an `interruptible` or an `activity`",
             ],
         )
 
@@ -5139,6 +5175,1105 @@ class ValidationTest(unittest.TestCase):
                 "given no event",
             ],
         )
+
+    def test_a_read_activity_has_no_problems(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes {
+                events: "shop.v1.Captured"
+                guard {
+                  description: "The payment is in full."
+                  inline { method: "is_in_full" }
+                }
+                to: "PAID"
+                actions {
+                  call {
+                    description: "Thank the customer."
+                    inline { method: "thank" }
+                  }
+                }
+              }
+              outcomes {
+                events: "shop.v1.Captured"
+                events: "shop.v1.Declined"
+                to: "FAILED"
+              }
+              failed {
+                to: "FAILED"
+                actions {
+                  call {
+                    description: "Tell the customer."
+                    inline { method: "tell" }
+                  }
+                }
+              }
+              transitions {
+                on {
+                  method {
+                    name: "cancel"
+                    accept { to: "FAILED" }
+                  }
+                }
+              }
+              retries: 3
+              backoff { initial_backoff_seconds: 2 }
+              per_attempt_timeout { seconds: 30 }
+              skip_effect_validation_reason: "Each call is billed."
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_an_at_least_once_write_activity_has_no_problems(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              per_attempt_timeout { seconds: 30 }
+              at_least_once { retries: 0 }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_an_at_most_once_write_activity_has_no_problems(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              per_attempt_timeout { seconds: 30 }
+              at_most_once { interrupted { to: "FAILED" } }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_an_activity_is_a_read_or_a_write(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine has an `activity` that is neither a `read` "
+                "nor a `write`",
+                "`initial: \"CHARGING\"` of the state machine is not one of "
+                "its states",
+            ],
+        )
+
+    def test_an_activity_has_a_name(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine has a state without a `name`",
+                "`initial: \"CHARGING\"` of the state machine is not one of "
+                "its states",
+            ],
+        )
+
+    def test_an_activity_has_a_description(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "state `CHARGING` has no `description`",
+            ],
+        )
+
+    def test_an_activity_has_a_method(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` has no `method`",
+            ],
+        )
+
+    def test_the_method_of_an_activity_is_in_snake_case(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "chargeCard"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` has the method "
+                "`chargeCard`, which is not in snake case, as "
+                "`is_paid_in_full` is",
+            ],
+        )
+
+    def test_an_activity_has_generates(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` has no `generates`",
+            ],
+        )
+
+    def test_an_outcome_of_an_activity_has_events(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              outcomes { to: "FAILED" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of the activity of state `CHARGING` has no "
+                "`events`",
+            ],
+        )
+
+    def test_an_event_of_an_outcome_is_one_the_activity_generates(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              outcomes { events: "shop.v1.Refunded" to: "FAILED" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of the activity of state `CHARGING` has the event "
+                "`shop.v1.Refunded`, which is not one of the `generates` of "
+                "the activity",
+            ],
+        )
+
+    def test_each_event_of_an_activity_has_an_outcome_without_a_guard(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes {
+                events: "shop.v1.Captured"
+                guard {
+                  description: "The payment is in full."
+                  inline { method: "is_in_full" }
+                }
+                to: "PAID"
+              }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` generates the event "
+                "`shop.v1.Captured`, but has no outcome without a `guard` for "
+                "it",
+            ],
+        )
+
+    def test_an_outcome_after_one_without_a_guard_is_never_taken(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              outcomes { events: "shop.v1.Captured" to: "FAILED" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of the activity of state `CHARGING` has the event "
+                "`shop.v1.Captured` and is never taken for it, because an "
+                "outcome before it has the event and no `guard`",
+            ],
+        )
+
+    def test_an_outcome_of_an_activity_has_a_to(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an outcome of the activity of state `CHARGING` has no `to`",
+            ],
+        )
+
+    def test_a_to_of_an_outcome_of_an_activity_is_a_state(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "REFUNDED" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "`to: \"REFUNDED\"` of an outcome of the activity of state "
+                "`CHARGING` is not the hierarchical state name of a state",
+            ],
+        )
+
+    def test_a_guard_of_an_outcome_of_an_activity_has_a_description(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes {
+                events: "shop.v1.Captured"
+                guard { inline { method: "is_in_full" } }
+                to: "PAID"
+              }
+              outcomes {
+                events: "shop.v1.Captured"
+                events: "shop.v1.Declined"
+                to: "FAILED"
+              }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `guard` of an outcome of the activity of state "
+                "`CHARGING` has no `description`",
+            ],
+        )
+
+    def test_a_call_of_an_outcome_of_an_activity_has_a_description(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes {
+                events: "shop.v1.Captured"
+                to: "PAID"
+                actions { call { inline { method: "thank" } } }
+              }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "in an outcome of the activity of state `CHARGING`: the "
+                "`call` has no `description`",
+            ],
+        )
+
+    def test_an_activity_has_a_failed(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` has no `failed`",
+            ],
+        )
+
+    def test_the_failed_of_an_activity_has_a_to(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed {}
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `failed` of the activity of state `CHARGING` has no `to`",
+            ],
+        )
+
+    def test_a_to_of_the_failed_of_an_activity_is_a_state(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "REFUNDED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "`to: \"REFUNDED\"` of the `failed` of the activity of state "
+                "`CHARGING` is not the hierarchical state name of a state",
+            ],
+        )
+
+    def test_a_call_of_the_failed_of_an_activity_has_a_description(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed {
+                to: "FAILED"
+                actions { call { inline { method: "tell" } } }
+              }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "in the `failed` of the activity of state `CHARGING`: the "
+                "`call` has no `description`",
+            ],
+        )
+
+    def test_a_read_activity_says_its_retries(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` has no `retries`: write "
+                "`retries: 0` for none",
+            ],
+        )
+
+    def test_an_at_least_once_write_activity_says_its_retries(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              per_attempt_timeout { seconds: 30 }
+              at_least_once {}
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` has no `retries`: write "
+                "`retries: 0` for none",
+            ],
+        )
+
+    def test_a_skip_effect_validation_reason_is_not_empty(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              skip_effect_validation_reason: " "
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `skip_effect_validation_reason` of the activity of state "
+                "`CHARGING` is empty",
+            ],
+        )
+
+    def test_a_per_attempt_timeout_of_a_read_activity_is_more_than_zero(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              per_attempt_timeout {}
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `per_attempt_timeout` of the activity of state "
+                "`CHARGING` must be more than zero",
+            ],
+        )
+
+    def test_a_write_activity_has_a_per_attempt_timeout(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              at_least_once { retries: 0 }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` is a write activity and has "
+                "no `per_attempt_timeout`",
+            ],
+        )
+
+    def test_a_per_attempt_timeout_of_a_write_activity_is_more_than_zero(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              per_attempt_timeout {}
+              at_least_once { retries: 0 }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `per_attempt_timeout` of the activity of state "
+                "`CHARGING` must be more than zero",
+            ],
+        )
+
+    def test_a_write_activity_is_at_least_once_or_at_most_once(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              per_attempt_timeout { seconds: 30 }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` is a write activity and is "
+                "neither `at_least_once` nor `at_most_once`",
+            ],
+        )
+
+    def test_an_at_most_once_write_activity_has_an_interrupted(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              per_attempt_timeout { seconds: 30 }
+              at_most_once {}
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the activity of state `CHARGING` is at most once and has no "
+                "`interrupted`",
+            ],
+        )
+
+    def test_the_interrupted_of_an_activity_has_a_to(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            write {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              per_attempt_timeout { seconds: 30 }
+              at_most_once { interrupted {} }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the `interrupted` of the activity of state `CHARGING` has no "
+                "`to`",
+            ],
+        )
+
+    def test_a_transition_of_a_read_activity_is_checked(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              transitions {
+                when {
+                  condition { inline { method: "is_cancelled" } }
+                  to: "FAILED"
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "a `when` transition of state `CHARGING` has no `description`",
+            ],
+        )
+
+    def test_an_event_of_an_activity_is_not_one_an_action_generates(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed {
+                to: "FAILED"
+                actions { generate { event: "shop.v1.Declined" } }
+              }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine generates the event `shop.v1.Declined`, "
+                "but has no `on` transition for it",
+                "the event `shop.v1.Declined` is one that an activity "
+                "generates and also one that an action generates",
+            ],
+        )
+
+    def test_an_event_that_an_activity_generates_has_no_on_transition(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              transitions {
+                on {
+                  event {
+                    name: "shop.v1.Declined"
+                    accept { to: "FAILED" }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the event `shop.v1.Declined` is one that an activity "
+                "generates and also the event of an `on` transition",
+            ],
+        )
+
+    def test_the_method_of_an_activity_is_not_also_a_call(self) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes {
+                events: "shop.v1.Captured"
+                to: "PAID"
+                actions {
+                  call {
+                    description: "Charge the card."
+                    inline { method: "charge" }
+                  }
+                }
+              }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `charge` is both a `call` and an `activity`",
+            ],
+        )
+
+    def test_the_method_of_an_activity_is_not_also_an_event_method(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              transitions {
+                on {
+                  method {
+                    name: "charge"
+                    accept { to: "FAILED" }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "an `on` transition specifies a method named `charge` which "
+                "conflicts with an `activity` with the same name",
+            ],
+        )
+
+    def test_a_call_of_an_outcome_of_an_activity_is_given_the_event(
+        self,
+    ) -> None:
+        # `record` is an action of an outcome of an activity, which is
+        # given the event, and an `entry`, which is given no event.
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Declined"
+              outcomes {
+                events: "shop.v1.Captured"
+                to: "PAID"
+                actions {
+                  call {
+                    description: "Record the event."
+                    inline { method: "record" }
+                  }
+                }
+              }
+              outcomes { events: "shop.v1.Declined" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+              entry {
+                actions {
+                  call {
+                    description: "Record the event."
+                    inline { method: "record" }
+                  }
+                }
+              }
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the method `record` is a `call` of an outcome of an "
+                "activity, which is given the event, and a `call` of an "
+                "`entry`, an `exit`, or a `when` or an `after` transition, "
+                "which is given no event",
+            ],
+        )
+
+    def test_an_event_that_an_activity_generates_is_one_of_the_events(
+        self,
+    ) -> None:
+        state_machine = make_state_machine_with_activity_of_charging(
+            """
+            read {
+              name: "CHARGING"
+              description: "The card is being charged."
+              method: "charge"
+              generates: "shop.v1.Captured"
+              generates: "shop.v1.Refunded"
+              outcomes { events: "shop.v1.Captured" to: "PAID" }
+              outcomes { events: "shop.v1.Refunded" to: "FAILED" }
+              failed { to: "FAILED" }
+              retries: 0
+            }
+            """,
+        )
+        self.assertEqual(
+            check_state_machine(state_machine),
+            [
+                "the state machine mentions the event `shop.v1.Refunded`, "
+                "which is not one of its `events`",
+            ],
+        )
+
+    def test_a_read_activity_within_an_interruptible_has_no_problems(
+        self,
+    ) -> None:
+        # Within an `interruptible` an `activity` is a read activity,
+        # and `cancel` of `OPEN` interrupts it.
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Captured"
+            initial: "OPEN"
+            states {
+              interruptible {
+                name: "OPEN"
+                description: "The order is open."
+                initial: "CHARGING"
+                states {
+                  activity {
+                    name: "CHARGING"
+                    description: "The card is being charged."
+                    method: "charge"
+                    generates: "shop.v1.Captured"
+                    outcomes { events: "shop.v1.Captured" to: "PAID" }
+                    failed { to: "FAILED" }
+                    retries: 0
+                  }
+                }
+                transitions {
+                  on {
+                    method {
+                      name: "cancel"
+                      accept { to: "FAILED" }
+                    }
+                  }
+                }
+              }
+            }
+            states {
+              idle {
+                name: "PAID"
+                description: "The order is paid."
+                final: true
+              }
+            }
+            states {
+              idle {
+                name: "FAILED"
+                description: "The payment failed."
+                final: true
+              }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
+
+    def test_a_state_that_only_an_interrupted_leads_to_is_reachable(
+        self,
+    ) -> None:
+        state_machine = make_state_machine(
+            """
+            events: "shop.v1.Captured"
+            initial: "CHARGING"
+            states {
+              activity {
+                write {
+                  name: "CHARGING"
+                  description: "The card is being charged."
+                  method: "charge"
+                  generates: "shop.v1.Captured"
+                  outcomes { events: "shop.v1.Captured" to: "PAID" }
+                  failed { to: "FAILED" }
+                  per_attempt_timeout { seconds: 30 }
+                  at_most_once { interrupted { to: "UNKNOWN" } }
+                }
+              }
+            }
+            states {
+              idle {
+                name: "PAID"
+                description: "The order is paid."
+                final: true
+              }
+            }
+            states {
+              idle {
+                name: "FAILED"
+                description: "The payment failed."
+                final: true
+              }
+            }
+            states {
+              idle {
+                name: "UNKNOWN"
+                description: "Nobody knows whether the card was charged."
+                final: true
+              }
+            }
+            """,
+        )
+        self.assertEqual(check_state_machine(state_machine), [])
 
 
 if __name__ == "__main__":
