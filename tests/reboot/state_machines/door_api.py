@@ -1,6 +1,15 @@
 from google.protobuf import text_format
 from rbt.v1alpha1.state_machines import state_machine_pb2
-from reboot.api import API, Field, Methods, Model, Reader, Type, Writer
+from reboot.api import (
+    API,
+    Exclusive,
+    Field,
+    Methods,
+    Model,
+    Reader,
+    Transaction,
+    Type,
+)
 
 
 class DoorState(Model):
@@ -200,9 +209,10 @@ api = API(
         state=DoorState,
         state_machine=STATE_MACHINE,
         methods=Methods(
-            create=Writer(
+            create=Transaction(
                 request=CreateRequest,
                 response=None,
+                mode=Exclusive(),
                 factory=True,
                 mcp=None,
             ),
@@ -211,15 +221,17 @@ api = API(
                 response=GetResponse,
                 mcp=None,
             ),
-            open=Writer(
+            open=Transaction(
                 request=OpenRequest,
                 response=None,
+                mode=Exclusive(),
                 errors=[AlreadyOpen],
                 mcp=None,
             ),
-            knock=Writer(
+            knock=Transaction(
                 request=KnockRequest,
                 response=KnockResponse,
+                mode=Exclusive(),
                 errors=[TooLoud],
                 mcp=None,
             ),

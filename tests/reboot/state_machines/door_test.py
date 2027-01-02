@@ -6,7 +6,15 @@ from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
 from reboot.aio.contexts import ReaderContext
-from reboot.api import API, Methods, Model, Type, Writer
+from reboot.api import (
+    API,
+    Exclusive,
+    Methods,
+    Model,
+    Transaction,
+    Type,
+    Writer,
+)
 from reboot.pydantic_api import api_of
 from reboot.pydantic_state_machine import model_of_name, rename_events
 from reboot.aio.tests import Reboot
@@ -310,15 +318,17 @@ class DoorTest(unittest.TestCase):
                     state=door_api.DoorState,
                     state_machine=state_machine,
                     methods=Methods(
-                        open=Writer(
+                        open=Transaction(
                             request=OpenRequest,
                             response=None,
+                            mode=Exclusive(),
                             errors=[AlreadyOpen],
                             mcp=None,
                         ),
-                        knock=Writer(
+                        knock=Transaction(
                             request=KnockRequest,
                             response=None,
+                            mode=Exclusive(),
                             errors=[TooLoud],
                             mcp=None,
                         ),

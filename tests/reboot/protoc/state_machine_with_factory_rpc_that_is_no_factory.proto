@@ -9,8 +9,8 @@ message Echo {
   option (rbt.v1alpha1.state) = {
   };
   option (rbt.v1alpha1.state_machine) = {
-    // TESTS: the RPC of a factory of a state machine must be a writer
-    //        that is a factory.
+    // TESTS: the RPC of a factory of a state machine must be an
+    //        exclusive transaction that is a factory.
     factories {
       methods {
         name: "reply"
@@ -24,7 +24,8 @@ message Echo {
 
 service EchoMethods {
   rpc Reply(Text) returns (Text) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method).transaction = {
+      exclusive: {}
     };
   }
 }

@@ -561,8 +561,8 @@ class RebootProtocPlugin(ProtocPlugin):
         """Checks that no method that `state_machine`, which is that of
         `state`, names is also what an RPC of `state` is as a method,
         but for an event method, which is what an RPC is as a method:
-        the RPC of a writer that is no factory, or, for a factory of
-        the state machine, that is one."""
+        the RPC of an exclusive transaction that is no factory, or, for
+        a factory of the state machine, that is one."""
         method_names = {
             inline.method for on in on_transitions(state_machine)
             if (guard := maybe_guard_of_on(on)) is not None
@@ -612,9 +612,13 @@ class RebootProtocPlugin(ProtocPlugin):
                     is_factory = rpc_method_name in factory_methods(
                         state_machine,
                     )
+                    # Exclusive, since every call that succeeds changes
+                    # where the state machine is.
                     if (
-                        method_options.WhichOneof('kind') != 'writer' or
-                        method_options.writer.HasField('constructor')
+                        method_options.WhichOneof('kind') != 'transaction' or
+                        method_options.transaction.WhichOneof('mode')
+                        != 'exclusive' or
+                        method_options.transaction.HasField('constructor')
                         != is_factory or rpc.client_streaming or
                         rpc.server_streaming
                     ):
@@ -623,13 +627,14 @@ class RebootProtocPlugin(ProtocPlugin):
                                 f"The state machine of '{state.full_name}' "
                                 f"has the factory '{rpc_method_name}', so the "
                                 f"RPC '{rpc.name}' of '{service_full_name}' "
-                                "must be a writer that is a factory.",
+                                "must be an exclusive transaction that is a "
+                                "factory.",
                             )
                         raise UserProtoError(
                             f"The state machine of '{state.full_name}' has "
                             f"the event method '{rpc_method_name}', so the "
                             f"RPC '{rpc.name}' of '{service_full_name}' must "
-                            "be a writer that is no factory.",
+                            "be an exclusive transaction that is no factory.",
                         )
                     # A call of the event method only fails with an
                     # error that its RPC declares.
@@ -731,14 +736,14 @@ class RebootProtocPlugin(ProtocPlugin):
                     f"factory '{method}', but '{state.full_name}' does not "
                     "declare an RPC for it; the implementation of a factory "
                     "is provided, but it must still be declared as an RPC "
-                    "that is a writer and a factory.",
+                    "that is an exclusive transaction and a factory.",
                 )
             raise UserProtoError(
                 f"The state machine of '{state.full_name}' has the event "
                 f"method '{method}', but '{state.full_name}' does not "
                 "declare an RPC for it; the implementation of an event "
                 "method is provided, but it must still be declared as an RPC "
-                "that is a writer and not a factory.",
+                "that is an exclusive transaction and not a factory.",
             )
 
     def _check_states(

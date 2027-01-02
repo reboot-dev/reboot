@@ -155,9 +155,10 @@ message StateMachine {
     // call of it when the transition fires. An event method is a
     // method of the state type that, when called, acts as an event,
     // with its request in place of the event. It is named in snake
-    // case and is what an RPC of the state type is as a method: a
-    // writer that is no factory, whose body is generated. A call
-    // of it that no transition fires for fails, having changed nothing.
+    // case and is what an RPC of the state type is as a method: an
+    // exclusive transaction that is no factory, whose body is
+    // generated. A call of it that no transition fires for fails,
+    // having changed nothing.
     message Method {
       // What the transition is guarded by: a fact about the state and
       // the request of the call.
@@ -337,11 +338,11 @@ message StateMachine {
 
   // The factories of the state machine: each an event method that
   // creates the state and starts the state machine, as an `On.Method`
-  // that no state carries. Its method is a writer that is a factory,
-  // whose body is generated. The factories of one method are tried in
-  // order, and the first that has no `guard`, or whose `guard` holds,
-  // decides the call. A call that none decides fails, and the state is
-  // not created, as it is not by a `reject`.
+  // that no state carries. Its method is an exclusive transaction that
+  // is a factory, whose body is generated. The factories of one method
+  // are tried in order, and the first that has no `guard`, or whose
+  // `guard` holds, decides the call. A call that none decides fails,
+  // and the state is not created, as it is not by a `reject`.
   //
   // The `accept` of a factory has a `to`, which is where the state
   // machine starts, and no `resume`. Its actions are run once, before

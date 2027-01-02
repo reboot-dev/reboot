@@ -167,19 +167,22 @@ service OrderMethods {
 
   // Triggers a transition of the state machine.
   rpc Pay(PayRequest) returns (PayResponse) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method).transaction = {
+      exclusive: {}
     };
   }
 
   // Triggers a transition of the state machine.
   rpc Refund(RefundRequest) returns (RefundResponse) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method).transaction = {
+      exclusive: {}
     };
   }
 
   // Triggers a transition of the state machine.
   rpc Settle(SettleRequest) returns (SettleResponse) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method).transaction = {
+      exclusive: {}
     };
   }
 

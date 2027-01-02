@@ -171,7 +171,10 @@ service TurnstileMethods {
   // A factory of the state machine.
   rpc Create(CreateRequest) returns (CreateResponse) {
     option (rbt.v1alpha1.method) = {
-      writer: { constructor: {} },
+      transaction: {
+        constructor: {}
+        exclusive: {}
+      },
       errors: [ "OutOfOrder" ],
     };
   }
@@ -179,7 +182,7 @@ service TurnstileMethods {
   // Triggers a transition of the state machine.
   rpc Insert(InsertRequest) returns (InsertResponse) {
     option (rbt.v1alpha1.method) = {
-      writer: {},
+      transaction: { exclusive: {} },
       errors: [ "AlreadyUnlocked" ],
     };
   }
@@ -187,7 +190,7 @@ service TurnstileMethods {
   // Triggers a transition of the state machine.
   rpc Push(PushRequest) returns (PushResponse) {
     option (rbt.v1alpha1.method) = {
-      writer: {},
+      transaction: { exclusive: {} },
       errors: [ "TooHard" ],
     };
   }

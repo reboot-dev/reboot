@@ -4,7 +4,7 @@ from rbt.v1alpha1 import errors_pb2
 from rbt.v1alpha1.state_machines import state_machine_pb2
 from reboot.aio.applications import Application
 from reboot.aio.auth.authorizers import allow
-from reboot.aio.contexts import ReaderContext, WriterContext
+from reboot.aio.contexts import ReaderContext, TransactionContext
 from reboot.aio.tests import Reboot
 from tests.reboot.state_machines import turnstile_pb2
 from tests.reboot.state_machines.turnstile_rbt import Turnstile
@@ -269,7 +269,7 @@ class EventMethodImplementationTest(unittest.TestCase):
 
                 async def insert(
                     self,
-                    context: WriterContext,
+                    context: TransactionContext,
                     request: turnstile_pb2.InsertRequest,
                 ) -> turnstile_pb2.InsertResponse:
                     return turnstile_pb2.InsertResponse()

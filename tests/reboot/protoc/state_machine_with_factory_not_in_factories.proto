@@ -24,14 +24,16 @@ message Echo {
 
 service EchoMethods {
   rpc Reply(Text) returns (Text) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method).transaction = {
       constructor: {}
+      exclusive: {}
     };
   }
 
   rpc Restore(Text) returns (Text) {
-    option (rbt.v1alpha1.method).writer = {
+    option (rbt.v1alpha1.method).transaction = {
       constructor: {}
+      exclusive: {}
     };
   }
 }

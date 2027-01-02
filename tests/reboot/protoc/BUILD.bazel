@@ -135,13 +135,13 @@ failure_test(
 )
 
 failure_test(
-    name = "state_machine_with_event_method_that_is_no_writer",
+    name = "state_machine_with_event_method_that_is_no_transaction",
     expected_error = """
-        Error processing 'tests/reboot/protoc/state_machine_with_event_method_that_is_no_writer.proto':
+        Error processing 'tests/reboot/protoc/state_machine_with_event_method_that_is_no_transaction.proto':
         The state machine of 'tests.reboot.protoc.Echo' has the event
         method 'reply', so the RPC 'Reply' of
-        'tests.reboot.protoc.EchoMethods' must be a writer that is no
-        factory.
+        'tests.reboot.protoc.EchoMethods' must be an exclusive
+        transaction that is no factory.
     """,
 )
 
@@ -151,7 +151,7 @@ failure_test(
         Error processing 'tests/reboot/protoc/state_machine_with_factory_rpc_that_is_no_factory.proto':
         The state machine of 'tests.reboot.protoc.Echo' has the factory
         'reply', so the RPC 'Reply' of 'tests.reboot.protoc.EchoMethods'
-        must be a writer that is a factory.
+        must be an exclusive transaction that is a factory.
     """,
 )
 
@@ -173,7 +173,8 @@ failure_test(
         The state machine of 'tests.reboot.protoc.Echo' has the factory
         'create', but 'tests.reboot.protoc.Echo' does not declare an RPC
         for it; the implementation of a factory is provided, but it must
-        still be declared as an RPC that is a writer and a factory.
+        still be declared as an RPC that is an exclusive transaction and
+        a factory.
     """,
 )
 
@@ -184,8 +185,8 @@ failure_test(
         The state machine of 'tests.reboot.protoc.Echo' has the event
         method 'shout', but 'tests.reboot.protoc.Echo' does not declare
         an RPC for it; the implementation of an event method is
-        provided, but it must still be declared as an RPC that is a
-        writer and not a factory.
+        provided, but it must still be declared as an RPC that is an
+        exclusive transaction and not a factory.
     """,
 )
 
