@@ -8,17 +8,17 @@ from typing import Optional
 
 class OrderServicer(Order.Servicer):
 
-    def is_settled(
+    async def is_settled(
         self,
         *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
         return request.cents >= self.state.owed_cents
 
-    def is_cancelled(self) -> bool:
+    async def is_cancelled(self) -> bool:
         return self.state.cancelled
 
-    def record_payment(
+    async def record_payment(
         self,
         *,
         request: order_pb2.PayRequest,
@@ -28,13 +28,13 @@ class OrderServicer(Order.Servicer):
             return order_pb2.Settled()
         return None
 
-    def void(self) -> None:
+    async def void(self) -> None:
         self.state.owed_cents = 0
 
-    def send_receipt(self) -> None:
+    async def send_receipt(self) -> None:
         self.state.receipt_sent = True
 
-    def stop_reminders(self) -> None:
+    async def stop_reminders(self) -> None:
         pass
 
 
@@ -42,7 +42,7 @@ class OrderSingletonServicer(Order.singleton.Servicer):
     """As `OrderServicer`, but each method takes the state, as every
     method of a singleton servicer does."""
 
-    def is_settled(
+    async def is_settled(
         self,
         state: Order.State,
         *,
@@ -50,10 +50,10 @@ class OrderSingletonServicer(Order.singleton.Servicer):
     ) -> bool:
         return request.cents >= state.owed_cents
 
-    def is_cancelled(self, state: Order.State) -> bool:
+    async def is_cancelled(self, state: Order.State) -> bool:
         return state.cancelled
 
-    def record_payment(
+    async def record_payment(
         self,
         state: Order.State,
         *,
@@ -64,17 +64,17 @@ class OrderSingletonServicer(Order.singleton.Servicer):
             return order_pb2.Settled()
         return None
 
-    def void(self, state: Order.State) -> None:
+    async def void(self, state: Order.State) -> None:
         state.owed_cents = 0
 
-    def send_receipt(self, state: Order.State) -> None:
+    async def send_receipt(self, state: Order.State) -> None:
         state.receipt_sent = True
 
-    def stop_reminders(self, state: Order.State) -> None:
+    async def stop_reminders(self, state: Order.State) -> None:
         pass
 
 
-class ServicerTest(unittest.TestCase):
+class ServicerTest(unittest.IsolatedAsyncioTestCase):
     """Tests the methods that a servicer has for the state machine of
     its state. The state machine is that of `Order` in `order.proto`:
     the guard `is_settled` is on a transition that `pay` triggers and
@@ -84,29 +84,31 @@ class ServicerTest(unittest.TestCase):
     `when` transition,
     `send_receipt` is an `entry` and `stop_reminders` is an `exit`."""
 
-    def test_singleton_servicer_implements_methods_of_state_machine(
+    async def test_singleton_servicer_implements_methods_of_state_machine(
         self,
     ) -> None:
         servicer = OrderSingletonServicer()
 
         self.assertTrue(
-            servicer.is_settled(
+            await servicer.is_settled(
                 Order.State(owed_cents=500),
                 request=order_pb2.PayRequest(cents=500),
             ),
         )
         self.assertFalse(
-            servicer.is_settled(
+            await servicer.is_settled(
                 Order.State(owed_cents=500),
                 request=order_pb2.RefundRequest(cents=200),
             ),
         )
-        self.assertTrue(servicer.is_cancelled(Order.State(cancelled=True)))
-        self.assertFalse(servicer.is_cancelled(Order.State()))
+        self.assertTrue(
+            await servicer.is_cancelled(Order.State(cancelled=True)),
+        )
+        self.assertFalse(await servicer.is_cancelled(Order.State()))
 
         state = Order.State(owed_cents=500)
         self.assertIsNone(
-            servicer.record_payment(
+            await servicer.record_payment(
                 state,
                 request=order_pb2.PayRequest(cents=200),
             ),
@@ -114,23 +116,23 @@ class ServicerTest(unittest.TestCase):
         self.assertEqual(300, state.owed_cents)
         self.assertEqual(
             order_pb2.Settled(),
-            servicer.record_payment(
+            await servicer.record_payment(
                 state,
                 request=order_pb2.PayRequest(cents=300),
             ),
         )
         self.assertEqual(0, state.owed_cents)
 
-        servicer.send_receipt(state)
+        await servicer.send_receipt(state)
         self.assertTrue(state.receipt_sent)
 
-    def test_singleton_servicer_calls_method_with_state(self) -> None:
+    async def test_singleton_servicer_calls_method_with_state(self) -> None:
         servicer = OrderSingletonServicer()
         state = Order.State(owed_cents=500)
 
         # The generated method that the state machine is run with.
         self.assertIsNone(
-            servicer._call_state_machine_method(
+            await servicer._call_state_machine_method(
                 "record_payment",
                 state_id="order",
                 state=state,

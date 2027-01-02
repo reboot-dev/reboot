@@ -40,35 +40,35 @@ class TurnstileServicer(Turnstile.Servicer):
     ) -> state_machine_pb2.Status:
         return self.state_machine(context).status()
 
-    def is_out_of_order(
+    async def is_out_of_order(
         self,
         *,
         request: turnstile_pb2.CreateRequest,
     ) -> bool:
         return request.out_of_order
 
-    def starts_unlocked(
+    async def starts_unlocked(
         self,
         *,
         request: turnstile_pb2.CreateRequest,
     ) -> bool:
         return request.unlocked
 
-    def set_coins(
+    async def set_coins(
         self,
         *,
         request: turnstile_pb2.CreateRequest,
     ) -> None:
         self.state.coins = request.coins
 
-    def has_coins(
+    async def has_coins(
         self,
         *,
         request: turnstile_pb2.CreateRequest,
     ) -> turnstile_pb2.CreateResponse:
         return turnstile_pb2.CreateResponse(coins=self.state.coins)
 
-    def is_enough(
+    async def is_enough(
         self,
         *,
         request: turnstile_pb2.InsertRequest,
@@ -77,7 +77,7 @@ class TurnstileServicer(Turnstile.Servicer):
         self.state.coins += 100
         return request.cents >= 25
 
-    def is_gentle(
+    async def is_gentle(
         self,
         *,
         request: turnstile_pb2.PushRequest,
@@ -86,14 +86,14 @@ class TurnstileServicer(Turnstile.Servicer):
             return turnstile_pb2.TooHard(force=request.force)
         return True
 
-    def count(
+    async def count(
         self,
         *,
         request: turnstile_pb2.InsertRequest,
     ) -> None:
         self.state.coins += 1
 
-    def counted(
+    async def counted(
         self,
         *,
         request: turnstile_pb2.InsertRequest,

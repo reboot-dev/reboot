@@ -74,7 +74,7 @@ def _transitions(
     return transitions
 
 
-def maybe_when_transition(
+async def maybe_when_transition(
     state_machine: state_machine_pb2.StateMachine,
     *,
     hierarchical_state_name: str,
@@ -98,7 +98,7 @@ def maybe_when_transition(
     ):
         if not transition.HasField("when"):
             continue
-        if servicer._call_state_machine_method(
+        if await servicer._call_state_machine_method(
             transition.when.condition.inline.method,
             state_id=state_id,
             state=copy.deepcopy(state),
@@ -108,7 +108,7 @@ def maybe_when_transition(
     return None
 
 
-def maybe_on_transition(
+async def maybe_on_transition(
     state_machine: state_machine_pb2.StateMachine,
     *,
     hierarchical_state_name: str,
@@ -172,7 +172,7 @@ def maybe_on_transition(
             keywords["event"] = _maybe_to_model(event, servicer=servicer)
         if request is not None:
             keywords["request"] = _maybe_to_model(request, servicer=servicer)
-        holds_or_error = _run_guard(
+        holds_or_error = await _run_guard(
             guard,
             servicer=servicer,
             state_id=state_id,
@@ -195,7 +195,7 @@ def maybe_on_transition(
     return Rejected(error=None)
 
 
-def maybe_factory(
+async def maybe_factory(
     state_machine: state_machine_pb2.StateMachine,
     *,
     servicer: Any,
@@ -216,7 +216,7 @@ def maybe_factory(
         if factory.name != method:
             continue
         if factory.HasField("guard"):
-            holds_or_error = _run_guard(
+            holds_or_error = await _run_guard(
                 factory.guard,
                 servicer=servicer,
                 state_id=state_id,
@@ -239,7 +239,7 @@ def maybe_factory(
     return Rejected(error=None)
 
 
-def _run_guard(
+async def _run_guard(
     guard: (
         state_machine_pb2.StateMachine.On.Event.Guard |
         state_machine_pb2.StateMachine.On.Method.Guard
@@ -259,7 +259,7 @@ def _run_guard(
             # Stop at the first that does not hold or that fails the
             # call.
             for guard_within in guard.all.guards:
-                holds_or_error = _run_guard(
+                holds_or_error = await _run_guard(
                     guard_within,
                     servicer=servicer,
                     state_id=state_id,
@@ -272,7 +272,7 @@ def _run_guard(
         case "any":
             # Stop at the first that holds or that fails the call.
             for guard_within in guard.any.guards:
-                holds_or_error = _run_guard(
+                holds_or_error = await _run_guard(
                     guard_within,
                     servicer=servicer,
                     state_id=state_id,
@@ -283,7 +283,7 @@ def _run_guard(
                     return holds_or_error
             return False
 
-    result = servicer._call_state_machine_method(
+    result = await servicer._call_state_machine_method(
         guard.inline.method,
         state_id=state_id,
         state=copy.deepcopy(state),
@@ -355,7 +355,7 @@ def _maybe_to_message(
     return message_or_model
 
 
-def _run_call(
+async def _run_call(
     call: state_machine_pb2.StateMachine.Call,
     *,
     servicer: Any,
@@ -377,7 +377,7 @@ def _run_call(
     if request is not None:
         keywords["request"] = _maybe_to_model(request, servicer=servicer)
 
-    generated_event = servicer._call_state_machine_method(
+    generated_event = await servicer._call_state_machine_method(
         call.inline.method,
         state_id=state_id,
         state=state,
@@ -391,7 +391,7 @@ def _run_call(
     return _maybe_to_message(generated_event, servicer=servicer)
 
 
-def _run_response(
+async def _run_response(
     response: state_machine_pb2.StateMachine.On.Method.Accept.Response,
     *,
     servicer: Any,
@@ -406,7 +406,7 @@ def _run_response(
     # The method is given the request, and returns the response, as
     # its model if it has one.
     return _maybe_to_message(
-        servicer._call_state_machine_method(
+        await servicer._call_state_machine_method(
             response.inline.method,
             state_id=state_id,
             state=copy.deepcopy(state),
@@ -455,7 +455,7 @@ def _error_of_reject(
     return error
 
 
-def _run_action(
+async def _run_action(
     action: (
         state_machine_pb2.StateMachine.Entry.Action |
         state_machine_pb2.StateMachine.Exit.Action |
@@ -473,7 +473,7 @@ def _run_action(
     `call` is given `event` or `request` if there is one. Returns the
     event that the action generated, if it generated one."""
     if action.HasField("call"):
-        return _run_call(
+        return await _run_call(
             action.call,
             servicer=servicer,
             state_id=state_id,
@@ -487,7 +487,7 @@ def _run_action(
     return _run_generate(action.generate)
 
 
-def _run_actions(
+async def _run_actions(
     actions: Iterable[state_machine_pb2.StateMachine.Entry.Action |
                       state_machine_pb2.StateMachine.Exit.Action |
                       state_machine_pb2.StateMachine.Action],
@@ -503,7 +503,7 @@ def _run_actions(
     generated_events: list[Message] = []
 
     for action in actions:
-        generated_event = _run_action(
+        generated_event = await _run_action(
             action,
             servicer=servicer,
             state_id=state_id,
@@ -517,7 +517,7 @@ def _run_actions(
     return generated_events
 
 
-def _enter_state(
+async def _enter_state(
     state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
     *,
@@ -528,7 +528,7 @@ def _enter_state(
     """Enters the state of `state_machine` that has
     `hierarchical_state_name`: runs each action of its `entry`, in
     order. Returns each event that an action generated."""
-    return _run_actions(
+    return await _run_actions(
         entry_of(
             states_by_hierarchical_state_name(state_machine)
             [hierarchical_state_name],
@@ -539,7 +539,7 @@ def _enter_state(
     )
 
 
-def _exit_state(
+async def _exit_state(
     state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
     *,
@@ -550,7 +550,7 @@ def _exit_state(
     """Exits the state of `state_machine` that has
     `hierarchical_state_name`: runs each action of its `exit`, in
     order. Returns each event that an action generated."""
-    return _run_actions(
+    return await _run_actions(
         exit_of(
             states_by_hierarchical_state_name(state_machine)
             [hierarchical_state_name],
@@ -561,7 +561,7 @@ def _exit_state(
     )
 
 
-def _start(
+async def _start(
     state_machine: state_machine_pb2.StateMachine,
     hierarchical_state_name: str,
     *,
@@ -595,7 +595,7 @@ def _start(
     generated_events: list[Message] = []
     for hierarchical_state_name in entered:
         generated_events.extend(
-            _enter_state(
+            await _enter_state(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
@@ -613,7 +613,7 @@ def _start(
     return status, generated_events
 
 
-def _take_transition(
+async def _take_transition(
     state_machine: state_machine_pb2.StateMachine,
     transition: (
         state_machine_pb2.StateMachine.On | state_machine_pb2.StateMachine.When
@@ -658,7 +658,7 @@ def _take_transition(
 
     for hierarchical_state_name in exited:
         generated_events.extend(
-            _exit_state(
+            await _exit_state(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
@@ -668,7 +668,7 @@ def _take_transition(
         )
 
     generated_events.extend(
-        _run_actions(
+        await _run_actions(
             actions,
             servicer=servicer,
             state_id=state_id,
@@ -680,7 +680,7 @@ def _take_transition(
 
     for hierarchical_state_name in entered:
         generated_events.extend(
-            _enter_state(
+            await _enter_state(
                 state_machine,
                 hierarchical_state_name,
                 servicer=servicer,
@@ -753,7 +753,7 @@ def _unpack_event(queued_event: any_pb2.Any) -> Message:
 
 
 @overload
-def run(
+async def run(
     *,
     servicer: Any,
     state_id: str,
@@ -764,7 +764,7 @@ def run(
 
 
 @overload
-def run(
+async def run(
     *,
     servicer: Any,
     state_id: str,
@@ -776,7 +776,7 @@ def run(
 
 
 @overload
-def run(
+async def run(
     *,
     servicer: Any,
     state_id: str,
@@ -788,7 +788,7 @@ def run(
     ...
 
 
-def run(
+async def run(
     *,
     servicer: Any,
     state_id: str,
@@ -864,7 +864,7 @@ def run(
                 return Rejected(error=None)
             return None
 
-        accept_or_rejected = maybe_factory(
+        accept_or_rejected = await maybe_factory(
             state_machine,
             servicer=servicer,
             state_id=state_id,
@@ -883,14 +883,14 @@ def run(
         )
 
         # Run the actions of the factory, and then start where it says.
-        queued_events = _run_actions(
+        queued_events = await _run_actions(
             accept.actions,
             servicer=servicer,
             state_id=state_id,
             state=state,
             request=request,
         )
-        status, generated_events = _start(
+        status, generated_events = await _start(
             state_machine,
             accept.to,
             servicer=servicer,
@@ -904,7 +904,7 @@ def run(
         # Make the response now that the state machine has started,
         # before any event that was generated is handled.
         if accept.HasField("response"):
-            response = _run_response(
+            response = await _run_response(
                 accept.response,
                 servicer=servicer,
                 state_id=state_id,
@@ -912,7 +912,7 @@ def run(
                 request=request,
             )
     elif not status.HasField("active"):
-        status, generated_events = _start(
+        status, generated_events = await _start(
             state_machine,
             state_machine.initial,
             servicer=servicer,
@@ -926,7 +926,7 @@ def run(
     # transition that fires for it. The request of a factory has been
     # handled already.
     if (event is not None or request is not None) and not started_by_factory:
-        on_or_rejected = maybe_on_transition(
+        on_or_rejected = await maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
             servicer=servicer,
@@ -943,7 +943,7 @@ def run(
 
         on = cast(state_machine_pb2.StateMachine.On, on_or_rejected)
 
-        status, generated_events = _take_transition(
+        status, generated_events = await _take_transition(
             state_machine,
             on,
             servicer=servicer,
@@ -958,7 +958,7 @@ def run(
         # Make the response now that the transition has been taken,
         # before any event that it generated is handled.
         if request is not None and on.method.accept.HasField("response"):
-            response = _run_response(
+            response = await _run_response(
                 on.method.accept.response,
                 servicer=servicer,
                 state_id=state_id,
@@ -978,7 +978,7 @@ def run(
     return status_if_changed
 
 
-def run_next(
+async def run_next(
     *,
     servicer: Any,
     state_id: str,
@@ -1007,7 +1007,7 @@ def run_next(
         if state_machine.WhichOneof("start") != "initial":
             return None
 
-        status, generated_events = _start(
+        status, generated_events = await _start(
             state_machine,
             state_machine.initial,
             servicer=servicer,
@@ -1020,7 +1020,7 @@ def run_next(
 
     given_status = status
 
-    when = maybe_when_transition(
+    when = await maybe_when_transition(
         state_machine,
         hierarchical_state_name=status.active,
         servicer=servicer,
@@ -1029,7 +1029,7 @@ def run_next(
     )
 
     if when is not None:
-        status, generated_events = _take_transition(
+        status, generated_events = await _take_transition(
             state_machine,
             when,
             servicer=servicer,
@@ -1048,7 +1048,7 @@ def run_next(
 
         del status.queued_events[0]
 
-        on_or_rejected = maybe_on_transition(
+        on_or_rejected = await maybe_on_transition(
             state_machine,
             hierarchical_state_name=status.active,
             event=next_event,
@@ -1060,7 +1060,7 @@ def run_next(
         # An event that no transition fires for is dropped.
         if not isinstance(on_or_rejected, Rejected):
             on = cast(state_machine_pb2.StateMachine.On, on_or_rejected)
-            status, generated_events = _take_transition(
+            status, generated_events = await _take_transition(
                 state_machine,
                 on,
                 servicer=servicer,
@@ -1074,7 +1074,7 @@ def run_next(
     return status if status is not given_status else None
 
 
-def is_settled(
+async def is_settled(
     *,
     servicer: Any,
     state_id: str,
@@ -1095,7 +1095,7 @@ def is_settled(
     if len(status.queued_events) > 0:
         return False
 
-    return maybe_when_transition(
+    return await maybe_when_transition(
         state_machine,
         hierarchical_state_name=status.active,
         servicer=servicer,

@@ -49,7 +49,7 @@ class DoorServicer(Door.singleton.Servicer):
         super().__init__()
         self.called: list[tuple[str, Model]] = []
 
-    def starts_open(
+    async def starts_open(
         self,
         state: DoorState,
         *,
@@ -64,7 +64,7 @@ class DoorServicer(Door.singleton.Servicer):
     ) -> GetResponse:
         return GetResponse(times_opened=state.times_opened)
 
-    def is_allowed(
+    async def is_allowed(
         self,
         state: DoorState,
         *,
@@ -73,7 +73,7 @@ class DoorServicer(Door.singleton.Servicer):
         self.called.append(("is_allowed", request))
         return request.by != "nobody"
 
-    def is_quiet(
+    async def is_quiet(
         self,
         state: DoorState,
         *,
@@ -83,10 +83,10 @@ class DoorServicer(Door.singleton.Servicer):
             return TooLoud(times=request.times)
         return True
 
-    def is_locked(self, state: DoorState) -> bool:
+    async def is_locked(self, state: DoorState) -> bool:
         return state.locked
 
-    def heard(
+    async def heard(
         self,
         state: DoorState,
         *,
@@ -94,7 +94,7 @@ class DoorServicer(Door.singleton.Servicer):
     ) -> KnockResponse:
         return KnockResponse(times=request.times)
 
-    def count(
+    async def count(
         self,
         state: DoorState,
         *,
@@ -104,10 +104,10 @@ class DoorServicer(Door.singleton.Servicer):
         state.times_opened += 1
         return Alarmed()
 
-    def sound(self, state: DoorState, *, event: Alarmed) -> None:
+    async def sound(self, state: DoorState, *, event: Alarmed) -> None:
         self.called.append(("sound", event))
 
-    def report(self, state: DoorState) -> None:
+    async def report(self, state: DoorState) -> None:
         pass
 
 
@@ -119,18 +119,18 @@ class DoorPerStateServicer(Door.Servicer):
     def authorizer(self):
         return allow()
 
-    def starts_open(self, *, request: CreateRequest) -> bool:
+    async def starts_open(self, *, request: CreateRequest) -> bool:
         return request.starts_open
 
     async def get(self, context: ReaderContext) -> GetResponse:
         return GetResponse(times_opened=self.state.times_opened)
 
-    def is_allowed(self, *, request: OpenRequest) -> bool:
+    async def is_allowed(self, *, request: OpenRequest) -> bool:
         # A change that a guard makes to the state is lost.
         self.state.times_opened += 100
         return request.by != "nobody"
 
-    def is_quiet(
+    async def is_quiet(
         self,
         *,
         request: KnockRequest,
@@ -139,24 +139,24 @@ class DoorPerStateServicer(Door.Servicer):
             return TooLoud(times=request.times)
         return True
 
-    def is_locked(self) -> bool:
+    async def is_locked(self) -> bool:
         return self.state.locked
 
-    def heard(self, *, request: KnockRequest) -> KnockResponse:
+    async def heard(self, *, request: KnockRequest) -> KnockResponse:
         return KnockResponse(times=request.times)
 
-    def count(self, *, request: OpenRequest) -> Optional[Alarmed]:
+    async def count(self, *, request: OpenRequest) -> Optional[Alarmed]:
         self.state.times_opened += 1
         return Alarmed()
 
-    def sound(self, *, event: Alarmed) -> None:
+    async def sound(self, *, event: Alarmed) -> None:
         pass
 
-    def report(self) -> None:
+    async def report(self) -> None:
         pass
 
 
-class DoorTest(unittest.TestCase):
+class DoorTest(unittest.IsolatedAsyncioTestCase):
     """Tests the state machine that a state type of a Pydantic API is
     given, with the `Door` of `door_api.py`."""
 
@@ -445,13 +445,13 @@ class DoorTest(unittest.TestCase):
             signature.return_annotation,
         )
 
-    def test_guard_and_call_are_given_request_as_model(self) -> None:
+    async def test_guard_and_call_are_given_request_as_model(self) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
 
         # The factory starts the state machine, which is `CLOSED` then.
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -459,7 +459,7 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorCreateRequest(),
         )
 
-        accepted_or_rejected = state_machine._run(
+        accepted_or_rejected = await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -471,7 +471,7 @@ class DoorTest(unittest.TestCase):
 
         # The next transition handles the `Alarmed` that `count`
         # returned as a model.
-        state_machine._run_next(
+        await state_machine._run_next(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -490,13 +490,13 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(1, state.times_opened)
         self.assertEqual("OPEN/QUIET", state_machine.status().active)
 
-    def test_state_machine_has_not_settled_while_event_is_queued(
+    async def test_state_machine_has_not_settled_while_event_is_queued(
         self,
     ) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -505,7 +505,7 @@ class DoorTest(unittest.TestCase):
         )
 
         self.assertTrue(
-            state_machine._is_settled(
+            await state_machine._is_settled(
                 servicer=servicer,
                 state_id="door",
                 state=state,
@@ -513,7 +513,7 @@ class DoorTest(unittest.TestCase):
         )
 
         # `count` returns an `Alarmed`, which is queued.
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -522,7 +522,7 @@ class DoorTest(unittest.TestCase):
         )
 
         self.assertFalse(
-            state_machine._is_settled(
+            await state_machine._is_settled(
                 servicer=servicer,
                 state_id="door",
                 state=state,
@@ -530,25 +530,25 @@ class DoorTest(unittest.TestCase):
         )
 
         # The next transition handles it.
-        state_machine._run_next(
+        await state_machine._run_next(
             servicer=servicer,
             state_id="door",
             state=state,
         )
 
         self.assertTrue(
-            state_machine._is_settled(
+            await state_machine._is_settled(
                 servicer=servicer,
                 state_id="door",
                 state=state,
             ),
         )
 
-    def test_call_whose_guard_does_not_hold_is_rejected(self) -> None:
+    async def test_call_whose_guard_does_not_hold_is_rejected(self) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -556,7 +556,7 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorCreateRequest(),
         )
 
-        accepted_or_rejected = state_machine._run(
+        accepted_or_rejected = await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -571,18 +571,20 @@ class DoorTest(unittest.TestCase):
         )
         self.assertEqual("CLOSED", state_machine.status().active)
 
-    def test_call_that_reject_rejects_fails_with_error_as_model(self) -> None:
+    async def test_call_that_reject_rejects_fails_with_error_as_model(
+        self,
+    ) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
             method="create",
             request=door_api_pb2.DoorCreateRequest(),
         )
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -591,7 +593,7 @@ class DoorTest(unittest.TestCase):
         )
 
         # `OPEN` rejects an `open`.
-        accepted_or_rejected = state_machine._run(
+        accepted_or_rejected = await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -607,11 +609,13 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(1, state.times_opened)
         self.assertEqual("OPEN/QUIET", state_machine.status().active)
 
-    def test_call_that_guard_fails_fails_with_error_as_model(self) -> None:
+    async def test_call_that_guard_fails_fails_with_error_as_model(
+        self,
+    ) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -619,7 +623,7 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorCreateRequest(),
         )
 
-        accepted_or_rejected = state_machine._run(
+        accepted_or_rejected = await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -633,13 +637,13 @@ class DoorTest(unittest.TestCase):
         )
         self.assertEqual("CLOSED", state_machine.status().active)
 
-    def test_call_whose_guard_that_has_errors_returns_true_is_accepted(
+    async def test_call_whose_guard_that_has_errors_returns_true_is_accepted(
         self,
     ) -> None:
         servicer = DoorServicer()
         state = DoorState()
         state_machine = Door.StateMachine(status=None)
-        state_machine._run(
+        await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,
@@ -647,7 +651,7 @@ class DoorTest(unittest.TestCase):
             request=door_api_pb2.DoorCreateRequest(),
         )
 
-        accepted_or_rejected = state_machine._run(
+        accepted_or_rejected = await state_machine._run(
             servicer=servicer,
             state_id="door",
             state=state,

@@ -108,17 +108,17 @@ class OrderServicer(Order.Servicer):
     ) -> state_machine_pb2.Status:
         return self.state_machine(context).status()
 
-    def is_settled(
+    async def is_settled(
         self,
         *,
         request: order_pb2.PayRequest | order_pb2.RefundRequest,
     ) -> bool:
         return request.cents >= self.state.owed_cents
 
-    def is_cancelled(self) -> bool:
+    async def is_cancelled(self) -> bool:
         return self.state.cancelled
 
-    def record_payment(
+    async def record_payment(
         self,
         *,
         request: order_pb2.PayRequest,
@@ -127,15 +127,15 @@ class OrderServicer(Order.Servicer):
         self.state.owed_cents -= request.cents
         return None
 
-    def void(self) -> None:
+    async def void(self) -> None:
         self.state.calls.append("void")
         self.state.owed_cents = 0
 
-    def send_receipt(self) -> None:
+    async def send_receipt(self) -> None:
         self.state.calls.append("send_receipt")
         self.state.receipt_sent = True
 
-    def stop_reminders(self) -> None:
+    async def stop_reminders(self) -> None:
         self.state.calls.append("stop_reminders")
 
 

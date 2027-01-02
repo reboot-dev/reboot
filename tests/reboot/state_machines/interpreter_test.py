@@ -141,7 +141,7 @@ STATE_MACHINE = text_format.Parse(
 )
 
 
-def run_until_settled(
+async def run_until_settled(
     *,
     servicer: Any,
     state: order_pb2.Order,
@@ -150,13 +150,13 @@ def run_until_settled(
     """Takes each next transition of the state machine of `servicer`,
     one `run_next` at a time, until it has settled. Returns the status
     that it then has."""
-    while not interpreter.is_settled(
+    while not await interpreter.is_settled(
         servicer=servicer,
         state_id="order",
         state=state,
         status=status,
     ):
-        status_after = interpreter.run_next(
+        status_after = await interpreter.run_next(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -184,7 +184,7 @@ class Servicer:
         self.asked: list[tuple] = []
         self.state_ids: list[str] = []
 
-    def _call_state_machine_method(
+    async def _call_state_machine_method(
         self,
         method: str,
         *,
@@ -193,9 +193,9 @@ class Servicer:
         **keywords: Any,
     ) -> Any:
         self.state_ids.append(state_id)
-        return getattr(self, method)(state, **keywords)
+        return await getattr(self, method)(state, **keywords)
 
-    def is_enough(
+    async def is_enough(
         self,
         state: order_pb2.Order,
         *,
@@ -209,7 +209,7 @@ class Servicer:
         self.asked.append(("is_enough", event_or_request))
         return event_or_request.cents >= state.owed_cents
 
-    def pays_in_full(
+    async def pays_in_full(
         self,
         state: order_pb2.Order,
         *,
@@ -222,11 +222,11 @@ class Servicer:
             )
         return True
 
-    def is_cancelled(self, state: order_pb2.Order) -> bool:
+    async def is_cancelled(self, state: order_pb2.Order) -> bool:
         self.asked.append(("is_cancelled",))
         return state.cancelled
 
-    def record(
+    async def record(
         self,
         state: order_pb2.Order,
         *,
@@ -244,25 +244,25 @@ class Servicer:
             return order_pb2.Refunded(cents=overpaid_cents)
         return None
 
-    def enter_open(self, state: order_pb2.Order) -> None:
+    async def enter_open(self, state: order_pb2.Order) -> None:
         self.called.append(("enter_open",))
 
-    def exit_open(self, state: order_pb2.Order) -> None:
+    async def exit_open(self, state: order_pb2.Order) -> None:
         self.called.append(("exit_open",))
 
-    def enter_unpaid(self, state: order_pb2.Order) -> None:
+    async def enter_unpaid(self, state: order_pb2.Order) -> None:
         self.called.append(("enter_unpaid",))
 
-    def exit_unpaid(self, state: order_pb2.Order) -> None:
+    async def exit_unpaid(self, state: order_pb2.Order) -> None:
         self.called.append(("exit_unpaid",))
 
-    def enter_closed(self, state: order_pb2.Order) -> None:
+    async def enter_closed(self, state: order_pb2.Order) -> None:
         self.called.append(("enter_closed",))
 
-    def void(self, state: order_pb2.Order) -> None:
+    async def void(self, state: order_pb2.Order) -> None:
         self.called.append(("void",))
 
-    def pay_late(
+    async def pay_late(
         self,
         state: order_pb2.Order,
         *,
@@ -270,7 +270,7 @@ class Servicer:
     ) -> None:
         self.called.append(("pay_late", event))
 
-    def refund(
+    async def refund(
         self,
         state: order_pb2.Order,
         *,
@@ -278,7 +278,7 @@ class Servicer:
     ) -> None:
         self.called.append(("refund", event))
 
-    def settle(
+    async def settle(
         self,
         state: order_pb2.Order,
         *,
@@ -287,14 +287,14 @@ class Servicer:
         self.called.append(("settle", event))
 
 
-class RunTest(unittest.TestCase):
+class RunTest(unittest.IsolatedAsyncioTestCase):
     """Tests `run` with `STATE_MACHINE` and a `Servicer`."""
 
-    def test_state_machine_that_has_not_started_starts(self) -> None:
+    async def test_state_machine_that_has_not_started_starts(self) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status()
 
-        status_after = interpreter.run(
+        status_after = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -313,13 +313,13 @@ class RunTest(unittest.TestCase):
             servicer.called,
         )
 
-    def test_next_transition_of_state_machine_that_has_not_started_starts_it(
+    async def test_next_transition_starts_state_machine_that_has_not_started(
         self,
     ) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status()
 
-        status_after = interpreter.run_next(
+        status_after = await interpreter.run_next(
             servicer=servicer,
             state_id="order",
             # The `when` transition of `OPEN/UNPAID` would fire, and
@@ -337,7 +337,7 @@ class RunTest(unittest.TestCase):
             servicer.called,
         )
 
-    def test_state_machine_without_states_does_nothing(self) -> None:
+    async def test_state_machine_without_states_does_nothing(self) -> None:
         state_machine = text_format.Parse(
             """
             events: "tests.reboot.state_machines.Paid"
@@ -346,7 +346,7 @@ class RunTest(unittest.TestCase):
         )
         status = state_machine_pb2.Status()
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=Servicer(state_machine=state_machine),
             state_id="order",
             state=order_pb2.Order(),
@@ -359,11 +359,13 @@ class RunTest(unittest.TestCase):
             accepted_or_rejected,
         )
 
-    def test_state_machine_with_nothing_to_do_is_left_as_it_is(self) -> None:
+    async def test_state_machine_with_nothing_to_do_is_left_as_it_is(
+        self,
+    ) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after = interpreter.run(
+        status_after = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -375,7 +377,7 @@ class RunTest(unittest.TestCase):
         # It has settled: no event is queued, and the `when` transition
         # was looked at and does not fire.
         self.assertTrue(
-            interpreter.is_settled(
+            await interpreter.is_settled(
                 servicer=servicer,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
@@ -384,13 +386,15 @@ class RunTest(unittest.TestCase):
         )
         self.assertEqual([("is_cancelled",)], servicer.asked)
 
-    def test_event_is_handled_by_transition_that_fires_for_it(self) -> None:
+    async def test_event_is_handled_by_transition_that_fires_for_it(
+        self,
+    ) -> None:
         servicer = Servicer()
         state = order_pb2.Order(owed_cents=500)
         paid = order_pb2.Paid(cents=500)
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -431,7 +435,7 @@ class RunTest(unittest.TestCase):
         assert accepted.status is not None
 
         # The next transition is the one that handles it, in `CLOSED`.
-        status_after = interpreter.run_next(
+        status_after = await interpreter.run_next(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -450,12 +454,12 @@ class RunTest(unittest.TestCase):
             status_after,
         )
 
-    def test_event_whose_guard_does_not_hold_is_rejected(self) -> None:
+    async def test_event_whose_guard_does_not_hold_is_rejected(self) -> None:
         servicer = Servicer()
         state = order_pb2.Order(owed_cents=500)
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -470,11 +474,11 @@ class RunTest(unittest.TestCase):
         self.assertEqual([], servicer.called)
         self.assertEqual(500, state.owed_cents)
 
-    def test_change_that_guard_makes_to_state_is_lost(self) -> None:
+    async def test_change_that_guard_makes_to_state_is_lost(self) -> None:
 
         class ServicerWhoseGuardChangesState(Servicer):
 
-            def is_enough(
+            async def is_enough(
                 self,
                 state: order_pb2.Order,
                 *,
@@ -486,7 +490,7 @@ class RunTest(unittest.TestCase):
 
         state = order_pb2.Order(owed_cents=500)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=ServicerWhoseGuardChangesState(),
             state_id="order",
             state=state,
@@ -501,11 +505,11 @@ class RunTest(unittest.TestCase):
         # The guard was given a copy of the state.
         self.assertEqual(500, state.owed_cents)
 
-    def test_change_that_condition_makes_to_state_is_lost(self) -> None:
+    async def test_change_that_condition_makes_to_state_is_lost(self) -> None:
 
         class ServicerWhoseConditionChangesState(Servicer):
 
-            def is_cancelled(
+            async def is_cancelled(
                 self,
                 state: order_pb2.Order,
             ) -> bool:
@@ -515,7 +519,7 @@ class RunTest(unittest.TestCase):
         state = order_pb2.Order(owed_cents=500)
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after = interpreter.run(
+        status_after = await interpreter.run(
             servicer=ServicerWhoseConditionChangesState(),
             state_id="order",
             state=state,
@@ -526,12 +530,12 @@ class RunTest(unittest.TestCase):
         # The condition was given a copy of the state.
         self.assertEqual(500, state.owed_cents)
 
-    def test_each_method_is_called_with_state_id(self) -> None:
+    async def test_each_method_is_called_with_state_id(self) -> None:
         servicer = Servicer()
 
         # Starts the state machine, which runs its `entry` actions, and
         # then asks `is_enough` for the event.
-        interpreter.run(
+        await interpreter.run(
             servicer=servicer,
             state_id="order-1",
             state=order_pb2.Order(owed_cents=500),
@@ -541,11 +545,13 @@ class RunTest(unittest.TestCase):
 
         self.assertEqual(["order-1"] * 3, servicer.state_ids)
 
-    def test_event_that_state_has_no_transition_for_is_rejected(self) -> None:
+    async def test_event_that_state_has_no_transition_for_is_rejected(
+        self,
+    ) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -559,7 +565,7 @@ class RunTest(unittest.TestCase):
         )
         self.assertEqual([], servicer.called)
 
-    def test_generated_events_are_handled_in_order_they_were_generated(
+    async def test_generated_events_are_handled_in_order_they_were_generated(
         self,
     ) -> None:
         servicer = Servicer()
@@ -569,7 +575,7 @@ class RunTest(unittest.TestCase):
         # `Refunded` of the rest.
         state = order_pb2.Order(owed_cents=300)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -579,7 +585,7 @@ class RunTest(unittest.TestCase):
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
         assert accepted_or_rejected.status is not None
-        run_until_settled(
+        await run_until_settled(
             servicer=servicer,
             state=state,
             status=accepted_or_rejected.status,
@@ -600,11 +606,11 @@ class RunTest(unittest.TestCase):
             servicer.called,
         )
 
-    def test_when_transition_fires_without_event(self) -> None:
+    async def test_when_transition_fires_without_event(self) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status(active="OPEN/UNPAID")
 
-        status_after = run_until_settled(
+        status_after = await run_until_settled(
             servicer=servicer,
             state=order_pb2.Order(owed_cents=500, cancelled=True),
             status=status,
@@ -625,14 +631,14 @@ class RunTest(unittest.TestCase):
         assert status_after is not None
         self.assertEqual("CLOSED", status_after.active)
 
-    def test_when_transition_fires_once_state_machine_has_started(
+    async def test_when_transition_fires_once_state_machine_has_started(
         self,
     ) -> None:
         servicer = Servicer()
         status = state_machine_pb2.Status()
         state = order_pb2.Order(owed_cents=500, cancelled=True)
 
-        started_status = interpreter.run(
+        started_status = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -646,7 +652,7 @@ class RunTest(unittest.TestCase):
         )
         assert started_status is not None
 
-        status_after = run_until_settled(
+        status_after = await run_until_settled(
             servicer=servicer,
             state=state,
             status=started_status,
@@ -667,7 +673,7 @@ class RunTest(unittest.TestCase):
         assert status_after is not None
         self.assertEqual("CLOSED", status_after.active)
 
-    def test_fixed_event_that_is_generated_has_its_value(self) -> None:
+    async def test_fixed_event_that_is_generated_has_its_value(self) -> None:
         state_machine = text_format.Parse(
             """
             events: "tests.reboot.state_machines.Paid"
@@ -712,7 +718,7 @@ class RunTest(unittest.TestCase):
         servicer = Servicer(state_machine=state_machine)
         state = order_pb2.Order()
 
-        started_status = interpreter.run(
+        started_status = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -720,7 +726,7 @@ class RunTest(unittest.TestCase):
         )
 
         assert started_status is not None
-        status_after = run_until_settled(
+        status_after = await run_until_settled(
             servicer=servicer,
             state=state,
             status=started_status,
@@ -732,7 +738,9 @@ class RunTest(unittest.TestCase):
         )
         self.assertEqual(state_machine_pb2.Status(active="OPEN"), status_after)
 
-    def test_transition_that_only_changes_state_leaves_status(self) -> None:
+    async def test_transition_that_only_changes_state_leaves_status(
+        self,
+    ) -> None:
         # The `when` transition goes nowhere and its action generates
         # nothing, so taking it changes only the order.
         state_machine = text_format.Parse(
@@ -759,14 +767,14 @@ class RunTest(unittest.TestCase):
 
         class UncancellingServicer(Servicer):
 
-            def void(self, state: order_pb2.Order) -> None:
-                super().void(state)
+            async def void(self, state: order_pb2.Order) -> None:
+                await super().void(state)
                 state.cancelled = False
 
         servicer = UncancellingServicer(state_machine=state_machine)
         state = order_pb2.Order(cancelled=True)
 
-        status_after = interpreter.run_next(
+        status_after = await interpreter.run_next(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -815,13 +823,13 @@ STATE_MACHINE_WITH_FINAL_STATE = text_format.Parse(
 )
 
 
-class RunFinalStateTest(unittest.TestCase):
+class RunFinalStateTest(unittest.IsolatedAsyncioTestCase):
     """Tests `run` with `STATE_MACHINE_WITH_FINAL_STATE` and a `Servicer`."""
 
-    def test_final_state_is_entered(self) -> None:
+    async def test_final_state_is_entered(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -837,10 +845,10 @@ class RunFinalStateTest(unittest.TestCase):
         )
         self.assertEqual([("enter_closed",)], servicer.called)
 
-    def test_final_state_rejects_event(self) -> None:
+    async def test_final_state_rejects_event(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_FINAL_STATE)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -901,14 +909,14 @@ STATE_MACHINE_WITH_METHOD = text_format.Parse(
 )
 
 
-class MethodTest(unittest.TestCase):
+class MethodTest(unittest.IsolatedAsyncioTestCase):
 
-    def test_call_of_method_fires_transition_that_method_triggers(
+    async def test_call_of_method_fires_transition_that_method_triggers(
         self,
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -933,12 +941,12 @@ class MethodTest(unittest.TestCase):
             servicer.called,
         )
 
-    def test_call_of_method_whose_guard_does_not_hold_is_rejected(
+    async def test_call_of_method_whose_guard_does_not_hold_is_rejected(
         self,
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -953,11 +961,13 @@ class MethodTest(unittest.TestCase):
         )
         self.assertEqual([], servicer.called)
 
-    def test_call_of_method_that_triggers_nothing_is_rejected(self) -> None:
+    async def test_call_of_method_that_triggers_nothing_is_rejected(
+        self,
+    ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
         # `CLOSED` has no transition that `pay` triggers.
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -972,12 +982,12 @@ class MethodTest(unittest.TestCase):
         )
         self.assertEqual([], servicer.asked)
 
-    def test_event_does_not_fire_transition_that_method_triggers(
+    async def test_event_does_not_fire_transition_that_method_triggers(
         self,
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_WITH_METHOD)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1065,7 +1075,7 @@ class ServicerThatResponds:
         self.__state_machine__ = STATE_MACHINE_THAT_RESPONDS
         self.ran: list[str] = []
 
-    def _call_state_machine_method(
+    async def _call_state_machine_method(
         self,
         method: str,
         *,
@@ -1086,14 +1096,16 @@ class ServicerThatResponds:
         return None
 
 
-class ResponseTest(unittest.TestCase):
+class ResponseTest(unittest.IsolatedAsyncioTestCase):
     """Tests `run` with `STATE_MACHINE_THAT_RESPONDS`."""
 
-    def test_response_is_made_once_transition_of_call_is_taken(self) -> None:
+    async def test_response_is_made_once_transition_of_call_is_taken(
+        self,
+    ) -> None:
         servicer = ServicerThatResponds()
         state = order_pb2.Order(owed_cents=500)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -1113,7 +1125,7 @@ class ResponseTest(unittest.TestCase):
         # is queued, and handled by the next transition.
         self.assertEqual(["note", "close", "still_owed"], servicer.ran)
         assert accepted.status is not None
-        run_until_settled(
+        await run_until_settled(
             servicer=servicer,
             state=state,
             status=accepted.status,
@@ -1125,8 +1137,10 @@ class ResponseTest(unittest.TestCase):
         # What the response changed is lost.
         self.assertEqual(300, state.owed_cents)
 
-    def test_call_whose_transition_has_no_response_has_none(self) -> None:
-        accepted_or_rejected = interpreter.run(
+    async def test_call_whose_transition_has_no_response_has_none(
+        self,
+    ) -> None:
+        accepted_or_rejected = await interpreter.run(
             servicer=ServicerThatResponds(),
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1211,7 +1225,7 @@ class ServicerThatAnswers:
         self.answers = answers
         self.ran: list[str] = []
 
-    def _call_state_machine_method(
+    async def _call_state_machine_method(
         self,
         method: str,
         *,
@@ -1223,14 +1237,14 @@ class ServicerThatAnswers:
         return self.answers[method]
 
 
-class CombinedGuardsTest(unittest.TestCase):
+class CombinedGuardsTest(unittest.IsolatedAsyncioTestCase):
     """Tests `run` with `STATE_MACHINE_THAT_COMBINES_GUARDS`."""
 
-    def pay(
+    async def pay(
         self,
         servicer: ServicerThatAnswers,
     ) -> interpreter.Accepted | interpreter.Rejected:
-        return interpreter.run(
+        return await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -1239,10 +1253,10 @@ class CombinedGuardsTest(unittest.TestCase):
             request=order_pb2.PayRequest(cents=1),
         )
 
-    def test_all_holds_if_each_guard_holds(self) -> None:
+    async def test_all_holds_if_each_guard_holds(self) -> None:
         servicer = ServicerThatAnswers(a=True, b=True, c=True, d=True)
 
-        accepted_or_rejected = self.pay(servicer)
+        accepted_or_rejected = await self.pay(servicer)
 
         assert isinstance(accepted_or_rejected, interpreter.Accepted)
         accepted = accepted_or_rejected
@@ -1253,25 +1267,35 @@ class CombinedGuardsTest(unittest.TestCase):
         # The `any` did not run `c`, since `b` holds.
         self.assertEqual(["a", "b", "d"], servicer.ran)
 
-    def test_all_runs_no_guard_after_one_that_does_not_hold(self) -> None:
+    async def test_all_runs_no_guard_after_one_that_does_not_hold(
+        self,
+    ) -> None:
         servicer = ServicerThatAnswers(a=False, b=True, c=True, d=True)
 
-        self.assertEqual(interpreter.Rejected(error=None), self.pay(servicer))
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            await self.pay(servicer),
+        )
         self.assertEqual(["a"], servicer.ran)
 
-    def test_any_runs_each_guard_until_one_holds(self) -> None:
+    async def test_any_runs_each_guard_until_one_holds(self) -> None:
         servicer = ServicerThatAnswers(a=True, b=False, c=True, d=True)
 
-        self.assertIsInstance(self.pay(servicer), interpreter.Accepted)
+        self.assertIsInstance(await self.pay(servicer), interpreter.Accepted)
         self.assertEqual(["a", "b", "c", "d"], servicer.ran)
 
-    def test_any_does_not_hold_if_no_guard_holds(self) -> None:
+    async def test_any_does_not_hold_if_no_guard_holds(self) -> None:
         servicer = ServicerThatAnswers(a=True, b=False, c=False, d=True)
 
-        self.assertEqual(interpreter.Rejected(error=None), self.pay(servicer))
+        self.assertEqual(
+            interpreter.Rejected(error=None),
+            await self.pay(servicer),
+        )
         self.assertEqual(["a", "b", "c"], servicer.ran)
 
-    def test_error_of_guard_within_all_rejects_call_with_it(self) -> None:
+    async def test_error_of_guard_within_all_rejects_call_with_it(
+        self,
+    ) -> None:
         servicer = ServicerThatAnswers(
             a=True,
             b=True,
@@ -1281,14 +1305,14 @@ class CombinedGuardsTest(unittest.TestCase):
 
         self.assertEqual(
             interpreter.Rejected(error=order_pb2.Underpaid(short_cents=4)),
-            self.pay(servicer),
+            await self.pay(servicer),
         )
         self.assertEqual(["a", "b", "d"], servicer.ran)
 
-    def test_guard_of_event_combines_guards(self) -> None:
+    async def test_guard_of_event_combines_guards(self) -> None:
         servicer = ServicerThatAnswers(a=False, b=True)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -1364,15 +1388,15 @@ STATE_MACHINE_THAT_REJECTS = text_format.Parse(
 )
 
 
-class RejectTest(unittest.TestCase):
+class RejectTest(unittest.IsolatedAsyncioTestCase):
     """Tests `run` with `STATE_MACHINE_THAT_REJECTS`."""
 
-    def test_guard_that_has_errors_and_returns_true_fires_transition(
+    async def test_guard_that_has_errors_and_returns_true_fires_transition(
         self,
     ) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_THAT_REJECTS)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1392,10 +1416,10 @@ class RejectTest(unittest.TestCase):
             servicer.called,
         )
 
-    def test_guard_that_returns_error_rejects_call_with_it(self) -> None:
+    async def test_guard_that_returns_error_rejects_call_with_it(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_THAT_REJECTS)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1410,13 +1434,13 @@ class RejectTest(unittest.TestCase):
         )
         self.assertEqual([], servicer.called)
 
-    def test_guard_that_has_errors_and_returns_false_is_an_error(
+    async def test_guard_that_has_errors_and_returns_false_is_an_error(
         self,
     ) -> None:
 
         class ServicerWhoseGuardReturnsFalse(Servicer):
 
-            def pays_in_full(  # type: ignore[override]
+            async def pays_in_full(  # type: ignore[override]
                 self,
                 state: order_pb2.Order,
                 *,
@@ -1429,7 +1453,7 @@ class RejectTest(unittest.TestCase):
         )
 
         with self.assertRaises(TypeError) as raised:
-            interpreter.run(
+            await interpreter.run(
                 servicer=servicer,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
@@ -1445,11 +1469,13 @@ class RejectTest(unittest.TestCase):
             str(raised.exception),
         )
 
-    def test_guard_that_returns_undeclared_error_is_an_error(self) -> None:
+    async def test_guard_that_returns_undeclared_error_is_an_error(
+        self,
+    ) -> None:
 
         class ServicerWhoseGuardReturnsAlreadyClosed(Servicer):
 
-            def pays_in_full(  # type: ignore[override]
+            async def pays_in_full(  # type: ignore[override]
                 self,
                 state: order_pb2.Order,
                 *,
@@ -1462,7 +1488,7 @@ class RejectTest(unittest.TestCase):
         )
 
         with self.assertRaises(TypeError) as raised:
-            interpreter.run(
+            await interpreter.run(
                 servicer=servicer,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
@@ -1479,10 +1505,10 @@ class RejectTest(unittest.TestCase):
             str(raised.exception),
         )
 
-    def test_reject_rejects_call_with_its_error_and_value(self) -> None:
+    async def test_reject_rejects_call_with_its_error_and_value(self) -> None:
         servicer = Servicer(state_machine=STATE_MACHINE_THAT_REJECTS)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -1541,16 +1567,16 @@ STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT = text_format.Parse(
 )
 
 
-class ActionsOfEntryAndExitTest(unittest.TestCase):
+class ActionsOfEntryAndExitTest(unittest.IsolatedAsyncioTestCase):
     """Tests `run` with `STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT`, whose
     state `OPEN` has two actions in its `entry` and two in its `exit`."""
 
-    def test_actions_of_entry_run_in_order(self) -> None:
+    async def test_actions_of_entry_run_in_order(self) -> None:
         servicer = Servicer(
             state_machine=STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT,
         )
 
-        status_after = interpreter.run(
+        status_after = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -1563,12 +1589,12 @@ class ActionsOfEntryAndExitTest(unittest.TestCase):
             servicer.called,
         )
 
-    def test_actions_of_exit_run_in_order(self) -> None:
+    async def test_actions_of_exit_run_in_order(self) -> None:
         servicer = Servicer(
             state_machine=STATE_MACHINE_WITH_ACTIONS_OF_ENTRY_AND_EXIT,
         )
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(),
@@ -1702,7 +1728,7 @@ class ServicerWithFactories:
         self.__state_machine__ = STATE_MACHINE_WITH_FACTORIES
         self.ran: list[str] = []
 
-    def _call_state_machine_method(
+    async def _call_state_machine_method(
         self,
         method: str,
         *,
@@ -1724,15 +1750,15 @@ class ServicerWithFactories:
         return None
 
 
-class FactoryTest(unittest.TestCase):
+class FactoryTest(unittest.IsolatedAsyncioTestCase):
     """Tests `run` with `STATE_MACHINE_WITH_FACTORIES`."""
 
-    def test_factory_whose_guard_holds_starts_state_machine_at_its_to(
+    async def test_factory_whose_guard_holds_starts_state_machine_at_its_to(
         self,
     ) -> None:
         servicer = ServicerWithFactories()
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1751,12 +1777,12 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(["pays_in_full", "close"], servicer.ran)
         self.assertIsNone(accepted.response)
 
-    def test_next_transition_does_not_start_state_machine_with_factories(
+    async def test_next_transition_does_not_start_state_machine_with_factories(
         self,
     ) -> None:
         servicer = ServicerWithFactories()
 
-        status_after = interpreter.run_next(
+        status_after = await interpreter.run_next(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1766,13 +1792,13 @@ class FactoryTest(unittest.TestCase):
         self.assertIsNone(status_after)
         self.assertEqual([], servicer.ran)
 
-    def test_factory_runs_its_actions_and_then_enters_down_to_its_to(
+    async def test_factory_runs_its_actions_and_then_enters_down_to_its_to(
         self,
     ) -> None:
         servicer = ServicerWithFactories()
         state = order_pb2.Order(owed_cents=500)
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=state,
@@ -1808,7 +1834,7 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(300, state.owed_cents)
 
         # The next transition handles it.
-        status_after = run_until_settled(
+        status_after = await run_until_settled(
             servicer=servicer,
             state=state,
             status=accepted.status,
@@ -1820,12 +1846,12 @@ class FactoryTest(unittest.TestCase):
             status_after,
         )
 
-    def test_factory_that_rejects_leaves_state_machine_not_started(
+    async def test_factory_that_rejects_leaves_state_machine_not_started(
         self,
     ) -> None:
         servicer = ServicerWithFactories()
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1840,13 +1866,13 @@ class FactoryTest(unittest.TestCase):
         )
         self.assertEqual(["pays_in_full", "pays_nothing"], servicer.ran)
 
-    def test_nothing_but_factory_starts_state_machine(self) -> None:
+    async def test_nothing_but_factory_starts_state_machine(self) -> None:
         servicer = ServicerWithFactories()
 
         # A method that returns, an event, and a call of a method that
         # is no factory.
         self.assertIsNone(
-            interpreter.run(
+            await interpreter.run(
                 servicer=servicer,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
@@ -1855,7 +1881,7 @@ class FactoryTest(unittest.TestCase):
         )
         self.assertEqual(
             interpreter.Rejected(error=None),
-            interpreter.run(
+            await interpreter.run(
                 servicer=servicer,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
@@ -1865,7 +1891,7 @@ class FactoryTest(unittest.TestCase):
         )
         self.assertEqual(
             interpreter.Rejected(error=None),
-            interpreter.run(
+            await interpreter.run(
                 servicer=servicer,
                 state_id="order",
                 state=order_pb2.Order(owed_cents=500),
@@ -1876,10 +1902,10 @@ class FactoryTest(unittest.TestCase):
         )
         self.assertEqual([], servicer.ran)
 
-    def test_call_of_factory_once_started_is_rejected(self) -> None:
+    async def test_call_of_factory_once_started_is_rejected(self) -> None:
         servicer = ServicerWithFactories()
 
-        accepted_or_rejected = interpreter.run(
+        accepted_or_rejected = await interpreter.run(
             servicer=servicer,
             state_id="order",
             state=order_pb2.Order(owed_cents=500),
@@ -1894,8 +1920,10 @@ class FactoryTest(unittest.TestCase):
         )
         self.assertEqual([], servicer.ran)
 
-    def test_state_machine_that_factory_started_handles_call(self) -> None:
-        accepted_or_rejected = interpreter.run(
+    async def test_state_machine_that_factory_started_handles_call(
+        self,
+    ) -> None:
+        accepted_or_rejected = await interpreter.run(
             servicer=ServicerWithFactories(),
             state_id="order",
             state=order_pb2.Order(owed_cents=500),

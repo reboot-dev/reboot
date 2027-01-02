@@ -1144,7 +1144,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # A call while the state machine has not settled would be
             # handled ahead of the events that are queued, so it fails
             # with an error that callers retry.
-            if not state_machine._is_settled(
+            if not await state_machine._is_settled(
                 servicer=self._servicer,
                 state_id=context.state_id,
                 state=typed_state,
@@ -1163,7 +1163,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             # method and its request. A call that is rejected, which no
             # transition that the method triggers fires for where the
             # state machine is, fails.
-            accepted_or_rejected = state_machine._run(
+            accepted_or_rejected = await state_machine._run(
                 servicer=self._servicer,
                 state_id=context.state_id,
                 state=typed_state,
@@ -1214,7 +1214,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             ) if accepted.response is not None else {{ method.output_type }}()
             {% elif method.proto.name == RUN_STATE_MACHINE_METHOD %}
             # Take the next transition of the state machine.
-            state_machine._run_next(
+            await state_machine._run_next(
                 servicer=self._servicer,
                 state_id=context.state_id,
                 state=typed_state,
@@ -1234,7 +1234,7 @@ class {{ state.proto.name }}ServicerMiddleware(IMPORT_reboot_aio_internals_middl
             {% endif %}
 
             {% if state.has_state_machine and method.options.proto.kind in ['writer', 'transaction'] and method.proto.name not in state.state_machine_event_methods and method.proto.name != RUN_STATE_MACHINE_METHOD %}
-            state_machine._run(
+            await state_machine._run(
                 servicer=self._servicer,
                 state_id=context.state_id,
                 state=typed_state,
@@ -3661,7 +3661,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             # that it runs only if the method completes.
             self._tasks: list[IMPORT_reboot_aio_tasks.TaskEffect] = []
 
-        def _run(
+        async def _run(
             self,
             *,
             servicer: {{ state.proto.name }}BaseServicer,
@@ -3689,7 +3689,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 # and takes its transitions.
                 status: IMPORT_typing.Optional[rbt.v1alpha1.state_machines.state_machine_pb2.Status] = None
             else:
-                accepted_or_rejected = IMPORT_reboot_state_machines_interpreter.run(
+                accepted_or_rejected = await IMPORT_reboot_state_machines_interpreter.run(
                     servicer=servicer,
                     state_id=state_id,
                     state=state,
@@ -3712,7 +3712,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 self._status = status
                 self._status_modified = True
 
-            self._maybe_schedule_run_next(
+            await self._maybe_schedule_run_next(
                 servicer=servicer,
                 state_id=state_id,
                 state=state,
@@ -3720,7 +3720,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
 
             return accepted
 
-        def _run_next(
+        async def _run_next(
             self,
             *,
             servicer: {{ state.proto.name }}BaseServicer,
@@ -3736,7 +3736,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             status.CopyFrom(self._status)
             status.run_scheduled = False
 
-            status_after = IMPORT_reboot_state_machines_interpreter.run_next(
+            status_after = await IMPORT_reboot_state_machines_interpreter.run_next(
                 servicer=servicer,
                 state_id=state_id,
                 state=state,
@@ -3746,13 +3746,13 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             self._status = status_after if status_after is not None else status
             self._status_modified = True
 
-            self._maybe_schedule_run_next(
+            await self._maybe_schedule_run_next(
                 servicer=servicer,
                 state_id=state_id,
                 state=state,
             )
 
-        def _is_settled(
+        async def _is_settled(
             self,
             *,
             servicer: {{ state.proto.name }}BaseServicer,
@@ -3763,14 +3763,14 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
             `state_id` has settled, with the methods of `servicer`, on
             `state`: no event is queued and no `when` transition
             fires."""
-            return IMPORT_reboot_state_machines_interpreter.is_settled(
+            return await IMPORT_reboot_state_machines_interpreter.is_settled(
                 servicer=servicer,
                 state_id=state_id,
                 state=state,
                 status=self._status,
             )
 
-        def _maybe_schedule_run_next(
+        async def _maybe_schedule_run_next(
             self,
             *,
             servicer: {{ state.proto.name }}BaseServicer,
@@ -3790,7 +3790,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                 servicer.__state_machine__.WhichOneof("start") == "initial"
             )
 
-            if not has_yet_to_start and self._is_settled(
+            if not has_yet_to_start and await self._is_settled(
                 servicer=servicer,
                 state_id=state_id,
                 state=state,
@@ -4304,7 +4304,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
                                     state_machine=state_machine,
                                 )
 
-                                state_machine._run(
+                                await state_machine._run(
                                     servicer=servicer,
                                     state_id=writer_context.state_id,
                                     state=typed_state,
@@ -4490,7 +4490,7 @@ class {{ state.proto.name }}BaseServicer(IMPORT_reboot_aio_servicers.Servicer):
     # with `keywords`: what triggers the transition, if the method is
     # given it.
     @IMPORT_abc_abstractmethod
-    def _call_state_machine_method(
+    async def _call_state_machine_method(
         self,
         method: str,
         *,
@@ -4919,7 +4919,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
     # call of the event method fails with.
     {% endif %}
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
         {% if guard.event_types and guard.request_types %}
@@ -4945,7 +4945,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
     # Whether this condition of the state machine holds. A change that
     # it makes to the state is lost.
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
     ) -> bool:
@@ -4962,7 +4962,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
     # It generates an event by returning it.
     {% endif %}
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
         {% if call.event_types and call.request_types %}
@@ -4989,7 +4989,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
     # given the request of the call. A change that it makes to the
     # state is lost.
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
         state: {{ state.proto.name }}.State,
         *,
@@ -4999,7 +4999,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
 
     {% endfor %}
     # A method of a singleton servicer takes the state.
-    def _call_state_machine_method(
+    async def _call_state_machine_method(
         self,
         method: str,
         *,
@@ -5007,7 +5007,7 @@ class {{ state.proto.name }}SingletonServicer({{ state.proto.name }}BaseServicer
         state: {{ state.proto.name }}.State,
         **keywords: IMPORT_typing.Any,
     ) -> IMPORT_typing.Any:
-        return getattr(self, method)(state, **keywords)
+        return await getattr(self, method)(state, **keywords)
 
     {% endif %}
 
@@ -5376,7 +5376,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     # call of the event method fails with.
     {% endif %}
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
         {% if guard.event_types and guard.request_types %}
         *,
@@ -5401,7 +5401,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     # Whether this condition of the state machine holds. A change that
     # it makes to the state is lost.
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
     ) -> bool:
         raise NotImplementedError
@@ -5417,7 +5417,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     # It generates an event by returning it.
     {% endif %}
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
         {% if call.event_types and call.request_types %}
         *,
@@ -5443,7 +5443,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     # given the request of the call. A change that it makes to the
     # state is lost.
     @IMPORT_abc_abstractmethod
-    def {{ method }}(
+    async def {{ method }}(
         self,
         *,
         request: {{ response.request_types | join(' | ') }},
@@ -5453,7 +5453,7 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
     {% endfor %}
     # A method is called on the instance for the state, and reads the
     # state as `self.state`.
-    def _call_state_machine_method(
+    async def _call_state_machine_method(
         self,
         method: str,
         *,
@@ -5467,7 +5467,10 @@ class {{ state.proto.name }}Servicer({{ state.proto.name }}BaseServicer):
         assert {{ state.proto.name }}Servicer._state.get() is None
         {{ state.proto.name }}Servicer._state.set(state)
         try:
-            return getattr(self._instance(state_id), method)(**keywords)
+            return await getattr(
+                self._instance(state_id),
+                method,
+            )(**keywords)
         finally:
             {{ state.proto.name }}Servicer._state.set(None)
 
